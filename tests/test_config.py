@@ -1,0 +1,92 @@
+"""Tests for the configuration system."""
+
+from pathlib import Path
+
+
+from phonenum_osint.config import Config, load_config, set_config, get_config
+
+
+class TestConfigDefaults:
+    def test_default_config(self):
+        cfg = Config()
+        assert cfg.default_concurrency == 5
+        assert cfg.rate_limits.default_interval == 1.0
+        assert cfg.rate_limits.robokiller_interval == 2.0
+        assert cfg.cache.ttl_days == 30
+        assert cfg.sources.twilio.cost_per_lookup == 0.04
+
+    def test_twilio_not_available_by_default(self):
+        cfg = Config()
+        assert cfg.sources.twilio.is_available() is False
+
+    def test_ipqs_not_available_by_default(self):
+        cfg = Config()
+        assert cfg.sources.ipqs.is_available() is False
+
+    def test_numverify_not_available_by_default(self):
+        cfg = Config()
+        assert cfg.sources.numverify.is_available() is False
+
+    def test_ftc_not_available_by_default(self):
+        cfg = Config()
+        assert cfg.sources.ftc.is_available() is False
+
+
+class TestConfigEnvOverrides:
+    def test_twilio_env_override(self, monkeypatch):
+        monkeypatch.setenv("TWILIO_ACCOUNT_SID", "test_sid")
+        monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test_token")
+        # Reset singleton
+        set_config(None)
+        cfg = load_config(Path("/nonexistent/path.toml"))
+        assert cfg.sources.twilio.is_available() is True
+        assert cfg.sources.twilio.account_sid == "test_sid"
+        assert cfg.sources.twilio.auth_token == "test_token"
+
+    def test_ipqs_env_override(self, monkeypatch):
+        monkeypatch.setenv("IPQS_API_KEY", "test_key")
+        cfg = load_config(Path("/nonexistent/path.toml"))
+        assert cfg.sources.ipqs.is_available() is True
+        assert cfg.sources.ipqs.api_key == "test_key"
+
+    def test_numverify_env_override(self, monkeypatch):
+        monkeypatch.setenv("NUMVERIFY_API_KEY", "test_key")
+        cfg = load_config(Path("/nonexistent/path.toml"))
+        assert cfg.sources.numverify.is_available() is True
+
+    def test_ftc_env_override(self, monkeypatch):
+        monkeypatch.setenv("FTC_DATA_GOV_API_KEY", "test_key")
+        cfg = load_config(Path("/nonexistent/path.toml"))
+        assert cfg.sources.ftc.is_available() is True
+
+
+class TestConfigFile:
+    def test_load_toml(self, tmp_path):
+        config_file = tmp_path / "config.toml"
+        config_file.write_text("""
+[cache]
+ttl_days = 7
+
+[rate_limits]
+robokiller_interval = 3.0
+
+[sources.twilio]
+cost_per_lookup = 0.05
+""")
+        cfg = load_config(config_file)
+        assert cfg.cache.ttl_days == 7
+        assert cfg.rate_limits.robokiller_interval == 3.0
+        assert cfg.sources.twilio.cost_per_lookup == 0.05
+
+    def test_missing_config_file_uses_defaults(self, tmp_path):
+        cfg = load_config(tmp_path / "nonexistent.toml")
+        assert cfg.default_concurrency == 5
+
+
+class TestSetConfig:
+    def test_set_and_get(self):
+        custom = Config(default_concurrency=10)
+        set_config(custom)
+        assert get_config().default_concurrency == 10
+        # Reset
+        set_config(None)

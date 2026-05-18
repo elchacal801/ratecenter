@@ -1,0 +1,178 @@
+# phonenum-osint
+
+Enrich US/CA phone numbers with carrier, rate-center, fraud scoring, spam reputation, and business-listing data from 9 open sources. Built for OSINT investigators and fraud analysts.
+
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+## Install
+
+```bash
+pip install phonenum-osint
+```
+
+Or from source:
+
+```bash
+git clone https://github.com/YOUR_USERNAME/phonenum-osint.git
+cd phonenum-osint
+pip install -e ".[dev]"
+```
+
+## Quick Start
+
+```bash
+# Enrich a single number (free sources only, no API keys needed)
+phonenum-osint enrich --number "218-552-5559"
+
+# Enrich from a file
+phonenum-osint enrich --input numbers.txt --output results.jsonl
+
+# Check which sources are configured
+phonenum-osint config
+```
+
+## Commands
+
+### `enrich` — Core enrichment
+
+Enrich one or more phone numbers with data from all available sources.
+
+```bash
+# Single number
+phonenum-osint enrich -n "+12185525559"
+
+# From file, JSON output
+phonenum-osint enrich -i numbers.txt -f json -o results.json
+
+# CSV output
+phonenum-osint enrich -i numbers.txt -f csv -o results.csv
+
+# Select specific sources only
+phonenum-osint enrich -n "218-552-5559" --source phonenumbers,localcallingguide,robokiller
+
+# Disable paid/scraped sources
+phonenum-osint enrich -i numbers.txt --no-twilio --no-scrape
+```
+
+**Input formats** (one per line in file, or `--number` for single):
+- `+12185525559` (E.164)
+- `218-552-5559` (dashed)
+- `(218) 552-5559` (parenthesized)
+- `2185525559` (bare digits)
+
+**Output formats**: `jsonl` (default, incremental/crash-safe), `json`, `csv`
+
+### `investigate` — IOC correlation
+
+Analyze a set of target numbers for shared infrastructure: block-level spam sampling, carrier mapping, LATA/OCN cross-references.
+
+```bash
+phonenum-osint investigate -i target_numbers.txt -o report.json
+```
+
+### `deep-scan` — Exhaustive block scanning
+
+Scan every number in target thousands blocks (1000 per block) + neighbors via RoboKiller, then optionally Twilio-verify all hits.
+
+```bash
+phonenum-osint deep-scan -i targets.txt -o scan.json
+phonenum-osint deep-scan -i targets.txt --no-neighbors --no-twilio
+```
+
+### `verify-sample` — Cost-controlled Twilio verification
+
+Stratified sampling from a deep-scan to verify carrier data without burning through Twilio credits.
+
+```bash
+phonenum-osint verify-sample --scan scan.json --per-block 25
+```
+
+### `config` — Show configuration
+
+Display current config, cache status, and API key availability.
+
+```bash
+phonenum-osint config
+phonenum-osint config -v  # verbose — show rate limits
+```
+
+## Data Sources
+
+The tool queries up to 9 sources in priority order. All are optional — the tool works with zero API keys using free/open sources.
+
+| # | Source | Data Returned | Auth Required | Free Tier | Cache |
+|---|--------|--------------|---------------|-----------|-------|
+| 1 | **phonenumbers** (local) | Carrier, geo, timezone, number type | None | Unlimited | N/A |
+| 2 | **LocalCallingGuide** | Rate center, LATA, coordinates, OCN, blocks | None | Unlimited | 30 days |
+| 3 | **Telcodata.us** | Block-level carrier, type (CLEC/WIRELESS/etc), FRN | None (scrape) | Unlimited | 30 days |
+| 4 | **FTC DNC** | Complaint count, date range, subject categories | Data.gov API key | Unlimited | 7 days |
+| 5 | **NumVerify** | Carrier validation, line type, location | API key | 100/month | 30 days |
+| 6 | **IPQS** | Fraud score, VoIP, prepaid, active, leaked, abuse | API key | 5,000/month | 1 day |
+| 7 | **Twilio Lookup v2** | Current carrier, line type, CNAM | SID + token | Basic free, $0.04/lookup | None |
+| 8 | **RoboKiller** | Spam reputation, call count, user reports | None (scrape) | Rate-limited | None |
+| 9 | **DuckDuckGo** | Business listings, addresses | None | Rate-limited | None |
+
+## Configuration
+
+### Config file + environment variables
+
+Create `~/.phonenum-osint/config.toml` for defaults:
+
+```toml
+[cache]
+ttl_days = 30
+
+[rate_limits]
+default_interval = 1.0
+robokiller_interval = 2.0
+
+[sources.twilio]
+cost_per_lookup = 0.04
+```
+
+API keys are set via environment variables (override config file):
+
+```bash
+export TWILIO_ACCOUNT_SID=ACxxxxx
+export TWILIO_AUTH_TOKEN=xxxxx
+export IPQS_API_KEY=xxxxx
+export NUMVERIFY_API_KEY=xxxxx
+export FTC_DATA_GOV_API_KEY=xxxxx
+```
+
+Or use a `.env` file — see [.env.example](.env.example) for the template.
+
+## Rate Limiting
+
+- Default: 1 request/second per domain
+- RoboKiller: 2 seconds between requests (configurable)
+- Concurrency semaphore (default 5) limits total parallel requests
+- robots.txt is checked on first request to each scraped domain
+- All rate limits are configurable via `config.toml`
+
+## Known Limitations
+
+- **Telcodata.us** may block automated requests or change HTML structure. Degrades gracefully.
+- **RoboKiller** may serve CAPTCHAs or rate-limit aggressively. Failures are logged, not fatal.
+- **NumVerify** free tier is HTTP only (not HTTPS).
+- **Web search** results vary; business listing extraction uses heuristics.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+
+# Run tests (mocked HTTP, no network)
+pytest tests/ -v
+
+# Lint
+ruff check src/ tests/
+
+# Run against real sources
+phonenum-osint enrich -n "218-552-5559" -v
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

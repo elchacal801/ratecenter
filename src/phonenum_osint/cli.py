@@ -1,0 +1,677 @@
+"""CLI interface using typer + rich."""
+
+from __future__ import annotations
+
+import asyncio
+import csv
+import json
+import logging
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Optional
+
+import typer
+from rich.console import Console
+from rich.logging import RichHandler
+from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.table import Table
+
+from phonenum_osint.cache import ResponseCache
+from phonenum_osint.config import get_config
+from phonenum_osint.enricher import enrich_batch, parse_phone, ALL_SOURCES
+from phonenum_osint.analysis import run_block_investigation
+from phonenum_osint.deep_scan import run_deep_scan
+from phonenum_osint.twilio_sample import twilio_sample_from_scan
+
+app = typer.Typer(name="phonenum-osint", help="Enrich US/CA phone numbers from open sources.")
+console = Console(stderr=True)
+
+
+@app.callback()
+def main() -> None:
+    """phonenum-osint: Enrich US/CA phone numbers from open sources."""
+
+
+def _setup_logging(verbose: bool = False) -> None:
+    level = logging.DEBUG if verbose else logging.INFO
+    logging.basicConfig(
+        level=level,
+        format="%(message)s",
+        handlers=[RichHandler(console=console, show_time=False, show_path=False)],
+    )
+
+
+def _default_output(suffix: str) -> str:
+    ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+    return f"enriched_{ts}.{suffix}"
+
+
+def _write_csv(jsonl_path: Path, csv_path: Path) -> None:
+    """Flatten JSONL to CSV with proper escaping."""
+    rows: list[dict] = []
+    with open(jsonl_path, "r") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+
+    if not rows:
+        return
+
+    flat_rows: list[dict] = []
+    for row in rows:
+        flat = {k: v for k, v in row.items() if k not in ("business_listings", "rate_center_coords")}
+
+        # Flatten business listings
+        listings = row.get("business_listings", [])
+        flat["business_listings"] = " | ".join(
+            bl.get("name", "") for bl in listings
+        ) if listings else ""
+
+        # Split coords
+        coords = row.get("rate_center_coords")
+        if isinstance(coords, (list, tuple)) and len(coords) == 2:
+            flat["rate_center_lat"] = coords[0]
+            flat["rate_center_lon"] = coords[1]
+        else:
+            flat["rate_center_lat"] = None
+            flat["rate_center_lon"] = None
+
+        # Flatten list fields
+        for list_field in ("sources_consulted", "sources_failed", "pn_timezones", "ftc_subjects"):
+            val = flat.get(list_field)
+            if isinstance(val, list):
+                flat[list_field] = " | ".join(str(v) for v in val)
+
+        flat_rows.append(flat)
+
+    fieldnames = list(flat_rows[0].keys())
+    with open(csv_path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, quoting=csv.QUOTE_MINIMAL)
+        writer.writeheader()
+        writer.writerows(flat_rows)
+
+
+def _print_summary(results: list[dict]) -> None:
+    """Print a rich summary table."""
+    table = Table(title="Enrichment Summary")
+    table.add_column("Number", style="cyan")
+    table.add_column("Rate Center", style="green")
+    table.add_column("State")
+    table.add_column("Carrier")
+    table.add_column("Type")
+    table.add_column("Spam", style="red")
+    table.add_column("IPQS Risk")
+    table.add_column("FTC", style="yellow")
+    table.add_column("Sources", style="dim")
+
+    for r in results:
+        spam = r.get("spam_reputation", "unknown")
+        spam_style = {"negative": "[red]negative[/]", "positive": "[green]positive[/]"}.get(
+            spam, spam
+        )
+        ipqs_risk = r.get("ipqs_risk_level", "-") or "-"
+        ipqs_style = {"high": "[red]high[/]", "medium": "[yellow]medium[/]"}.get(
+            ipqs_risk, ipqs_risk
+        )
+        ftc_count = r.get("ftc_complaint_count")
+        ftc_str = str(ftc_count) if ftc_count is not None else "-"
+
+        ok = len(r.get("sources_consulted", []))
+        failed = len(r.get("sources_failed", []))
+        sources_str = f"{ok - failed}/{ok}"
+
+        table.add_row(
+            r.get("e164", ""),
+            r.get("rate_center", "-"),
+            r.get("rate_center_state", "-"),
+            r.get("block_carrier", "-") or r.get("current_carrier", "-"),
+            r.get("block_type", "-") or r.get("pn_number_type", "-") or "-",
+            spam_style,
+            ipqs_style,
+            ftc_str,
+            sources_str,
+        )
+
+    console.print(table)
+
+
+@app.command()
+def config(
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show all config values"),
+) -> None:
+    """Show current configuration and API key status."""
+    cfg = get_config()
+
+    console.print("[bold]phonenum-osint configuration[/]\n")
+
+    # Config file status
+    config_path = Path.home() / ".phonenum-osint" / "config.toml"
+    if config_path.exists():
+        console.print(f"  Config file: [green]{config_path}[/]")
+    else:
+        console.print(f"  Config file: [dim]{config_path} (not found, using defaults)[/]")
+
+    console.print(f"  Cache dir:   {cfg.cache.dir}")
+    console.print(f"  Cache TTL:   {cfg.cache.ttl_days} days")
+    console.print(f"  Concurrency: {cfg.default_concurrency}")
+    console.print()
+
+    # API key status
+    table = Table(title="Data Sources")
+    table.add_column("Source", style="cyan")
+    table.add_column("Type")
+    table.add_column("Auth")
+    table.add_column("Status")
+    table.add_column("Free Tier")
+
+    table.add_row("phonenumbers", "local", "none", "[green]available[/]", "unlimited")
+    table.add_row("LocalCallingGuide", "API (XML)", "none", "[green]available[/]", "unlimited")
+    table.add_row("Telcodata", "scrape", "none", "[green]available[/]", "unlimited")
+    table.add_row(
+        "FTC DNC", "API", "Data.gov key",
+        "[green]configured[/]" if cfg.sources.ftc.is_available() else "[yellow]no key[/]",
+        "unlimited",
+    )
+    table.add_row(
+        "NumVerify", "API", "API key",
+        "[green]configured[/]" if cfg.sources.numverify.is_available() else "[yellow]no key[/]",
+        "100/month",
+    )
+    table.add_row(
+        "IPQS", "API", "API key",
+        "[green]configured[/]" if cfg.sources.ipqs.is_available() else "[yellow]no key[/]",
+        "5,000/month",
+    )
+    table.add_row(
+        "Twilio", "API", "SID + token",
+        "[green]configured[/]" if cfg.sources.twilio.is_available() else "[yellow]no key[/]",
+        f"basic free, ${cfg.sources.twilio.cost_per_lookup}/lookup",
+    )
+    table.add_row("RoboKiller", "scrape", "none", "[green]available[/]", "rate-limited")
+    table.add_row("Web Search", "scrape", "none", "[green]available[/]", "rate-limited")
+
+    console.print(table)
+
+    if verbose:
+        console.print()
+        console.print("[bold]Rate limits:[/]")
+        console.print(f"  Default:    {cfg.rate_limits.default_interval}s")
+        console.print(f"  RoboKiller: {cfg.rate_limits.robokiller_interval}s")
+
+
+@app.command()
+def enrich(
+    input_file: Optional[Path] = typer.Option(None, "--input", "-i", help="Newline-delimited phone numbers"),
+    number: Optional[str] = typer.Option(None, "--number", "-n", help="Single phone number to enrich"),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSONL path"),
+    fmt: str = typer.Option("jsonl", "--format", "-f", help="Output format: jsonl, json, csv"),
+    sources: Optional[str] = typer.Option(None, "--source", "-s", help="Comma-separated sources to use"),
+    no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip Twilio lookup"),
+    no_scrape: bool = typer.Option(False, "--no-scrape", help="Skip all scraped sources"),
+    cache_dir: Optional[Path] = typer.Option(None, "--cache-dir", help="Cache directory"),
+    concurrency: int = typer.Option(5, "--concurrency", "-c", help="Max concurrent requests"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Enrich phone numbers with carrier, rate-center, spam, and business data."""
+    _setup_logging(verbose)
+    cfg = get_config()
+
+    # Determine input numbers
+    if number:
+        numbers = [number]
+    elif input_file:
+        if not input_file.exists():
+            console.print(f"[red]Input file not found: {input_file}[/]")
+            raise typer.Exit(1)
+        numbers = [line.strip() for line in input_file.read_text().splitlines() if line.strip()]
+    else:
+        console.print("[red]Provide --input FILE or --number NUMBER[/]")
+        raise typer.Exit(1)
+
+    if not numbers:
+        console.print("[yellow]No phone numbers found.[/]")
+        raise typer.Exit(0)
+
+    # Parse source selection
+    enabled_sources = None
+    if sources:
+        enabled_sources = {s.strip() for s in sources.split(",")}
+        invalid = enabled_sources - set(ALL_SOURCES)
+        if invalid:
+            console.print(f"[red]Unknown sources: {', '.join(invalid)}[/]")
+            console.print(f"[dim]Available: {', '.join(ALL_SOURCES)}[/]")
+            raise typer.Exit(1)
+
+    # Determine output path
+    if output is None:
+        ext = "csv" if fmt == "csv" else "jsonl" if fmt == "jsonl" else "json"
+        output = Path(_default_output(ext))
+
+    resolved_cache_dir = cache_dir or cfg.cache.dir
+
+    console.print(f"[bold]Enriching {len(numbers)} phone number{'s' if len(numbers) != 1 else ''}...[/]")
+    if sources:
+        console.print(f"  Sources: {sources}")
+    console.print(f"  Output: {output} ({fmt})")
+    console.print(f"  Twilio: {'disabled' if no_twilio else 'enabled (if credentials set)'}")
+    console.print(f"  Scraping: {'disabled' if no_scrape else 'enabled'}")
+    console.print()
+
+    cache = ResponseCache(resolved_cache_dir)
+    all_results: list[dict] = []
+
+    def on_result(enrichment) -> None:
+        record = enrichment.model_dump(mode="json")
+        all_results.append(record)
+        # Write incrementally for JSONL
+        if fmt == "jsonl":
+            with open(output, "a") as f:
+                f.write(json.dumps(record, default=str) + "\n")
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        console=console,
+    ) as progress:
+        task = progress.add_task("Enriching...", total=None)
+
+        results = asyncio.run(
+            enrich_batch(
+                numbers,
+                cache,
+                concurrency=concurrency,
+                enable_twilio=not no_twilio,
+                enable_scrape=not no_scrape,
+                enabled_sources=enabled_sources,
+                on_result=on_result,
+            )
+        )
+
+        progress.update(task, completed=True, description=f"Done — {len(results)} numbers enriched")
+
+    cache.close()
+
+    # Write final output in requested format
+    if fmt == "json":
+        with open(output, "w") as f:
+            json.dump(all_results, f, indent=2, default=str)
+    elif fmt == "csv":
+        # Write JSONL temp, then convert
+        tmp_jsonl = output.with_suffix(".jsonl.tmp")
+        with open(tmp_jsonl, "w") as f:
+            for record in all_results:
+                f.write(json.dumps(record, default=str) + "\n")
+        _write_csv(tmp_jsonl, output)
+        tmp_jsonl.unlink(missing_ok=True)
+
+    console.print(f"\n[green]Written to {output}[/]")
+    console.print()
+
+    _print_summary(all_results)
+
+
+@app.command()
+def investigate(
+    input_file: Path = typer.Option(..., "--input", "-i", help="Newline-delimited phone numbers"),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSON report path"),
+    cache_dir: Optional[Path] = typer.Option(None, "--cache-dir", help="Cache directory"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Investigate phone numbers for IOC correlation: block scans, carrier mapping, cross-references."""
+    _setup_logging(verbose)
+    cfg = get_config()
+
+    if not input_file.exists():
+        console.print(f"[red]Input file not found: {input_file}[/]")
+        raise typer.Exit(1)
+
+    raw_numbers = [line.strip() for line in input_file.read_text().splitlines() if line.strip()]
+    targets: list[dict] = []
+    for raw in raw_numbers:
+        parsed = parse_phone(raw)
+        if parsed is None:
+            console.print(f"[yellow]Skipping invalid: {raw}[/]")
+            continue
+        e164, npa, nxx, xxxx = parsed
+        targets.append({"e164": e164, "npa": npa, "nxx": nxx, "xxxx": xxxx})
+
+    if not targets:
+        console.print("[yellow]No valid phone numbers found.[/]")
+        raise typer.Exit(0)
+
+    if output is None:
+        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+        output = Path(f"investigation_{ts}.json")
+
+    resolved_cache_dir = cache_dir or cfg.cache.dir
+    cache = ResponseCache(resolved_cache_dir)
+
+    console.print(f"[bold]Investigating {len(targets)} numbers...[/]")
+    console.print("  Block scans (RoboKiller sampling per thousands block)")
+    console.print("  Carrier mapping (LCG + Telcodata per NPA-NXX)")
+    console.print(f"  Output: {output}")
+    console.print()
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        console=console,
+    ) as progress:
+        task = progress.add_task("Investigating...", total=None)
+
+        report = asyncio.run(
+            run_block_investigation(targets, cache, output)
+        )
+
+        progress.update(task, completed=True, description="Investigation complete")
+
+    cache.close()
+
+    # Print cross-reference summary
+    xref = report.get("cross_references", {})
+
+    if xref.get("shared_lata"):
+        table = Table(title="Shared LATA Clusters")
+        table.add_column("LATA")
+        table.add_column("Numbers")
+        for lata, nums in xref["shared_lata"].items():
+            table.add_row(lata, ", ".join(nums))
+        console.print(table)
+        console.print()
+
+    if xref.get("shared_ocn"):
+        table = Table(title="Shared OCN (Originating Company Number)")
+        table.add_column("OCN")
+        table.add_column("Numbers")
+        for ocn, nums in xref["shared_ocn"].items():
+            table.add_row(ocn, ", ".join(nums))
+        console.print(table)
+        console.print()
+
+    density = xref.get("block_reputation_density", {})
+    if density:
+        table = Table(title="Block Reputation Density (sampled)")
+        table.add_column("Block", style="cyan")
+        table.add_column("Negative Numbers Found", style="red")
+        table.add_column("Total Calls", style="yellow")
+        table.add_column("Sample Hits")
+        for block_key, info in sorted(density.items(), key=lambda x: -x[1]["total_calls_across_block"]):
+            table.add_row(
+                f"{block_key}XXX",
+                str(info["negative_numbers_found"]),
+                str(info["total_calls_across_block"]),
+                ", ".join(info["numbers"][:5]) + ("..." if len(info["numbers"]) > 5 else ""),
+            )
+        console.print(table)
+        console.print()
+
+    table = Table(title="NPA-NXX Carrier Landscape")
+    table.add_column("Prefix", style="cyan")
+    table.add_column("Rate Center")
+    table.add_column("State")
+    table.add_column("LATA")
+    table.add_column("Prefix Carrier")
+    table.add_column("Telcodata Blocks")
+    for cm in report.get("carrier_maps", []):
+        telco_summary = "; ".join(
+            f"{b.get('block_id','?')}: {b.get('company','?')}"
+            for b in cm.get("telcodata_blocks", [])[:5]
+        )
+        table.add_row(
+            cm["npa_nxx"],
+            cm.get("rate_center", "-"),
+            cm.get("state", "-"),
+            cm.get("lata", "-"),
+            cm.get("prefix_carrier", "-"),
+            telco_summary or "-",
+        )
+    console.print(table)
+
+    console.print(f"\n[green]Full report written to {output}[/]")
+
+
+@app.command()
+def deep_scan(
+    input_file: Path = typer.Option(..., "--input", "-i", help="Newline-delimited phone numbers"),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSON report path"),
+    no_neighbors: bool = typer.Option(False, "--no-neighbors", help="Skip adjacent thousands-block scanning"),
+    no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip Twilio verification of hits"),
+    concurrency: int = typer.Option(5, "--concurrency", "-c", help="Max concurrent requests"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Exhaustive block scan: scan every number in target thousands blocks + neighbors via RoboKiller."""
+    _setup_logging(verbose)
+
+    if not input_file.exists():
+        console.print(f"[red]Input file not found: {input_file}[/]")
+        raise typer.Exit(1)
+
+    raw_numbers = [line.strip() for line in input_file.read_text().splitlines() if line.strip()]
+    targets: list[dict] = []
+    for raw in raw_numbers:
+        parsed = parse_phone(raw)
+        if parsed is None:
+            console.print(f"[yellow]Skipping invalid: {raw}[/]")
+            continue
+        e164, npa, nxx, xxxx = parsed
+        targets.append({"e164": e164, "npa": npa, "nxx": nxx, "xxxx": xxxx})
+
+    if not targets:
+        console.print("[yellow]No valid phone numbers found.[/]")
+        raise typer.Exit(0)
+
+    if output is None:
+        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+        output = Path(f"deep_scan_{ts}.json")
+
+    blocks_per_target = 3 if not no_neighbors else 1
+    unique_blocks = len(set(
+        (t["npa"], t["nxx"], t["xxxx"][0]) for t in targets
+    ))
+    est_blocks = unique_blocks * blocks_per_target
+    est_numbers = est_blocks * 1000
+
+    cfg = get_config()
+    est_time_mins = (est_numbers * cfg.rate_limits.robokiller_interval) / 60
+
+    console.print(f"[bold]Deep scan for {len(targets)} target numbers[/]")
+    console.print(f"  Estimated blocks to scan: ~{est_blocks}")
+    console.print(f"  Estimated numbers to check: ~{est_numbers}")
+    console.print(f"  Estimated time: ~{est_time_mins:.0f} minutes")
+    console.print(f"  Neighbor blocks: {'yes' if not no_neighbors else 'no'}")
+    console.print(f"  Twilio verification: {'yes' if not no_twilio else 'no'}")
+    console.print(f"  Output: {output}")
+    console.print()
+    console.print(f"[yellow]Rate limiting: {cfg.rate_limits.robokiller_interval}s per RoboKiller request.[/]")
+    console.print()
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        console=console,
+    ) as progress:
+        task = progress.add_task("Scanning...", total=None)
+
+        def on_progress(msg: str) -> None:
+            progress.update(task, description=msg)
+
+        report = asyncio.run(
+            run_deep_scan(
+                targets,
+                output,
+                scan_neighbors=not no_neighbors,
+                twilio_verify=not no_twilio,
+                concurrency=concurrency,
+                on_progress=on_progress,
+            )
+        )
+
+        progress.update(task, completed=True, description="Deep scan complete")
+
+    summary = report.get("summary", {})
+    console.print()
+
+    table = Table(title="Block Scan Results")
+    table.add_column("Block", style="cyan")
+    table.add_column("Negative Hits", style="red")
+    table.add_column("Total Calls", style="yellow")
+    for bs in report.get("blocks_scanned", []):
+        table.add_row(
+            f"{bs['block']}XXX",
+            str(bs["negative_hits"]),
+            str(bs["total_calls"]),
+        )
+    console.print(table)
+    console.print()
+
+    anonyome = report.get("anonyome_hits", [])
+    if anonyome:
+        table = Table(title=f"Anonyome Labs / MySudo Numbers ({len(anonyome)} found)")
+        table.add_column("Number", style="cyan")
+        table.add_column("Calls", style="red")
+        table.add_column("Reports")
+        table.add_column("Carrier")
+        table.add_column("Line Type")
+        for h in sorted(anonyome, key=lambda x: -(x.get("spam_total_calls") or 0))[:50]:
+            table.add_row(
+                h["formatted"],
+                str(h.get("spam_total_calls") or "-"),
+                str(h.get("spam_user_reports") or "-"),
+                h.get("current_carrier", "-"),
+                h.get("line_type", "-"),
+            )
+        if len(anonyome) > 50:
+            console.print(f"  ... and {len(anonyome) - 50} more (see full report)")
+        console.print(table)
+        console.print()
+
+    other_voip = report.get("other_voip_hits", [])
+    if other_voip:
+        table = Table(title=f"Other nonFixedVoip Numbers ({len(other_voip)} found)")
+        table.add_column("Number", style="cyan")
+        table.add_column("Calls", style="red")
+        table.add_column("Carrier")
+        for h in sorted(other_voip, key=lambda x: -(x.get("spam_total_calls") or 0))[:20]:
+            table.add_row(
+                h["formatted"],
+                str(h.get("spam_total_calls") or "-"),
+                h.get("current_carrier", "-"),
+            )
+        console.print(table)
+        console.print()
+
+    carriers = summary.get("unique_carriers", [])
+    if carriers:
+        table = Table(title="Unique Carriers Found")
+        table.add_column("Carrier")
+        table.add_column("Count")
+        from collections import Counter
+        carrier_counts = Counter(
+            h.get("current_carrier", "unknown")
+            for h in report.get("all_negative_hits", [])
+            if h.get("current_carrier")
+        )
+        for carrier, count in carrier_counts.most_common():
+            table.add_row(carrier, str(count))
+        console.print(table)
+        console.print()
+
+    console.print("[bold]Summary:[/]")
+    console.print(f"  Blocks scanned:        {summary.get('blocks_scanned', 0)}")
+    console.print(f"  Numbers checked:       {summary.get('numbers_scanned', 0)}")
+    console.print(f"  Total negative hits:   {summary.get('total_negative_hits', 0)}")
+    console.print(f"  Anonyome Labs numbers: {summary.get('anonyome_count', 0)}")
+    console.print(f"  Other VoIP numbers:    {summary.get('other_voip_count', 0)}")
+    console.print(f"\n[green]Full report written to {output}[/]")
+
+
+@app.command()
+def verify_sample(
+    scan_file: Path = typer.Option(..., "--scan", "-s", help="Deep scan JSON to sample from"),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSON report path"),
+    per_block: int = typer.Option(25, "--per-block", "-n", help="Twilio lookups per thousands block"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Twilio-verify a stratified sample from a deep scan (cost-controlled)."""
+    _setup_logging(verbose)
+    cfg = get_config()
+
+    if not scan_file.exists():
+        console.print(f"[red]Scan file not found: {scan_file}[/]")
+        raise typer.Exit(1)
+
+    if output is None:
+        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+        output = Path(f"twilio_sample_{ts}.json")
+
+    with open(scan_file) as f:
+        scan = json.load(f)
+    n_blocks = len(scan.get("blocks_scanned", []))
+    total_lookups = n_blocks * per_block
+    est_cost = total_lookups * cfg.sources.twilio.cost_per_lookup
+
+    console.print("[bold]Twilio Stratified Sample Verification[/]")
+    console.print(f"  Scan source: {scan_file}")
+    console.print(f"  Blocks: {n_blocks}")
+    console.print(f"  Sample size: {per_block} per block = {total_lookups} total lookups")
+    console.print(f"  Estimated cost: [yellow]${est_cost:.2f}[/]")
+    console.print(f"  Output: {output}")
+    console.print()
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        console=console,
+    ) as progress:
+        task = progress.add_task("Verifying...", total=None)
+
+        report = asyncio.run(
+            twilio_sample_from_scan(scan_file, output, per_block=per_block)
+        )
+
+        progress.update(task, completed=True, description="Verification complete")
+
+    results = report.get("results", {})
+    console.print()
+    console.print("[bold]Overall Results:[/]")
+    console.print(f"  Verified:          {results.get('total_verified', 0)}")
+    console.print(f"  Anonyome Labs:     {results.get('anonyome_count', 0)} ({results.get('anonyome_pct', 0)}%)")
+    console.print(f"  nonFixedVoip:      {results.get('non_fixed_voip_count', 0)}")
+    console.print(f"  Unique carriers:   {len(results.get('unique_carriers', []))}")
+    console.print()
+
+    table = Table(title="Per-Block Carrier Breakdown")
+    table.add_column("Block", style="cyan")
+    table.add_column("Sampled")
+    table.add_column("Anonyome", style="red")
+    table.add_column("Anonyome %", style="red")
+    table.add_column("VoIP")
+    table.add_column("Other Carriers")
+    for br in report.get("per_block", []):
+        other = {k: v for k, v in br.get("carrier_distribution", {}).items()
+                 if "anonyome" not in k.lower()}
+        other_str = "; ".join(f"{k}: {v}" for k, v in other.items()) if other else "-"
+        table.add_row(
+            f"{br['block']}XXX",
+            str(br["sampled"]),
+            str(br["anonyome_count"]),
+            f"{br['anonyome_pct']}%",
+            str(br["voip_count"]),
+            other_str[:60],
+        )
+    console.print(table)
+
+    if results.get("unique_carriers"):
+        console.print()
+        table = Table(title="All Unique Carriers in Sample")
+        table.add_column("Carrier")
+        for c in sorted(results["unique_carriers"]):
+            table.add_row(c)
+        console.print(table)
+
+    console.print(f"\n[green]Full report written to {output}[/]")
+
+
+if __name__ == "__main__":
+    app()

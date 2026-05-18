@@ -1,0 +1,163 @@
+"""Shared test fixtures."""
+
+import pytest
+
+from phonenum_osint.cache import ResponseCache
+
+
+@pytest.fixture
+def tmp_cache(tmp_path):
+    cache = ResponseCache(tmp_path / "test_cache")
+    yield cache
+    cache.close()
+
+
+LCG_XML_225_224 = """<?xml version="1.0"?>
+<root>
+  <prefixdata>
+    <npa>225</npa>
+    <nxx>224</nxx>
+    <rc>BATONROUGE</rc>
+    <region>LA</region>
+    <lata>478</lata>
+    <rc-lat>30.4515</rc-lat>
+    <rc-lon>-91.1871</rc-lon>
+    <ocn>9546</ocn>
+    <company-name>BANDWIDTH.COM CLEC LLC</company-name>
+    <switch>BTRGLAADDS0</switch>
+    <ilec-ocn>9208</ilec-ocn>
+    <effdate>01/15/2015</effdate>
+  </prefixdata>
+  <block>
+    <block-id>0</block-id>
+    <npa-nxx-x-ocn>9546</npa-nxx-x-ocn>
+    <npa-nxx-x-company-name>BANDWIDTH.COM CLEC LLC</npa-nxx-x-company-name>
+    <npa-nxx-x-effdate>01/15/2015</npa-nxx-x-effdate>
+  </block>
+</root>"""
+
+LCG_XML_281_454 = """<?xml version="1.0"?>
+<root>
+  <prefixdata>
+    <npa>281</npa>
+    <nxx>454</nxx>
+    <rc>HOUSTON</rc>
+    <region>TX</region>
+    <lata>560</lata>
+    <rc-lat>29.7604</rc-lat>
+    <rc-lon>-95.3698</rc-lon>
+    <ocn>6006</ocn>
+    <company-name>SOUTHWESTERN BELL</company-name>
+    <switch>HSTNTXMOCG0</switch>
+    <ilec-ocn>6006</ilec-ocn>
+    <effdate>07/01/1997</effdate>
+  </prefixdata>
+  <block>
+    <block-id>3</block-id>
+    <npa-nxx-x-ocn>6006</npa-nxx-x-ocn>
+    <npa-nxx-x-company-name>SOUTHWESTERN BELL</npa-nxx-x-company-name>
+    <npa-nxx-x-effdate>07/01/1997</npa-nxx-x-effdate>
+  </block>
+</root>"""
+
+LCG_XML_504_224 = """<?xml version="1.0"?>
+<root>
+  <prefixdata>
+    <npa>504</npa>
+    <nxx>224</nxx>
+    <rc>METAIRIE</rc>
+    <region>LA</region>
+    <lata>478</lata>
+    <rc-lat>29.9841</rc-lat>
+    <rc-lon>-90.1528</rc-lon>
+    <ocn>9226</ocn>
+    <company-name>BELLSOUTH TELECOMM INC</company-name>
+    <switch>MTRYLAMAES0</switch>
+    <ilec-ocn>9226</ilec-ocn>
+    <effdate>01/01/1998</effdate>
+  </prefixdata>
+  <block>
+    <block-id>6</block-id>
+    <npa-nxx-x-ocn>9226</npa-nxx-x-ocn>
+    <npa-nxx-x-company-name>BELLSOUTH TELECOMM INC</npa-nxx-x-company-name>
+    <npa-nxx-x-effdate>01/01/1998</npa-nxx-x-effdate>
+  </block>
+</root>"""
+
+LCG_XML_504_294 = """<?xml version="1.0"?>
+<root>
+  <prefixdata>
+    <npa>504</npa>
+    <nxx>294</nxx>
+    <rc>NEWORLEANS</rc>
+    <region>LA</region>
+    <lata>478</lata>
+    <rc-lat>29.9511</rc-lat>
+    <rc-lon>-90.0715</rc-lon>
+    <ocn>6529</ocn>
+    <company-name>T-MOBILE USA INC</company-name>
+    <switch>NWORLAMA26T</switch>
+    <ilec-ocn>9226</ilec-ocn>
+    <effdate>06/15/2010</effdate>
+  </prefixdata>
+  <block>
+    <block-id>4</block-id>
+    <npa-nxx-x-ocn>6529</npa-nxx-x-ocn>
+    <npa-nxx-x-company-name>T-MOBILE USA INC</npa-nxx-x-company-name>
+    <npa-nxx-x-effdate>06/15/2010</npa-nxx-x-effdate>
+  </block>
+</root>"""
+
+LCG_XML_985_200 = """<?xml version="1.0"?>
+<root>
+  <prefixdata>
+    <npa>985</npa>
+    <nxx>200</nxx>
+    <rc>SLIDELL</rc>
+    <region>LA</region>
+    <lata>478</lata>
+    <rc-lat>30.2752</rc-lat>
+    <rc-lon>-89.7811</rc-lon>
+    <ocn>9546</ocn>
+    <company-name>BANDWIDTH.COM CLEC LLC</company-name>
+    <switch>SLIDLAXADS0</switch>
+    <ilec-ocn>9226</ilec-ocn>
+    <effdate>09/20/2012</effdate>
+  </prefixdata>
+  <block>
+    <block-id>5</block-id>
+    <npa-nxx-x-ocn>9546</npa-nxx-x-ocn>
+    <npa-nxx-x-company-name>BANDWIDTH.COM CLEC LLC</npa-nxx-x-company-name>
+    <npa-nxx-x-effdate>09/20/2012</npa-nxx-x-effdate>
+  </block>
+</root>"""
+
+ROBOKILLER_HTML_225 = """
+<html><body>
+<div class="lookup-result">
+  <h1>225-224-0519</h1>
+  <div class="stats">
+    <span class="total-calls">347 total calls</span>
+    <span class="last-seen">Last called: Aug 15, 2024</span>
+    <span class="reports">12 user reports</span>
+  </div>
+  <div class="reputation">
+    <span class="badge spam">Spam / Scam</span>
+    <p>This number has been reported as a robocall and spam caller.</p>
+  </div>
+</div>
+</body></html>
+"""
+
+WEBSEARCH_HTML_504_224 = """
+<html><body>
+<div class="result">
+  <a class="result__a" href="https://www.sundowntint.com">Sundown Tint &amp; Auto Protection</a>
+  <a class="result__snippet">Auto tinting and protection services. 3820 Veterans Blvd, Metairie, LA 70002</a>
+</div>
+<div class="result">
+  <a class="result__a" href="https://www.yelp.com/biz/sundown-tint">Sundown Tint - Yelp</a>
+  <a class="result__snippet">Great auto tinting service in Metairie area.</a>
+</div>
+</body></html>
+"""

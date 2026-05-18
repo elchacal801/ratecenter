@@ -1,0 +1,304 @@
+"""Core enrichment pipeline — orchestrates sources for each phone number."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import UTC, datetime
+
+import httpx
+import phonenumbers
+
+from phonenum_osint.cache import ResponseCache
+from phonenum_osint.http_client import _get_user_agent
+from phonenum_osint.models import PhoneEnrichment
+from phonenum_osint.sources import (
+    localcallingguide,
+    telcodata,
+    twilio_lookup,
+    robokiller,
+    web_search,
+    phonenumbers_info,
+    ftc_dnc,
+    ipqs,
+    numverify,
+)
+
+logger = logging.getLogger(__name__)
+
+# All available sources in pipeline order
+ALL_SOURCES = [
+    "phonenumbers", "localcallingguide", "telcodata", "ftc_dnc",
+    "numverify", "ipqs", "twilio", "robokiller", "web_search",
+]
+
+
+def parse_phone(raw: str) -> tuple[str, str, str, str] | None:
+    """Parse a phone number string. Returns (e164, npa, nxx, xxxx) or None."""
+    raw = raw.strip()
+    if not raw:
+        return None
+
+    try:
+        parsed = phonenumbers.parse(raw, "US")
+        if not phonenumbers.is_valid_number(parsed):
+            return None
+        e164 = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
+        national = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.NATIONAL)
+        digits = "".join(c for c in national if c.isdigit())
+        if len(digits) != 10:
+            return None
+        return e164, digits[:3], digits[3:6], digits[6:]
+    except phonenumbers.NumberParseException:
+        return None
+
+
+async def enrich_number(
+    client: httpx.AsyncClient,
+    cache: ResponseCache,
+    e164: str,
+    npa: str,
+    nxx: str,
+    xxxx: str,
+    lcg_data: dict | None,
+    telco_data: list[dict] | None,
+    *,
+    enable_twilio: bool = True,
+    enable_scrape: bool = True,
+    enabled_sources: set[str] | None = None,
+) -> PhoneEnrichment:
+    """Enrich a single phone number using all enabled sources."""
+    block = xxxx[0]
+    sources_consulted: list[str] = []
+    sources_failed: list[str] = []
+
+    # If specific sources requested, use that set; otherwise use all
+    active = enabled_sources if enabled_sources else set(ALL_SOURCES)
+
+    result_kwargs: dict = {
+        "e164": e164,
+        "npa": npa,
+        "nxx": nxx,
+        "block": block,
+        "fetched_at": datetime.now(UTC),
+    }
+
+    # --- 1. phonenumbers (local, instant) ---
+    if "phonenumbers" in active:
+        sources_consulted.append("phonenumbers")
+        pn_data = phonenumbers_info.enrich(e164)
+        if pn_data.get("_failed"):
+            sources_failed.append("phonenumbers")
+        else:
+            for key in ("pn_carrier", "pn_geo_description", "pn_timezones", "pn_number_type"):
+                if key in pn_data:
+                    result_kwargs[key] = pn_data[key]
+
+    # --- 2. LocalCallingGuide (prefix-level, pre-fetched) ---
+    if "localcallingguide" in active and lcg_data is not None:
+        sources_consulted.append("localcallingguide")
+        if lcg_data.get("_failed"):
+            sources_failed.append("localcallingguide")
+        else:
+            result_kwargs["rate_center"] = lcg_data.get("rate_center")
+            result_kwargs["rate_center_state"] = lcg_data.get("rate_center_state")
+            result_kwargs["rate_center_coords"] = lcg_data.get("rate_center_coords")
+            result_kwargs["lata"] = lcg_data.get("lata")
+            lcg_blocks = lcg_data.get("blocks", [])
+            for b in lcg_blocks:
+                if b.get("block_id") == block:
+                    result_kwargs.setdefault("block_ocn", b.get("ocn"))
+                    result_kwargs.setdefault("block_carrier", b.get("company"))
+                    break
+            else:
+                result_kwargs.setdefault("block_ocn", lcg_data.get("ocn"))
+                result_kwargs.setdefault("block_carrier", lcg_data.get("company"))
+
+    # --- 3. Telcodata (prefix-level, pre-fetched) ---
+    if "telcodata" in active and telco_data is not None:
+        sources_consulted.append("telcodata")
+        if any(d.get("_failed") or d.get("_blocked") for d in telco_data):
+            sources_failed.append("telcodata")
+        else:
+            for td in telco_data:
+                if td.get("block_id") == block or td.get("block_id") == xxxx[0]:
+                    result_kwargs["block_ocn"] = td.get("ocn") or result_kwargs.get("block_ocn")
+                    result_kwargs["block_carrier"] = td.get("company") or result_kwargs.get(
+                        "block_carrier"
+                    )
+                    result_kwargs["block_type"] = td.get("block_type")
+                    result_kwargs["block_assign_date"] = td.get("assign_date")
+                    result_kwargs["block_frn"] = td.get("frn")
+                    result_kwargs["block_rmd_id"] = td.get("rmd_id")
+                    break
+            else:
+                if telco_data:
+                    td = telco_data[0]
+                    result_kwargs.setdefault("block_ocn", td.get("ocn"))
+                    result_kwargs.setdefault("block_carrier", td.get("company"))
+                    result_kwargs.setdefault("block_type", td.get("block_type"))
+
+    # --- 4. FTC DNC (per-number, cached) ---
+    if "ftc_dnc" in active and ftc_dnc.is_available():
+        sources_consulted.append("ftc_dnc")
+        try:
+            ftc = await ftc_dnc.lookup(client, cache, e164)
+            if ftc.get("_failed"):
+                sources_failed.append("ftc_dnc")
+            elif not ftc.get("_skipped"):
+                for key in ("ftc_complaint_count", "ftc_first_complaint", "ftc_last_complaint", "ftc_subjects"):
+                    if key in ftc:
+                        result_kwargs[key] = ftc[key]
+        except Exception:
+            sources_failed.append("ftc_dnc")
+            logger.exception("FTC DNC failed for %s", e164)
+
+    # --- 5. NumVerify (per-number, cached, low quota) ---
+    if "numverify" in active and numverify.is_available():
+        sources_consulted.append("numverify")
+        try:
+            nv = await numverify.lookup(client, cache, e164)
+            if nv.get("_failed"):
+                sources_failed.append("numverify")
+            elif not nv.get("_skipped"):
+                for key in ("numverify_valid", "numverify_carrier", "numverify_line_type", "numverify_location"):
+                    if key in nv:
+                        result_kwargs[key] = nv[key]
+        except Exception:
+            sources_failed.append("numverify")
+            logger.exception("NumVerify failed for %s", e164)
+
+    # --- 6. IPQS (per-number, cached) ---
+    if "ipqs" in active and ipqs.is_available():
+        sources_consulted.append("ipqs")
+        try:
+            iq = await ipqs.lookup(client, cache, e164)
+            if iq.get("_failed"):
+                sources_failed.append("ipqs")
+            elif not iq.get("_skipped"):
+                for key in ("ipqs_fraud_score", "ipqs_active", "ipqs_voip", "ipqs_prepaid",
+                            "ipqs_recent_abuse", "ipqs_leaked", "ipqs_risk_level"):
+                    if key in iq:
+                        result_kwargs[key] = iq[key]
+        except Exception:
+            sources_failed.append("ipqs")
+            logger.exception("IPQS failed for %s", e164)
+
+    # --- 7. Twilio (per-number, paid) ---
+    if "twilio" in active and enable_twilio and twilio_lookup.is_available():
+        sources_consulted.append("twilio")
+        try:
+            tw = await twilio_lookup.lookup(client, e164)
+            if tw.get("_failed"):
+                sources_failed.append("twilio")
+            elif not tw.get("_skipped"):
+                result_kwargs["current_carrier"] = tw.get("current_carrier")
+                result_kwargs["line_type"] = tw.get("line_type")
+                result_kwargs["cnam"] = tw.get("cnam")
+        except Exception:
+            sources_failed.append("twilio")
+            logger.exception("Twilio failed for %s", e164)
+
+    # --- 8. RoboKiller (per-number, scrape) ---
+    if "robokiller" in active and enable_scrape:
+        sources_consulted.append("robokiller")
+        try:
+            rk = await robokiller.lookup(client, npa, nxx, xxxx)
+            if rk.get("_failed") or rk.get("_blocked"):
+                sources_failed.append("robokiller")
+            else:
+                result_kwargs["spam_reputation"] = rk.get("spam_reputation", "unknown")
+                result_kwargs["spam_total_calls"] = rk.get("spam_total_calls")
+                result_kwargs["spam_last_seen"] = rk.get("spam_last_seen")
+                result_kwargs["spam_user_reports"] = rk.get("spam_user_reports")
+        except Exception:
+            sources_failed.append("robokiller")
+            logger.exception("RoboKiller failed for %s", e164)
+
+    # --- 9. Web search (per-number, scrape) ---
+    if "web_search" in active and enable_scrape:
+        sources_consulted.append("web_search")
+        try:
+            formatted = f"{npa}-{nxx}-{xxxx}"
+            listings = await web_search.lookup(client, e164, formatted)
+            result_kwargs["business_listings"] = listings
+        except Exception:
+            sources_failed.append("web_search")
+            logger.exception("Web search failed for %s", e164)
+
+    result_kwargs["sources_consulted"] = sources_consulted
+    result_kwargs["sources_failed"] = sources_failed
+
+    return PhoneEnrichment(**result_kwargs)
+
+
+async def enrich_batch(
+    numbers: list[str],
+    cache: ResponseCache,
+    *,
+    concurrency: int = 5,
+    enable_twilio: bool = True,
+    enable_scrape: bool = True,
+    enabled_sources: set[str] | None = None,
+    on_result: callable | None = None,
+) -> list[PhoneEnrichment]:
+    """Enrich a batch of phone numbers with deduped NPA-NXX lookups."""
+
+    parsed: list[tuple[str, str, str, str, str]] = []
+    for raw in numbers:
+        result = parse_phone(raw)
+        if result is None:
+            logger.warning("Invalid phone number, skipping: %s", raw.strip())
+            continue
+        e164, npa, nxx, xxxx = result
+        parsed.append((raw, e164, npa, nxx, xxxx))
+
+    if not parsed:
+        return []
+
+    unique_prefixes: set[tuple[str, str]] = {(npa, nxx) for _, _, npa, nxx, _ in parsed}
+    sem = asyncio.Semaphore(concurrency)
+
+    async with httpx.AsyncClient(
+        headers={"User-Agent": _get_user_agent()},
+        follow_redirects=True,
+        timeout=30.0,
+    ) as client:
+
+        lcg_results: dict[tuple[str, str], dict] = {}
+        telco_results: dict[tuple[str, str], list[dict]] = {}
+
+        async def fetch_prefix(npa: str, nxx: str) -> None:
+            async with sem:
+                lcg_results[(npa, nxx)] = await localcallingguide.lookup(client, cache, npa, nxx)
+                if enable_scrape:
+                    telco_results[(npa, nxx)] = await telcodata.lookup(client, cache, npa, nxx)
+
+        await asyncio.gather(*[fetch_prefix(npa, nxx) for npa, nxx in unique_prefixes])
+
+        results: list[PhoneEnrichment] = []
+
+        async def enrich_one(raw: str, e164: str, npa: str, nxx: str, xxxx: str) -> None:
+            async with sem:
+                enrichment = await enrich_number(
+                    client,
+                    cache,
+                    e164,
+                    npa,
+                    nxx,
+                    xxxx,
+                    lcg_results.get((npa, nxx)),
+                    telco_results.get((npa, nxx)),
+                    enable_twilio=enable_twilio,
+                    enable_scrape=enable_scrape,
+                    enabled_sources=enabled_sources,
+                )
+                results.append(enrichment)
+                if on_result:
+                    on_result(enrichment)
+
+        await asyncio.gather(
+            *[enrich_one(raw, e164, npa, nxx, xxxx) for raw, e164, npa, nxx, xxxx in parsed]
+        )
+
+    return results

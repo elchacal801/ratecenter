@@ -1,0 +1,63 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "phonenum-osint"
+version = "0.2.0"
+description = "Enrich US/CA phone numbers with carrier, rate-center, scam-reputation, and business-listing data from open sources"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+keywords = ["osint", "phone", "telecom", "carrier", "fraud", "investigation"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "httpx>=0.27",
+    "tenacity>=8.2",
+    "pydantic>=2.0",
+    "typer>=0.12",
+    "rich>=13.0",
+    "diskcache>=5.6",
+    "phonenumbers>=8.13",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "respx>=0.21",
+    "ruff>=0.4",
+]
+
+[project.urls]
+Homepage = "https://github.com/phonenum-osint/phonenum-osint"
+Repository = "https://github.com/phonenum-osint/phonenum-osint"
+Issues = "https://github.com/phonenum-osint/phonenum-osint/issues"
+
+[project.scripts]
+phonenum-osint = "phonenum_osint.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/phonenum_osint"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
