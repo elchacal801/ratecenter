@@ -14,7 +14,7 @@ pip install phonenum-osint
 Or from source:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/phonenum-osint.git
+git clone https://github.com/elchacal801/phonenum-osint.git
 cd phonenum-osint
 pip install -e ".[dev]"
 ```

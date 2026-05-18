@@ -43,9 +43,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/phonenum-osint/phonenum-osint"
-Repository = "https://github.com/phonenum-osint/phonenum-osint"
-Issues = "https://github.com/phonenum-osint/phonenum-osint/issues"
+Homepage = "https://github.com/elchacal801/phonenum-osint"
+Repository = "https://github.com/elchacal801/phonenum-osint"
+Issues = "https://github.com/elchacal801/phonenum-osint/issues"
 
 [project.scripts]
 phonenum-osint = "phonenum_osint.cli:app"

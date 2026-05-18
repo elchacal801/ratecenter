@@ -23,7 +23,7 @@ _robots_checked: set[str] = set()
 
 
 def _get_user_agent() -> str:
-    return "phonenum-osint/0.2 (+https://github.com/phonenum-osint/phonenum-osint)"
+    return "phonenum-osint/0.2 (+https://github.com/elchacal801/phonenum-osint)"
 
 
 def _get_interval(domain: str) -> float:

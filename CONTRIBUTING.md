@@ -5,7 +5,7 @@ Thanks for your interest in contributing! This tool is built for OSINT investiga
 ## Development Setup
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/phonenum-osint.git
+git clone https://github.com/elchacal801/phonenum-osint.git
 cd phonenum-osint
 python -m venv .venv
 source .venv/bin/activate  # or .venv\Scripts\activate on Windows
