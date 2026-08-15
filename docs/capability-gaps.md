@@ -1,0 +1,87 @@
+# Capability gaps and what fills them
+
+Findings from a source review on 2026-08-15, after Phases 1–2 landed. Each gap
+is something the current data cannot answer; the fill is what would close it and
+what it costs.
+
+## 1. Rate-centre coordinates — the DPRK geographic signal
+
+`rate_center_coords` comes only from LocalCallingGuide, one network call per
+prefix. The NANPA bulk files carry rate-centre *names* but no coordinates, so a
+warehouse-served prefix has none, and the geographic-inconsistency signal
+reports itself missing.
+
+| Option | Granularity | Cost | Notes |
+|---|---|---|---|
+| LocalCallingGuide XML | rate centre | free, network per prefix | what we use today; force it with `allow_local=False` |
+| [djbelieny/geoinfo-dataset](https://github.com/djbelieny/geoinfo-dataset) | **NPA-NXX** | free, MIT | prefix-level lat/lon; community-maintained, provenance and update cadence unclear |
+| [ravisorg/Area-Code-Geolocation-Database](https://github.com/ravisorg/Area-Code-Geolocation-Database) | NPA only | free, public domain | too coarse for a rate centre, but enough for "claims Denver, has a 718 number" |
+| [US Census gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) | place name | free, authoritative | rate-centre names are mostly place names; fuzzy match, authoritative coordinates |
+| NALENND / npanxxsource / Geografx | rate centre + V&H | commercial | the only sources with true rate-centre coordinates in bulk |
+
+**Implemented instead:** a `state_mismatch` signal that needs no coordinates at
+all, plus an optional analyst-supplied gazetteer (`scoring.gazetteer_path`) for
+ZIP and place-name lookups. Nothing is geocoded over the network.
+
+## 2. LATA
+
+Not published in either NANPA bulk file. Free per-prefix from LocalCallingGuide;
+in bulk only from LERG (iconectiv, paid) or the commercial NPA-NXX databases
+above. The `investigate` report declares the LATA distribution empty rather than
+faking it.
+
+## 3. OCN → FRN bridge
+
+No free direct mapping exists. NECA assigns OCNs and does not publish a full
+OCN↔FRN crosswalk; Form 499 carries FRN/CORESID but no OCN; the RMD export
+carries FRN but no OCN.
+
+- [NECA company codes](https://www.neca.org/business-solutions/company-codes) — the assigning authority
+- [FCC rural/nonrural OCN lists](https://www.fcc.gov/document/new-neca-ocn-lists-rural-call-completion-reporting-available) — free, OCN + company name; would improve the *name* bridge, not give FRN
+
+Current state: the normalized-name bridge resolves 45% of OCNs against the RMD,
+64% against Form 499, and 79% either way. A real crosswalk would take that to
+~100% and make `provider_resolution` say `frn` instead of `ocn_name`.
+
+## 4. `provider_enforcement`
+
+The RMD export has no government-action column, so the field is always `None`.
+The enforcement record does exist publicly, but not machine-readably:
+
+- [FCC "Robocall Facilitators Must Cease and Desist"](https://www.fcc.gov/robocall-facilitators-must-cease-and-desist) — named companies
+- FCC Enforcement Bureau removal orders — e.g. [1,203 providers removed](https://www.fcc.gov/document/fcc-removes-additional-providers-robocall-mitigation-database) and [185 companies blocked](https://www.fcc.gov/document/fcc-orders-blocking-all-traffic-185-companies), published as PDF appendices
+- USTelecom ITG non-responsive provider list — published, no API
+
+Filling this means scraping HTML/PDF and matching on company name or FRN.
+
+**Cheaper alternative already available:** providers removed from the RMD
+*disappear* from the export. The append-only `sync_log` plus retained snapshots
+would let a provider's disappearance be detected over time, which is an
+enforcement signal that needs no scraping at all.
+
+## 5. Complaint corpora — closed this session
+
+The FCC unwanted-calls dataset ([`vakf-fz8e`](https://opendata.fcc.gov/Consumer/Consumer-Complaints-Data-Unwanted-Calls/vakf-fz8e),
+~1.8M rows, nightly, USGOV_WORKS) is now ingested as `fcc_complaints`. It
+carries both `caller_id_number` and `advertiser_business_phone_number`, which
+supply two signals that were previously unfillable:
+
+- **block complaint density** — distinct complained-about numbers per thousands block
+- **spoofing indicator** — appears as a Caller ID number but never as a callback number
+
+The FTC DNC daily bulk files remain un-ingested; they would add complaint
+velocity at corpus scale rather than per-number via the API.
+
+## 6. `line_status` / `sim_swap`
+
+`twilio_lookup.py` requests only `line_type_intelligence,caller_name`. Twilio
+also offers `line_status`, `sim_swap`, and `sms_pumping_risk` (free for North
+American numbers). The `line_inactive` signal reports itself missing until those
+packages are requested.
+
+## Environment note
+
+`reports.nanpa.com`, `www.fcc.gov`, `apps.fcc.gov`, and `opendata.fcc.gov` are
+all blocked by the egress policy in the development sandbox. The bulk loaders
+are written and tested against the real published files, but `sync` has to run
+somewhere with outbound access to those hosts.

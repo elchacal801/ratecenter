@@ -23,7 +23,7 @@ import duckdb
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = Path.home() / ".phonenum-osint" / "telecom.duckdb"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -85,6 +85,15 @@ CREATE TABLE IF NOT EXISTS form499 (
     extra JSON, loaded_at TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS fcc_complaints (
+    ticket_id VARCHAR, issue_date DATE, issue_time VARCHAR, issue_type VARCHAR,
+    method VARCHAR, issue VARCHAR, call_type VARCHAR,
+    caller_id_number VARCHAR, caller_npa VARCHAR, caller_nxx VARCHAR, caller_block VARCHAR,
+    advertiser_number VARCHAR, advertiser_npa VARCHAR, advertiser_nxx VARCHAR,
+    advertiser_block VARCHAR,
+    consumer_state VARCHAR, consumer_zip VARCHAR, loaded_at TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS sync_log (
     source VARCHAR, url VARCHAR, fetched_at TIMESTAMP,
     row_count BIGINT, content_hash VARCHAR, bytes BIGINT, duration_ms BIGINT,
@@ -113,6 +122,12 @@ _INDEXES: dict[str, tuple[str, ...]] = {
         "CREATE INDEX IF NOT EXISTS idx_rmd_norm ON rmd_filings (business_name_norm)",
     ),
     "rmd_frn": ("CREATE INDEX IF NOT EXISTS idx_rmdfrn_frn ON rmd_frn (frn)",),
+    "fcc_complaints": (
+        "CREATE INDEX IF NOT EXISTS idx_cmp_caller ON fcc_complaints (caller_id_number)",
+        "CREATE INDEX IF NOT EXISTS idx_cmp_block ON fcc_complaints "
+        "(caller_npa, caller_nxx, caller_block)",
+        "CREATE INDEX IF NOT EXISTS idx_cmp_adv ON fcc_complaints (advertiser_number)",
+    ),
     "form499": (
         "CREATE INDEX IF NOT EXISTS idx_499_coresid ON form499 (coresid)",
         "CREATE INDEX IF NOT EXISTS idx_499_filer ON form499 (filer_499_id)",
@@ -633,6 +648,80 @@ class Warehouse:
             [company_norm, company_norm],
         )
         return _provider_record(rows[0]) if rows else None
+
+
+    # --- complaint corpus (FCC unwanted-call complaints) ---
+
+    def complaint_profile(self, npa: str, nxx: str, xxxx: str) -> dict[str, Any] | None:
+        """Complaint history for one number, plus its thousands block.
+
+        Returns None when the complaints dataset has not been synced, so the
+        caller can report the signal as uncollected rather than as clean.
+        """
+        if not self.has_data("fcc_complaints"):
+            return None
+
+        number = f"{npa}{nxx}{xxxx}"
+        block = xxxx[0]
+
+        own = self.query(
+            """
+            SELECT count(*) AS complaints,
+                   min(issue_date) AS first_seen,
+                   max(issue_date) AS last_seen,
+                   count(DISTINCT call_type) AS distinct_types,
+                   mode(call_type) AS top_type
+            FROM fcc_complaints WHERE caller_id_number = ?
+            """,
+            [number],
+        )[0]
+
+        # Density is over distinct complained-about numbers, not raw complaint
+        # rows: one furious consumer filing forty times is not forty numbers.
+        density = self.query(
+            """
+            SELECT count(DISTINCT caller_id_number) AS numbers_complained,
+                   count(*) AS complaints
+            FROM fcc_complaints
+            WHERE caller_npa = ? AND caller_nxx = ? AND caller_block = ?
+            """,
+            [npa, nxx, block],
+        )[0]
+
+        as_advertiser = self.query(
+            "SELECT count(*) AS n FROM fcc_complaints WHERE advertiser_number = ?",
+            [number],
+        )[0]["n"]
+
+        return {
+            "complaints": own["complaints"],
+            "first_seen": own["first_seen"],
+            "last_seen": own["last_seen"],
+            "top_type": own["top_type"],
+            "distinct_types": own["distinct_types"],
+            "block_numbers_complained": density["numbers_complained"],
+            "block_complaints": density["complaints"],
+            # A thousands block holds 1,000 numbers.
+            "block_density": density["numbers_complained"] / 1000,
+            "seen_as_advertiser": as_advertiser,
+            # Spoofing indicator: shows up on caller ID but never as the
+            # callback number the operation actually controls.
+            "caller_id_only": bool(own["complaints"]) and as_advertiser == 0,
+        }
+
+    def callback_partners(self, npa: str, nxx: str, xxxx: str) -> list[dict[str, Any]]:
+        """Callback numbers advertised in calls that spoofed this number."""
+        if not self.has_data("fcc_complaints"):
+            return []
+        return self.query(
+            """
+            SELECT advertiser_number, count(*) AS complaints
+            FROM fcc_complaints
+            WHERE caller_id_number = ? AND advertiser_number IS NOT NULL
+            GROUP BY 1 ORDER BY complaints DESC LIMIT 25
+            """,
+            [f"{npa}{nxx}{xxxx}"],
+        )
 
 
 def _provider_record(row: dict[str, Any]) -> dict[str, Any]:

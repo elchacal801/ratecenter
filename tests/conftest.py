@@ -19,6 +19,7 @@ BLOCKS_FIXTURE = BULK_FIXTURES / "nanpa_blocks_sample.txt"
 COCODES_FIXTURE = BULK_FIXTURES / "nanpa_cocodes_sample.txt"
 RMD_FIXTURE = BULK_FIXTURES / "fcc_rmd_sample.csv"
 FORM499_FIXTURE = BULK_FIXTURES / "fcc_499_sample.csv"
+COMPLAINTS_FIXTURE = BULK_FIXTURES / "fcc_complaints_sample.csv"
 
 FORM499_SHEET = "Registration Data - Jul 2026"
 
@@ -70,7 +71,14 @@ def warehouse(tmp_path):
 @pytest.fixture
 def loaded_warehouse(warehouse):
     """Warehouse with all four bulk datasets loaded from fixtures."""
-    from phonenum_osint.bulk import Payload, fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes
+    from phonenum_osint.bulk import (
+        Payload,
+        fcc_499,
+        fcc_complaints,
+        fcc_rmd,
+        nanpa_blocks,
+        nanpa_cocodes,
+    )
 
     nanpa_blocks.load(warehouse, Payload(url="test://blocks", content=BLOCKS_FIXTURE.read_bytes()))
     nanpa_cocodes.load(
@@ -78,6 +86,9 @@ def loaded_warehouse(warehouse):
     )
     fcc_rmd.load(warehouse, Payload(url="test://rmd", content=RMD_FIXTURE.read_bytes()))
     fcc_499.load(warehouse, Payload(url="test://499", content=xlsx_bytes()))
+    fcc_complaints.load(
+        warehouse, Payload(url="test://complaints", content=COMPLAINTS_FIXTURE.read_bytes())
+    )
     return warehouse
 
 

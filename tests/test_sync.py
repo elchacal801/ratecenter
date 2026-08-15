@@ -10,6 +10,7 @@ from phonenum_osint.sync import resolve_sources, sync_datasets
 from tests.conftest import (
     BLOCKS_FIXTURE,
     COCODES_FIXTURE,
+    COMPLAINTS_FIXTURE,
     RMD_FIXTURE,
     xlsx_bytes,
     zip_bytes,
@@ -63,6 +64,9 @@ def mock_all(router: respx.Router, *, rmd_status: int = 200) -> None:
     )
     router.get(fcc_499.PAGE_URL).mock(return_value=httpx.Response(200, text=FORM499_PAGE_HTML))
     router.get(FORM499_URL).mock(return_value=httpx.Response(200, content=xlsx_bytes()))
+    router.get(url__startswith="https://opendata.fcc.gov").mock(
+        return_value=httpx.Response(200, content=COMPLAINTS_FIXTURE.read_bytes())
+    )
 
 
 class TestSourceSelection:
@@ -72,6 +76,7 @@ class TestSourceSelection:
             "nanpa_cocodes",
             "fcc_rmd",
             "fcc_499",
+            "fcc_complaints",
         }
 
     def test_comma_separated_and_repeatable(self):
@@ -89,12 +94,13 @@ class TestSyncAll:
         mock_all(respx.mock)
         outcomes = await sync_datasets(warehouse, resolve_sources(None))
 
-        assert [o.status for o in outcomes] == ["ok"] * 4
+        assert [o.status for o in outcomes] == ["ok"] * 5
         assert warehouse.table_count("blocks") > 200
         assert warehouse.table_count("co_codes") > 100
         assert warehouse.table_count("rmd_filings") > 100
         assert warehouse.table_count("form499") > 50
         assert warehouse.table_count("rmd_frn") > 0
+        assert warehouse.table_count("fcc_complaints") > 100
 
     @respx.mock
     async def test_discovers_download_urls_from_pages(self, warehouse):

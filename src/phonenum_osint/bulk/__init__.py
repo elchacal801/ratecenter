@@ -79,13 +79,20 @@ def extract_single_member(data: bytes, dataset: str) -> tuple[str, bytes]:
         raise BulkFetchError(dataset, f"not a valid ZIP archive: {exc}") from exc
 
 
-from phonenum_osint.bulk import fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes  # noqa: E402
+from phonenum_osint.bulk import (  # noqa: E402
+    fcc_499,
+    fcc_complaints,
+    fcc_rmd,
+    nanpa_blocks,
+    nanpa_cocodes,
+)
 
 DATASETS = {
     nanpa_blocks.NAME: nanpa_blocks,
     nanpa_cocodes.NAME: nanpa_cocodes,
     fcc_rmd.NAME: fcc_rmd,
     fcc_499.NAME: fcc_499,
+    fcc_complaints.NAME: fcc_complaints,
 }
 
 __all__ = [
@@ -95,6 +102,7 @@ __all__ = [
     "download",
     "extract_single_member",
     "fcc_499",
+    "fcc_complaints",
     "fcc_rmd",
     "nanpa_blocks",
     "nanpa_cocodes",

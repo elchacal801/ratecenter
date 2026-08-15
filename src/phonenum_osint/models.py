@@ -98,6 +98,12 @@ class PhoneEnrichment(BaseModel):
     # Business listings (from web search)
     business_listings: list[BusinessListing] = []
 
+    # Dual scoring (see scoring.py). These are independent axes: fraud looks
+    # for evidence of abuse, synthetic-identity for evidence of deliberate
+    # cleanliness. Neither is the inverse of the other.
+    fraud_score: dict | None = None
+    synthetic_identity_score: dict | None = None
+
     # Metadata
     sources_consulted: list[str] = []
     sources_failed: list[str] = []

@@ -37,8 +37,9 @@ phonenum_osint_cache/
 !pyproject.toml
 !.env.example
 
-# Test fixtures are committed (truncated public-domain bulk data)
+# Test fixtures and packaged lookup data are committed
 !tests/fixtures/**
+!src/phonenum_osint/data/*.csv
 
 # Warehouse / bulk data (never commit full datasets)
 *.duckdb

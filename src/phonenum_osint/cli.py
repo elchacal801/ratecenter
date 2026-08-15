@@ -19,8 +19,9 @@ from rich.table import Table
 from phonenum_osint.cache import ResponseCache
 from phonenum_osint.config import get_config
 from phonenum_osint.enricher import enrich_batch, parse_phone, ALL_SOURCES
-from phonenum_osint.analysis import run_block_investigation
+from phonenum_osint.analysis import open_investigation_warehouse, run_block_investigation
 from phonenum_osint.deep_scan import run_deep_scan
+from phonenum_osint.scoring import parse_claimed_location, score_record
 from phonenum_osint.sync import DEFAULT_MAX_AGE_DAYS, resolve_sources, sync_datasets
 from phonenum_osint.twilio_sample import twilio_sample_from_scan
 from phonenum_osint.warehouse import Warehouse
@@ -95,6 +96,24 @@ def _write_csv(jsonl_path: Path, csv_path: Path) -> None:
         writer.writerows(flat_rows)
 
 
+def _band_cell(score: dict | None) -> str:
+    """Render a score as 'value band', coloured by band.
+
+    A score with nothing evaluated is shown as 'n/a' rather than a confident
+    zero: unmeasured is not the same finding as clean.
+    """
+    if not score:
+        return "-"
+    if not score.get("coverage", {}).get("signals_evaluated"):
+        return "[dim]n/a[/]"
+    colour = {"high": "red", "medium": "yellow"}.get(score["band"], "green")
+    covered = score["coverage"]
+    return (
+        f"[{colour}]{score['score']} {score['band'][:3]}[/]"
+        f"[dim] {covered['signals_evaluated']}/{covered['signals_total']}[/]"
+    )
+
+
 def _print_summary(results: list[dict]) -> None:
     """Print a rich summary table."""
     table = Table(title="Enrichment Summary")
@@ -106,6 +125,8 @@ def _print_summary(results: list[dict]) -> None:
     table.add_column("Spam", style="red")
     table.add_column("IPQS Risk")
     table.add_column("FTC", style="yellow")
+    table.add_column("Fraud", justify="right")
+    table.add_column("Synth", justify="right")
     table.add_column("Sources", style="dim")
 
     for r in results:
@@ -133,6 +154,8 @@ def _print_summary(results: list[dict]) -> None:
             spam_style,
             ipqs_style,
             ftc_str,
+            _band_cell(r.get("fraud_score")),
+            _band_cell(r.get("synthetic_identity_score")),
             sources_str,
         )
 
@@ -359,6 +382,12 @@ def enrich(
     sources: Optional[str] = typer.Option(None, "--source", "-s", help="Comma-separated sources to use"),
     no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip Twilio lookup"),
     no_scrape: bool = typer.Option(False, "--no-scrape", help="Skip all scraped sources"),
+    claimed_location: Optional[str] = typer.Option(
+        None,
+        "--claimed-location",
+        help="Where the subject claims to be: 'lat,lon', a ZIP, or 'Denver, CO'. "
+        "Enables the geographic-inconsistency signal.",
+    ),
     cache_dir: Optional[Path] = typer.Option(None, "--cache-dir", help="Cache directory"),
     concurrency: int = typer.Option(5, "--concurrency", "-c", help="Max concurrent requests"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
@@ -400,18 +429,39 @@ def enrich(
 
     resolved_cache_dir = cache_dir or cfg.cache.dir
 
+    claimed = None
+    if claimed_location:
+        claimed = parse_claimed_location(claimed_location, cfg.scoring.gazetteer_path)
+        if not claimed.is_resolved:
+            console.print(
+                f"[yellow]Could not resolve --claimed-location {claimed_location!r} to "
+                "coordinates or a state; pass 'lat,lon' or set scoring.gazetteer_path. "
+                "The geographic signals will be reported as missing.[/]"
+            )
+
     console.print(f"[bold]Enriching {len(numbers)} phone number{'s' if len(numbers) != 1 else ''}...[/]")
     if sources:
         console.print(f"  Sources: {sources}")
     console.print(f"  Output: {output} ({fmt})")
     console.print(f"  Twilio: {'disabled' if no_twilio else 'enabled (if credentials set)'}")
     console.print(f"  Scraping: {'disabled' if no_scrape else 'enabled'}")
+    if claimed:
+        console.print(f"  Claimed location: {claimed.raw} (resolved by {claimed.resolved_by})")
     console.print()
 
     cache = ResponseCache(resolved_cache_dir)
+    scoring_warehouse = open_investigation_warehouse()
     all_results: list[dict] = []
 
     def on_result(enrichment) -> None:
+        scores = score_record(
+            enrichment,
+            claimed_location=claimed,
+            config=cfg.scoring,
+            warehouse=scoring_warehouse,
+        )
+        enrichment.fraud_score = scores["fraud_score"]
+        enrichment.synthetic_identity_score = scores["synthetic_identity_score"]
         record = enrichment.model_dump(mode="json")
         all_results.append(record)
         # Write incrementally for JSONL
@@ -441,6 +491,8 @@ def enrich(
         progress.update(task, completed=True, description=f"Done — {len(results)} numbers enriched")
 
     cache.close()
+    if scoring_warehouse is not None:
+        scoring_warehouse.close()
 
     # Write final output in requested format
     if fmt == "json":

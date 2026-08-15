@@ -80,6 +80,7 @@ phonenum-osint sync --dry-run                # fetch, map columns, write nothing
 | `nanpa_cocodes` | NANPA CO code assignments | ~205k | NPA-NXX |
 | `fcc_rmd` | FCC Robocall Mitigation Database | ~11k | FRN |
 | `fcc_499` | FCC Form 499 filer database | ~21k | FRN (CORESID) |
+| `fcc_complaints` | FCC consumer complaints — unwanted calls | ~1.8M | number |
 
 Datasets are skipped when the last successful sync is under 30 days old (`warehouse.max_age_days`) or when the downloaded content hash is unchanged. Each attempt is recorded in a `sync_log` table; `phonenum-osint config` shows per-dataset freshness.
 
@@ -94,6 +95,38 @@ phonenum-osint investigate -i target_numbers.txt -o report.json
 Shared-block is the strongest signal in the set: a thousands block is 1,000 consecutive numbers assigned to one carrier at one rate center, so two unrelated subjects landing in the same block is unlikely and three is not chance.
 
 With a warehouse present the command runs entirely offline. Without one it falls back to the original network path (LCG + Telcodata + RoboKiller sampling).
+
+### Dual scoring — fraud vs synthetic identity
+
+Fraud investigation and DPRK IT-worker detection want **opposite** signals from the same record, so `enrich` computes two independent scores. Neither is the inverse of the other, and they do not share a scale.
+
+- **`fraud_score`** — evidence of abuse: complaint count and velocity, subject concentration, block-level complaint density, declared enforcement exposure, foreign provider, and the spoofing indicator (seen as a Caller ID number but never as a callback number).
+- **`synthetic_identity_score`** — evidence of provisioning for deception: non-fixed VoIP line type, a rate centre inconsistent with the claimed residence, a recently assigned block, an OCN belonging to a known VoIP wholesaler, and absence signals (no CNAM, no business listing, no complaint history).
+
+```bash
+phonenum-osint enrich -i targets.txt --claimed-location "Denver, CO"
+phonenum-osint enrich -n 225-224-0001 --claimed-location "39.7392,-104.9903"
+```
+
+`--claimed-location` accepts `lat,lon`, a ZIP, or a place name. Coordinates enable the great-circle distance check; a place name with a state still enables the state-level mismatch check offline. ZIP and place-name lookups need a local gazetteer (`scoring.gazetteer_path`) — the US Census national places gazetteer works. Nothing is geocoded over the network.
+
+Each score returns its contributions **and** its `missing_inputs`:
+
+```json
+{
+  "score": 64, "band": "medium",
+  "contributions": [
+    {"signal": "voip_wholesaler", "weight": 2.0, "value": "Bandwidth.com",
+     "note": "OCN belongs to Bandwidth.com (Google Voice; voip.ms)"}
+  ],
+  "missing_inputs": ["non_fixed_voip: line type unknown (needs Twilio Line Type Intelligence or IPQS)"],
+  "coverage": {"signals_evaluated": 4, "signals_total": 10}
+}
+```
+
+A low score because a signal was clean is a different finding from a low score because the signal was never collected. When nothing could be evaluated at all, the summary shows `n/a` rather than a confident zero.
+
+**The default weights are starting points, not validated thresholds.** Nothing here has been calibrated against a labelled corpus. Tune them in `config.toml` before treating a band as a conclusion.
 
 ### `deep-scan` — Exhaustive block scanning
 
@@ -146,6 +179,35 @@ Sources 2 and 3 are served from the local warehouse when `sync` has been run; th
 Create `~/.phonenum-osint/config.toml` for defaults:
 
 ```toml
+[scoring]
+# Every weight is tunable without a code change. These are STARTING POINTS.
+recent_assignment_months = 12   # a block assigned within N months counts as recent
+geo_distance_miles = 100.0      # rate centre further than this is inconsistent
+fraud_band_medium = 35
+fraud_band_high = 65
+# gazetteer_path = "~/data/2025_Gaz_place_national.txt"
+
+[scoring.fraud_weights]
+complaint_count = 2.0
+complaint_velocity = 2.0
+subject_concentration = 1.0
+block_complaint_density = 2.5
+provider_enforcement = 3.0
+provider_foreign = 1.5
+spoofing_indicator = 2.5
+
+[scoring.synthetic_weights]
+non_fixed_voip = 3.0
+geographic_inconsistency = 2.5
+state_mismatch = 1.5
+recent_assignment = 2.0
+voip_wholesaler = 2.0
+no_cnam = 1.0
+no_business_listing = 1.0
+no_complaint_history = 0.5
+line_inactive = 1.0
+reachable_but_inactive = 1.0
+
 [cache]
 ttl_days = 30
 

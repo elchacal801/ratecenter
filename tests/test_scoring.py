@@ -1,0 +1,431 @@
+"""Dual scoring: fraud vs synthetic identity.
+
+The two scorers read the same record and must not move together. A clean,
+recently provisioned VoIP number is a low fraud score and a high synthetic
+identity score; a heavily complained-about number is the reverse.
+"""
+
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from phonenum_osint.config import ScoringConfig
+from phonenum_osint.models import BusinessListing, PhoneEnrichment
+from phonenum_osint.scoring import (
+    ClaimedLocation,
+    haversine_miles,
+    load_wholesalers,
+    parse_claimed_location,
+    score_fraud,
+    score_record,
+    score_synthetic_identity,
+)
+
+
+def make_record(**kwargs) -> PhoneEnrichment:
+    base = {
+        "e164": "+12252240001",
+        "npa": "225",
+        "nxx": "224",
+        "block": "0",
+        "fetched_at": datetime.now(UTC),
+    }
+    return PhoneEnrichment(**{**base, **kwargs})
+
+
+def signals(result) -> set[str]:
+    return {c.signal for c in result.contributions}
+
+
+def missing_signals(result) -> set[str]:
+    return {m.split(":", 1)[0] for m in result.missing_inputs}
+
+
+class TestScoreShape:
+    def test_returns_structured_explanation(self):
+        result = score_fraud(make_record(ftc_complaint_count=12))
+        as_dict = result.as_dict()
+        assert {"score", "band", "contributions", "missing_inputs"} <= set(as_dict)
+        assert 0 <= as_dict["score"] <= 100
+        assert as_dict["band"] in ("low", "medium", "high")
+        for contribution in as_dict["contributions"]:
+            assert set(contribution) == {"signal", "weight", "value", "note"}
+            assert contribution["note"]
+
+    def test_contributions_are_ordered_by_weight(self):
+        record = make_record(
+            ftc_complaint_count=40,
+            ftc_first_complaint="2026-01-01",
+            ftc_last_complaint="2026-02-01",
+            provider_foreign=True,
+            provider_foreign_country="Pakistan",
+        )
+        weights = [c.weight for c in score_fraud(record).contributions]
+        assert weights == sorted(weights, reverse=True)
+
+    def test_score_record_runs_both_scorers(self):
+        scores = score_record(make_record())
+        assert set(scores) == {"fraud_score", "synthetic_identity_score"}
+
+    def test_unmeasured_score_is_distinguishable_from_a_clean_one(self):
+        """Zero over nothing evaluated must not read as 'clean'."""
+        unmeasured = score_fraud(make_record())
+        clean = score_fraud(
+            make_record(ftc_complaint_count=0, provider_foreign=False),
+            block_complaint_density=0.0,
+            caller_id_only=False,
+        )
+        assert unmeasured.score == clean.score == 0
+        assert unmeasured.is_measured is False
+        assert clean.is_measured is True
+        assert unmeasured.coverage["signals_evaluated"] == 0
+        assert clean.coverage["signals_evaluated"] >= 4
+
+
+class TestMissingInputsAreDistinctFromClean:
+    def test_uncollected_signal_is_reported_missing(self):
+        result = score_fraud(make_record())
+        assert "complaint_count" in missing_signals(result)
+        assert "spoofing_indicator" in missing_signals(result)
+
+    def test_collected_and_clean_is_not_missing(self):
+        result = score_fraud(make_record(ftc_complaint_count=0))
+        assert "complaint_count" not in missing_signals(result)
+        assert "complaint_count" not in signals(result)
+
+    def test_enforcement_is_missing_because_the_rmd_lacks_the_column(self):
+        result = score_fraud(make_record(provider_entity="Someone LLC"))
+        note = next(m for m in result.missing_inputs if m.startswith("provider_enforcement"))
+        assert "government-action" in note
+
+    def test_score_normalizes_over_available_signals_only(self):
+        """A sparse record must not read as low-risk just because it is sparse."""
+        sparse = score_fraud(make_record(provider_foreign=True))
+        assert sparse.score == 100
+        assert missing_signals(sparse)
+
+
+class TestFraudScorer:
+    def test_complaint_count_and_velocity(self):
+        record = make_record(
+            ftc_complaint_count=50,
+            ftc_first_complaint="2026-01-01",
+            ftc_last_complaint="2026-01-31",
+        )
+        result = score_fraud(record)
+        assert {"complaint_count", "complaint_velocity"} <= signals(result)
+
+    def test_subject_concentration(self):
+        record = make_record(
+            ftc_complaint_count=10,
+            ftc_first_complaint="2026-01-01",
+            ftc_last_complaint="2026-02-01",
+            ftc_subjects=["auto warranty"] * 9 + ["other"],
+        )
+        result = score_fraud(record)
+        assert "subject_concentration" in signals(result)
+
+    def test_diverse_subjects_do_not_fire_concentration(self):
+        record = make_record(
+            ftc_complaint_count=4,
+            ftc_subjects=["a", "b", "c", "d"],
+        )
+        result = score_fraud(record)
+        assert "subject_concentration" not in signals(result)
+
+    def test_foreign_provider_and_block_density(self):
+        record = make_record(provider_foreign=True, provider_foreign_country="Pakistan")
+        result = score_fraud(record, block_complaint_density=0.04)
+        assert {"provider_foreign", "block_complaint_density"} <= signals(result)
+
+    def test_spoofing_indicator(self):
+        result = score_fraud(make_record(), caller_id_only=True)
+        assert "spoofing_indicator" in signals(result)
+
+    def test_number_seen_as_callback_is_not_flagged_as_spoofed(self):
+        result = score_fraud(make_record(), caller_id_only=False)
+        assert "spoofing_indicator" not in signals(result)
+        assert "spoofing_indicator" not in missing_signals(result)
+
+    def test_clean_number_scores_low(self):
+        record = make_record(
+            ftc_complaint_count=0,
+            provider_foreign=False,
+            provider_enforcement=False,
+        )
+        result = score_fraud(record, block_complaint_density=0.0, caller_id_only=False)
+        assert result.score == 0
+        assert result.band == "low"
+
+
+class TestSyntheticIdentityScorer:
+    def test_non_fixed_voip_is_the_primary_signal(self):
+        result = score_synthetic_identity(make_record(line_type="nonFixedVoip"))
+        assert "non_fixed_voip" in signals(result)
+        top = result.contributions[0]
+        assert top.signal == "non_fixed_voip"
+
+    def test_fixed_voip_does_not_fire(self):
+        result = score_synthetic_identity(make_record(line_type="fixedVoip"))
+        assert "non_fixed_voip" not in signals(result)
+
+    def test_recent_block_assignment(self):
+        recent = make_record(block_assign_date=date.today() - timedelta(days=60))
+        old = make_record(block_assign_date=date(2003, 5, 1))
+        assert "recent_assignment" in signals(score_synthetic_identity(recent))
+        assert "recent_assignment" not in signals(score_synthetic_identity(old))
+
+    def test_voip_wholesaler_ocn(self):
+        wholesalers = load_wholesalers()
+        assert wholesalers, "packaged wholesaler CSV should be present"
+        ocn = next(iter(wholesalers))
+        result = score_synthetic_identity(make_record(block_ocn=ocn))
+        assert "voip_wholesaler" in signals(result)
+
+    def test_non_wholesaler_ocn_does_not_fire(self):
+        result = score_synthetic_identity(make_record(block_ocn="9999"))
+        assert "voip_wholesaler" not in signals(result)
+        assert "voip_wholesaler" not in missing_signals(result)
+
+    def test_absence_signals_require_the_source_to_have_run(self):
+        result = score_synthetic_identity(make_record())
+        assert {"no_cnam", "no_business_listing"} <= missing_signals(result)
+
+    def test_absence_signals_fire_when_sources_ran_and_found_nothing(self):
+        record = make_record(
+            sources_consulted=["twilio", "web_search"],
+            cnam=None,
+            business_listings=[],
+            ftc_complaint_count=0,
+        )
+        result = score_synthetic_identity(record)
+        assert {"no_cnam", "no_business_listing", "no_complaint_history"} <= signals(result)
+
+    def test_present_cnam_and_listings_do_not_fire(self):
+        record = make_record(
+            sources_consulted=["twilio", "web_search"],
+            cnam="ACME PLUMBING",
+            business_listings=[BusinessListing(name="Acme Plumbing")],
+        )
+        result = score_synthetic_identity(record)
+        assert "no_cnam" not in signals(result)
+        assert "no_business_listing" not in signals(result)
+
+    def test_line_status_is_always_missing_for_now(self):
+        result = score_synthetic_identity(make_record())
+        note = next(m for m in result.missing_inputs if m.startswith("line_inactive"))
+        assert "line_status" in note
+
+
+class TestGeography:
+    def test_parses_lat_lon(self):
+        location = parse_claimed_location("39.7392,-104.9903")
+        assert location.coords == pytest.approx((39.7392, -104.9903))
+        assert location.resolved_by == "lat/lon"
+
+    def test_parses_state_from_place_name(self):
+        location = parse_claimed_location("Denver, CO")
+        assert location.state == "CO"
+        assert location.coords is None
+
+    def test_unresolvable_place_stays_unresolved(self):
+        assert parse_claimed_location("somewhere nice").is_resolved is False
+
+    def test_zip_without_gazetteer_is_unresolved(self):
+        location = parse_claimed_location("80202")
+        assert location.zip_code == "80202"
+        assert location.is_resolved is False
+
+    def test_gazetteer_resolves_a_place(self, tmp_path):
+        gazetteer = tmp_path / "places.csv"
+        gazetteer.write_text("NAME,USPS,INTPTLAT,INTPTLONG\nDenver,CO,39.7392,-104.9903\n")
+        location = parse_claimed_location("Denver", gazetteer)
+        assert location.coords == pytest.approx((39.7392, -104.9903))
+        assert location.state == "CO"
+        assert location.resolved_by == "gazetteer"
+
+    def test_haversine_distance(self):
+        denver = (39.7392, -104.9903)
+        new_york = (40.7128, -74.0060)
+        assert haversine_miles(denver, new_york) == pytest.approx(1626, abs=25)
+
+    def test_distant_rate_center_fires(self):
+        # Claiming Denver with a New York rate centre — the cheapest DPRK tell.
+        record = make_record(rate_center_coords=(40.7128, -74.0060), rate_center_state="NY")
+        result = score_synthetic_identity(
+            record, claimed_location=parse_claimed_location("39.7392,-104.9903")
+        )
+        assert "geographic_inconsistency" in signals(result)
+
+    def test_nearby_rate_center_does_not_fire(self):
+        record = make_record(rate_center_coords=(39.75, -105.0), rate_center_state="CO")
+        result = score_synthetic_identity(
+            record, claimed_location=parse_claimed_location("39.7392,-104.9903")
+        )
+        assert "geographic_inconsistency" not in signals(result)
+
+    def test_state_mismatch_works_without_coordinates(self):
+        record = make_record(rate_center_state="NY")
+        result = score_synthetic_identity(
+            record, claimed_location=parse_claimed_location("Denver, CO")
+        )
+        assert "state_mismatch" in signals(result)
+
+    def test_missing_coordinates_are_explained(self):
+        record = make_record(rate_center_state="NY")
+        result = score_synthetic_identity(
+            record, claimed_location=parse_claimed_location("Denver, CO")
+        )
+        note = next(
+            m for m in result.missing_inputs if m.startswith("geographic_inconsistency")
+        )
+        assert "LocalCallingGuide" in note
+
+    def test_no_claimed_location_reports_both_geo_signals_missing(self):
+        result = score_synthetic_identity(make_record(rate_center_coords=(1.0, 2.0)))
+        assert {"geographic_inconsistency", "state_mismatch"} <= missing_signals(result)
+
+
+class TestScorersAreIndependent:
+    def test_dprk_shaped_number_is_clean_but_synthetic(self):
+        record = make_record(
+            line_type="nonFixedVoip",
+            block_ocn=next(iter(load_wholesalers())),
+            block_assign_date=date.today() - timedelta(days=30),
+            rate_center_state="NY",
+            sources_consulted=["twilio", "web_search"],
+            ftc_complaint_count=0,
+            business_listings=[],
+            provider_foreign=False,
+        )
+        claimed = parse_claimed_location("Denver, CO")
+        fraud = score_fraud(record, block_complaint_density=0.0, caller_id_only=False)
+        synthetic = score_synthetic_identity(record, claimed_location=claimed)
+
+        assert fraud.band == "low"
+        assert synthetic.band in ("medium", "high")
+        assert synthetic.score > fraud.score
+
+    def test_robocall_shaped_number_is_fraudy_but_not_synthetic(self):
+        record = make_record(
+            ftc_complaint_count=80,
+            ftc_first_complaint="2026-01-01",
+            ftc_last_complaint="2026-01-20",
+            ftc_subjects=["auto warranty"] * 8,
+            provider_foreign=True,
+            provider_foreign_country="Pakistan",
+            line_type="landline",
+            block_assign_date=date(2001, 6, 1),
+            block_ocn="9999",
+            sources_consulted=["twilio", "web_search"],
+            cnam="AUTO WARRANTY",
+            business_listings=[BusinessListing(name="Auto Warranty Co")],
+        )
+        fraud = score_fraud(record, block_complaint_density=0.06, caller_id_only=True)
+        synthetic = score_synthetic_identity(
+            record, claimed_location=ClaimedLocation(raw="x", state="LA")
+        )
+
+        assert fraud.band == "high"
+        assert fraud.score > synthetic.score
+
+    def test_neither_scorer_is_the_inverse_of_the_other(self):
+        record = make_record(
+            line_type="nonFixedVoip",
+            ftc_complaint_count=60,
+            ftc_first_complaint="2026-01-01",
+            ftc_last_complaint="2026-01-15",
+            provider_foreign=True,
+        )
+        fraud = score_fraud(record, block_complaint_density=0.05, caller_id_only=True)
+        synthetic = score_synthetic_identity(record)
+        # High on both axes at once — impossible if one were the other's inverse.
+        assert fraud.score > 60 and synthetic.score > 40
+
+
+class TestConfigurableWeights:
+    def test_zero_weight_disables_a_signal(self):
+        cfg = ScoringConfig()
+        cfg.fraud_weights = {**cfg.fraud_weights, "provider_foreign": 0.0}
+        result = score_fraud(make_record(provider_foreign=True), config=cfg)
+        assert "provider_foreign" not in signals(result)
+
+    def test_band_cutoffs_are_configurable(self):
+        cfg = ScoringConfig()
+        cfg.fraud_band_high = 1
+        result = score_fraud(make_record(provider_foreign=True), config=cfg)
+        assert result.band == "high"
+
+    def test_recent_assignment_threshold_is_configurable(self):
+        cfg = ScoringConfig()
+        cfg.recent_assignment_months = 1
+        record = make_record(block_assign_date=date.today() - timedelta(days=200))
+        assert "recent_assignment" not in signals(
+            score_synthetic_identity(record, config=cfg)
+        )
+
+
+class TestWarehouseBackedSignals:
+    def test_block_density_and_spoofing_come_from_the_complaint_corpus(
+        self, loaded_warehouse
+    ):
+        record = make_record(e164="+12252240001")
+        scores = score_record(record, warehouse=loaded_warehouse)
+        fraud = scores["fraud_score"]
+        fired = {c["signal"] for c in fraud["contributions"]}
+        missing = {m.split(":", 1)[0] for m in fraud["missing_inputs"]}
+
+        assert "block_complaint_density" in fired
+        assert "spoofing_indicator" in fired
+        assert "block_complaint_density" not in missing
+
+    def test_number_advertised_as_a_callback_is_not_spoofing(self, loaded_warehouse):
+        profile = loaded_warehouse.complaint_profile("225", "224", "0777")
+        assert profile["seen_as_advertiser"] > 0
+        assert profile["caller_id_only"] is False
+
+    def test_profile_is_none_without_the_dataset(self, warehouse):
+        assert warehouse.complaint_profile("225", "224", "0001") is None
+
+    def test_scoring_without_the_dataset_reports_missing(self, warehouse):
+        scores = score_record(make_record(), warehouse=warehouse)
+        missing = {m.split(":", 1)[0] for m in scores["fraud_score"]["missing_inputs"]}
+        assert "block_complaint_density" in missing
+        assert "spoofing_indicator" in missing
+
+
+class TestWholesalerLookup:
+    def test_seeded_with_the_named_wholesalers(self):
+        wholesalers = load_wholesalers()
+        names = {row["wholesaler"] for row in wholesalers.values()}
+        assert {
+            "Bandwidth.com",
+            "Onvoy / Sinch",
+            "Twilio",
+            "Telnyx",
+            "Peerless Network",
+            "Level 3 / Lumen",
+        } <= names
+
+    def test_rows_carry_provenance_columns(self):
+        row = next(iter(load_wholesalers().values()))
+        assert set(row) >= {
+            "ocn", "company", "wholesaler", "known_fronts", "notes", "added_date"
+        }
+        assert row["added_date"]
+
+    def test_known_fronts_are_recorded(self):
+        wholesalers = load_wholesalers()
+        fronts = " ".join(r["known_fronts"] for r in wholesalers.values())
+        assert "Google Voice" in fronts
+        assert "TextNow" in fronts
+
+    def test_ocns_resolve_against_the_warehouse(self, loaded_warehouse):
+        """The CSV was built from warehouse OCNs, not hand-typed."""
+        wholesalers = load_wholesalers()
+        rows = loaded_warehouse.query(
+            "SELECT DISTINCT ocn FROM co_codes WHERE ocn IS NOT NULL"
+        )
+        warehouse_ocns = {r["ocn"] for r in rows}
+        overlap = warehouse_ocns & set(wholesalers)
+        assert overlap, "fixture warehouse should contain at least one wholesaler OCN"
