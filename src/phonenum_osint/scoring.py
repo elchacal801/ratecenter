@@ -388,6 +388,10 @@ def score_fraud(
             f"foreign voice service provider ({record.provider_foreign_country or 'country unknown'})",
         )
 
+    _score_line_signals_for_fraud(scorer, record, cfg)
+
+    _score_line_signals_for_fraud(scorer, record, cfg)
+
     if caller_id_only is None:
         scorer.miss(
             "spoofing_indicator",
@@ -403,6 +407,67 @@ def score_fraud(
         )
 
     return scorer.result((cfg.fraud_band_medium, cfg.fraud_band_high))
+
+
+def _score_line_signals_for_fraud(
+    scorer: _Scorer, record: PhoneEnrichment, cfg: ScoringConfig
+) -> None:
+    """Twilio line_status and sim_swap, read through the abuse lens.
+
+    A SIM swapped inside the queried window is the account-takeover tell. A
+    line the carrier reports as not live is consistent with an ANI used only
+    for spoofing — nobody can call it back.
+    """
+    if "sim_swap" not in record.twilio_packages:
+        scorer.miss(
+            "sim_swap_recent",
+            "the Twilio sim_swap package returned nothing (not requested, or the "
+            "account is not entitled to it)",
+        )
+    else:
+        days = _days_since(record.sim_swap_last_date)
+        recent = bool(record.sim_swap_in_period) or (
+            days is not None and days <= cfg.sim_swap_recent_days
+        )
+        scorer.add(
+            "sim_swap_recent",
+            recent,
+            record.sim_swap_last_date or record.sim_swap_in_period,
+            f"SIM changed within the queried window ({cfg.sim_swap_recent_days}d)",
+        )
+
+    if record.line_status is None:
+        scorer.miss(
+            "line_unreachable",
+            "the Twilio line_status package returned nothing"
+            if "twilio" in record.sources_consulted
+            else "Twilio not consulted",
+        )
+    else:
+        scorer.add(
+            "line_unreachable",
+            record.line_status.strip().lower() != "active",
+            record.line_status,
+            f"carrier reports the line as {record.line_status!r} — a number that "
+            "cannot be called back is consistent with spoof-only use",
+        )
+
+
+def _days_since(value: str | None) -> float | None:
+    if not value:
+        return None
+    text = str(value).strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        try:
+            parsed = datetime.strptime(text[:10], "%Y-%m-%d")
+        except ValueError:
+            logger.info("Unparseable SIM swap date %r", value)
+            return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.replace(tzinfo=None)
+    return (datetime.now() - parsed).days
 
 
 def score_synthetic_identity(
@@ -576,6 +641,21 @@ def _score_absence(scorer: _Scorer, record: PhoneEnrichment, cfg: ScoringConfig)
             status != "active",
             record.line_status,
             f"carrier reports the line as {record.line_status!r}",
+        )
+
+    if "sim_swap" not in record.twilio_packages:
+        scorer.miss(
+            "no_sim_history",
+            "the Twilio sim_swap package returned nothing, so 'never had a SIM' "
+            "cannot be distinguished from 'not checked'",
+        )
+    else:
+        scorer.add(
+            "no_sim_history",
+            record.sim_swap_last_date is None,
+            record.sim_swap_last_date,
+            "no SIM history at all — consistent with a number provisioned "
+            "online rather than over a carrier SIM",
         )
 
     if record.ipqs_active is None:

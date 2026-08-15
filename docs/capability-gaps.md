@@ -91,10 +91,24 @@ account-takeover signal and neither current scorer is the right home for it.
 Still unrequested: `sms_pumping_risk` (free for North American numbers) and
 `identity_match` (~$0.10, case-by-case).
 
-Cost note: Twilio publishes no flat rate for `line_status` or `sim_swap`, so
-`config` reports the known packages' cost and names the unpriced ones instead of
-inventing a number. `sources.twilio.cost_per_lookup` (0.04) is still the stale
-value `verify-sample` estimates with — it remains wrong and is a Phase 4 fix.
+`sms_pumping_risk` is now requested as well (free in North America).
+`identity_match` (~$0.10) remains opt-in.
+
+Cost: the flat `cost_per_lookup = 0.04` is gone. Cost is computed per package
+from `sources.twilio.package_costs`, and Twilio publishes no flat rate for
+`line_status` or `sim_swap`, so those are named as unpriced rather than counted
+as free.
+
+## 7. Paid-tier coverage — closed
+
+`telnyx.py` adds LRN-only dips at ~$0.0015: the switch actually serving the
+number today, plus a ported flag and the current SPID. Porting away from the
+original block assignee is the discrepancy the warehouse cannot see on its own,
+and this is the cheapest paid tier in the stack.
+
+`freecnam.py` adds a free community CNAM dip, tried before any paid CNAM. A hit
+drops `caller_name` from the Twilio request, saving ~$0.01 per number. It is
+rate limited harder than anything else and never fails an enrichment.
 
 ## Environment note
 

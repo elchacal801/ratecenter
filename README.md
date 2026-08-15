@@ -128,6 +128,25 @@ A low score because a signal was clean is a different finding from a low score b
 
 **The default weights are starting points, not validated thresholds.** Nothing here has been calibrated against a labelled corpus. Tune them in `config.toml` before treating a band as a conclusion.
 
+### `verify-sample` — Selective paid verification
+
+Verifies the numbers the local joins flagged, not a stratified sample of everything scanned. `investigate` scores every target from warehouse data alone (no paid dip spent), and this command selects on those bands and shows the projected cost before spending anything.
+
+```bash
+phonenum-osint verify-sample --report investigation.json                 # high band
+phonenum-osint verify-sample --report investigation.json -b high -b medium
+phonenum-osint verify-sample --report investigation.json --max-cost 5.00
+phonenum-osint verify-sample --report investigation.json --no-twilio     # LRN only
+```
+
+The projection is itemized per source and per package, and the run stops for confirmation before spending (`--yes` to skip, `--max-cost` to refuse outright). Numbers whose scores had no inputs at all are **excluded** by default rather than silently treated as low risk — `--include-unmeasured` opts them in.
+
+The old stratified path is still there as a fallback:
+
+```bash
+phonenum-osint verify-sample --scan deep_scan.json --per-block 25
+```
+
 ### `deep-scan` — Exhaustive block scanning
 
 Scan every number in target thousands blocks (1000 per block) + neighbors via RoboKiller, then optionally Twilio-verify all hits.
@@ -166,9 +185,39 @@ The tool queries up to 9 sources in priority order. All are optional — the too
 | 4 | **FTC DNC** | Complaint count, date range, subject categories | Data.gov API key | Unlimited | 7 days |
 | 5 | **NumVerify** | Carrier validation, line type, location | API key | 100/month | 30 days |
 | 6 | **IPQS** | Fraud score, VoIP, prepaid, active, leaked, abuse | API key | 5,000/month | 1 day |
-| 7 | **Twilio Lookup v2** | Current carrier, line type, CNAM, line status, SIM swap | SID + token | Basic free, ~$0.018/lookup + gated packages | None |
-| 8 | **RoboKiller** | Spam reputation, call count, user reports | None (scrape) | Rate-limited | None |
-| 9 | **DuckDuckGo** | Business listings, addresses | None | Rate-limited | None |
+| 7 | **freecnam** | CNAM (community mirror, best-effort) | None | Rate-limited | 30 days |
+| 8 | **Telnyx Number Lookup** | LRN, ported flag, current SPID | API key | ~$0.0015/lookup | None |
+| 9 | **Twilio Lookup v2** | Carrier, line type, CNAM, line status, SIM swap, SMS pumping risk | SID + token | Per package — see below | None |
+| 10 | **RoboKiller** | Spam reputation, call count, user reports | None (scrape) | Rate-limited | None |
+| 11 | **DuckDuckGo** | Business listings, addresses | None | Rate-limited | None |
+
+### What a paid lookup actually costs
+
+Twilio Lookup v2 is priced **per package per request**, so the package list is the cost lever — there is no flat per-lookup rate.
+
+| Package | Cost | Notes |
+|---|---|---|
+| Basic validation / formatting | free | |
+| SMS Pumping Risk (North America) | free | always requested |
+| Line Type Intelligence | ~$0.008 | US only without NPAC approval |
+| Caller Name (CNAM) | ~$0.01 | US only; skipped when freecnam already answered |
+| Line Status | no published rate | entitlement-gated |
+| SIM Swap | no published rate | entitlement-gated |
+| Identity Match | ~$0.10 | not requested by default |
+| **Telnyx LRN** | **~$0.0015** | cheapest tier; porting and serving switch |
+
+The default Twilio package set costs **~$0.018** per number, not the $0.04 this tool used to assume. Verifying 1,000 numbers is ~$18 of Twilio, or ~$1.50 if an LRN dip is all you need — which changes the strategy from "sample carefully" to "verify the whole flagged set".
+
+Tiering, cheapest first:
+
+```
+Tier 0  free, always     local warehouse joins, phonenumbers, freecnam
+Tier 1  ~$0.0015/number  Telnyx LRN — porting and serving switch
+Tier 2  ~$0.008/number   Twilio Line Type Intelligence, on the flagged subset
+Tier 3  case-by-case     CNAM, sim_swap, identity_match
+```
+
+**Canadian numbers**: Line Type Intelligence on a CA number without separate NPAC approval returns Twilio error 60601. That is recorded per number in `sources_skipped` with the reason, and the remaining packages still run — it is not counted as a generic failure.
 
 Sources 2 and 3 are served from the local warehouse when `sync` has been run; the network is only consulted for prefixes the bulk files do not yet cover. Two fields exist only upstream — `lata` and `rate_center_coords` come from LocalCallingGuide, and `frn` from Telcodata — so a warehouse-served prefix reports them as `None`. Every enrichment records a `data_provenance` map showing whether each value came from a local join or a live fetch.
 
@@ -212,7 +261,20 @@ reachable_but_inactive = 1.0
 # Lookup v2 is priced per package, so this list is the cost lever.
 # line_status and sim_swap are entitlement-gated: if the account is not
 # approved, they are dropped and the lookup is retried with the rest.
-packages = ["line_type_intelligence", "caller_name", "line_status", "sim_swap"]
+packages = ["line_type_intelligence", "caller_name", "line_status", "sim_swap", "sms_pumping_risk"]
+
+[sources.twilio.package_costs]
+line_type_intelligence = 0.008
+caller_name = 0.01
+sms_pumping_risk = 0.0
+identity_match = 0.10
+
+[sources.telnyx]
+cost_per_lookup = 0.0015   # TELNYX_API_KEY for the key
+
+[sources.freecnam]
+enabled = true
+min_interval = 3.0   # free community service — do not hammer it
 
 [cache]
 ttl_days = 30

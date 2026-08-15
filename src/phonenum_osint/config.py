@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import Iterable
 
 from pydantic import BaseModel, Field
 
@@ -24,9 +25,13 @@ _CONFIG_FILENAME = "config.toml"
 
 
 class TwilioConfig(BaseModel):
-    """Twilio Lookup v2 credentials and the packages to request.
+    """Twilio Lookup v2 credentials, packages, and per-package pricing.
 
-    Lookup v2 is priced à la carte, so the package list is the cost lever.
+    Lookup v2 is priced per package per request, so cost is a property of the
+    package list, not a flat per-lookup number. The old single
+    `cost_per_lookup = 0.04` was roughly 5x too pessimistic and made
+    verify-sample ration against a budget that did not exist.
+
     `line_status` and `sim_swap` are entitlement-gated: an account without
     approval gets the request rejected outright, and the source drops them and
     retries rather than losing carrier and CNAM with them.
@@ -34,40 +39,71 @@ class TwilioConfig(BaseModel):
 
     account_sid: str | None = None
     auth_token: str | None = None
-    cost_per_lookup: float = 0.04
     packages: list[str] = [
         "line_type_intelligence",
         "caller_name",
         "line_status",
         "sim_swap",
+        # Free in North America — there is no reason not to ask.
+        "sms_pumping_risk",
     ]
 
-    # Approximate published per-package cost, USD. None means Twilio does not
-    # publish a flat rate (it is negotiated or entitlement-gated) — better an
-    # honest gap in a cost estimate than an invented number.
-    package_costs: dict[str, float | None] = {
+    # Published per-package cost, USD per request. Basic validation and
+    # SMS Pumping Risk (North America) are free.
+    package_costs: dict[str, float] = {
+        "validation": 0.0,
+        "sms_pumping_risk": 0.0,
         "line_type_intelligence": 0.008,
         "caller_name": 0.01,
-        "sms_pumping_risk": 0.0,
-        "line_status": None,
-        "sim_swap": None,
         "identity_match": 0.10,
+        # line_status and sim_swap are deliberately absent: Twilio publishes no
+        # flat rate for them, so unpriced() names them rather than cost_for()
+        # counting them as free.
     }
 
     def is_available(self) -> bool:
         return bool(self.account_sid and self.auth_token)
 
-    def estimated_cost_per_lookup(self) -> tuple[float, list[str]]:
-        """Sum the known package costs; report which ones have no published rate."""
-        known = 0.0
-        unknown: list[str] = []
-        for package in self.packages:
-            cost = self.package_costs.get(package)
-            if cost is None:
-                unknown.append(package)
-            else:
-                known += cost
-        return round(known, 4), unknown
+    def cost_for(self, packages: Iterable[str] | None = None) -> float:
+        """Cost of one request for the given packages (default: configured)."""
+        selected = list(packages) if packages is not None else self.packages
+        return round(sum(self.package_costs.get(p, 0.0) for p in selected), 5)
+
+    def unpriced(self, packages: Iterable[str] | None = None) -> list[str]:
+        """Packages with no entry in the price table — cost is unknown, not zero."""
+        selected = list(packages) if packages is not None else self.packages
+        return [p for p in selected if p not in self.package_costs]
+
+
+class TelnyxConfig(BaseModel):
+    """Telnyx Number Lookup — LRN-only dips.
+
+    LRN identifies the switch actually serving the number today, after any
+    porting. That is a better signal than a carrier-name string: porting away
+    from the original block assignee is exactly the discrepancy that matters.
+    """
+
+    api_key: str | None = None
+    cost_per_lookup: float = 0.0015
+
+    def is_available(self) -> bool:
+        return bool(self.api_key)
+
+
+class FreecnamConfig(BaseModel):
+    """freecnam.org — free community CNAM dip, no key.
+
+    Best-effort only: it is a volunteer service, so it is rate limited
+    conservatively and never treated as authoritative. Worth trying before
+    spending a paid CNAM dip.
+    """
+
+    enabled: bool = True
+    # Seconds between requests. Deliberately slow — do not hammer a free service.
+    min_interval: float = 3.0
+
+    def is_available(self) -> bool:
+        return self.enabled
 
 
 class IpqsConfig(BaseModel):
@@ -93,6 +129,8 @@ class FtcConfig(BaseModel):
 
 class SourcesConfig(BaseModel):
     twilio: TwilioConfig = Field(default_factory=TwilioConfig)
+    telnyx: TelnyxConfig = Field(default_factory=TelnyxConfig)
+    freecnam: FreecnamConfig = Field(default_factory=FreecnamConfig)
     ipqs: IpqsConfig = Field(default_factory=IpqsConfig)
     numverify: NumverifyConfig = Field(default_factory=NumverifyConfig)
     ftc: FtcConfig = Field(default_factory=FtcConfig)
@@ -101,6 +139,8 @@ class SourcesConfig(BaseModel):
 class RateLimitsConfig(BaseModel):
     default_interval: float = 1.0
     robokiller_interval: float = 2.0
+    # freecnam.org is a volunteer service — be conservative.
+    freecnam_interval: float = 3.0
 
 
 class CacheConfig(BaseModel):
@@ -132,6 +172,9 @@ class ScoringConfig(BaseModel):
       provider_enforcement     provider declared a robocall government action
       provider_foreign         provider filed as a foreign voice service provider
       spoofing_indicator       seen as Caller ID but never as a callback number
+      sim_swap_recent          the SIM behind the number changed recently (ATO)
+      line_unreachable         carrier says the line is not live, yet it is in
+                               complaint traffic — consistent with spoof-only use
 
     Synthetic-identity signals — evidence of provisioning for deception:
       non_fixed_voip           line type obtainable online, no address, no SIM
@@ -144,6 +187,8 @@ class ScoringConfig(BaseModel):
       no_complaint_history     no complaint history at all
       line_inactive            carrier reports the line inactive
       reachable_but_inactive   resolves, but IPQS reports it inactive
+      no_sim_history           the SIM-swap dip ran and found no SIM history at
+                               all, consistent with a number that never had one
     """
 
     fraud_weights: dict[str, float] = {
@@ -154,6 +199,8 @@ class ScoringConfig(BaseModel):
         "provider_enforcement": 3.0,
         "provider_foreign": 1.5,
         "spoofing_indicator": 2.5,
+        "sim_swap_recent": 2.0,
+        "line_unreachable": 1.0,
     }
     synthetic_weights: dict[str, float] = {
         "non_fixed_voip": 3.0,
@@ -166,6 +213,7 @@ class ScoringConfig(BaseModel):
         "no_complaint_history": 0.5,
         "line_inactive": 1.0,
         "reachable_but_inactive": 1.0,
+        "no_sim_history": 1.0,
     }
 
     # Band cutoffs (score >= value)
@@ -182,6 +230,8 @@ class ScoringConfig(BaseModel):
 
     # A block assigned within this many months counts as recently provisioned.
     recent_assignment_months: int = 12
+    # A SIM swap this recent counts as an account-takeover signal.
+    sim_swap_recent_days: int = 30
     # Rate centre further than this from the claimed location is inconsistent.
     geo_distance_miles: float = 100.0
 
@@ -211,6 +261,8 @@ def _env_overrides(cfg: Config) -> None:
         cfg.sources.numverify.api_key = v
     if v := os.environ.get("FTC_DATA_GOV_API_KEY"):
         cfg.sources.ftc.api_key = v
+    if v := os.environ.get("TELNYX_API_KEY"):
+        cfg.sources.telnyx.api_key = v
     if v := os.environ.get("PHONENUM_OSINT_DB_PATH"):
         cfg.warehouse.db_path = Path(v).expanduser()
 

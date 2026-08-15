@@ -511,6 +511,8 @@ def _build_warehouse_report(wh: Warehouse, targets: list[dict]) -> dict:
         for s in wh.freshness(["nanpa_blocks", "nanpa_cocodes", "fcc_rmd", "fcc_499"])
     }
 
+    scored = {row["e164"]: _score_resolved(wh, row) for row in resolved}
+
     return {
         "investigation_ts": datetime.now(UTC).isoformat(),
         "mode": "warehouse",
@@ -540,6 +542,10 @@ def _build_warehouse_report(wh: Warehouse, targets: list[dict]) -> dict:
                 "block_status": r["status_desc"],
                 "block_assigned": r["date_assigned"],
                 "code_assign_date": r["code_assign_date"],
+                # Computed from local joins only — no paid dip has been spent
+                # yet. verify-sample selects on these bands.
+                "fraud_score": scored[r["e164"]]["fraud_score"],
+                "synthetic_identity_score": scored[r["e164"]]["synthetic_identity_score"],
             }
             for r in resolved
         ],
@@ -551,6 +557,41 @@ def _build_warehouse_report(wh: Warehouse, targets: list[dict]) -> dict:
         "warehouse": freshness,
         "notes": result["notes"],
     }
+
+
+def _score_resolved(wh: Warehouse, row: dict) -> dict:
+    """Score one resolved target from warehouse data alone.
+
+    Everything here is a local join, so an investigation can rank its targets
+    before spending anything on a paid dip — which is exactly what
+    `verify-sample` then selects on.
+    """
+    from phonenum_osint.models import PhoneEnrichment
+    from phonenum_osint.scoring import score_record
+
+    foreign_raw = (row.get("foreign_provider") or "").strip().upper()
+    foreign = True if foreign_raw == "YES" else False if foreign_raw == "NO" else None
+
+    record = PhoneEnrichment(
+        e164=row["e164"],
+        npa=row["npa"],
+        nxx=row["nxx"],
+        block=row["block"],
+        block_ocn=row.get("ocn"),
+        block_carrier=row.get("company"),
+        block_assign_date=row.get("date_assigned") or row.get("code_assign_date"),
+        rate_center=row.get("rate_center"),
+        rate_center_state=row.get("state"),
+        provider_entity=row.get("legal_name") or row.get("business_name"),
+        provider_parent=row.get("holding_company"),
+        provider_foreign=foreign,
+        provider_foreign_country=row.get("country"),
+        provider_call_role=_call_role(row),
+        provider_resolution=row.get("provider_resolution"),
+        provider_stir_shaken=row.get("implementation"),
+        fetched_at=datetime.now(UTC),
+    )
+    return score_record(record, warehouse=wh)
 
 
 def _call_role(row: dict) -> str | None:

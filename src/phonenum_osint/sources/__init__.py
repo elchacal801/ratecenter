@@ -1,6 +1,8 @@
 """Data source modules for phone number enrichment."""
 
 from phonenum_osint.sources import (
+    freecnam,
+    telnyx,
     localcallingguide,
     telcodata,
     twilio_lookup,
@@ -13,6 +15,8 @@ from phonenum_osint.sources import (
 )
 
 __all__ = [
+    "freecnam",
+    "telnyx",
     "localcallingguide",
     "telcodata",
     "twilio_lookup",

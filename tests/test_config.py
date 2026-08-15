@@ -13,7 +13,9 @@ class TestConfigDefaults:
         assert cfg.rate_limits.default_interval == 1.0
         assert cfg.rate_limits.robokiller_interval == 2.0
         assert cfg.cache.ttl_days == 30
-        assert cfg.sources.twilio.cost_per_lookup == 0.04
+        # Twilio is priced per package, not per lookup.
+        assert cfg.sources.twilio.cost_for() == 0.018
+        assert cfg.sources.telnyx.cost_per_lookup == 0.0015
 
     def test_twilio_not_available_by_default(self):
         cfg = Config()
@@ -71,12 +73,17 @@ ttl_days = 7
 robokiller_interval = 3.0
 
 [sources.twilio]
-cost_per_lookup = 0.05
+packages = ["line_type_intelligence"]
+
+[sources.telnyx]
+cost_per_lookup = 0.002
 """)
         cfg = load_config(config_file)
         assert cfg.cache.ttl_days == 7
         assert cfg.rate_limits.robokiller_interval == 3.0
-        assert cfg.sources.twilio.cost_per_lookup == 0.05
+        assert cfg.sources.twilio.packages == ["line_type_intelligence"]
+        assert cfg.sources.twilio.cost_for() == 0.008
+        assert cfg.sources.telnyx.cost_per_lookup == 0.002
 
     def test_missing_config_file_uses_defaults(self, tmp_path):
         cfg = load_config(tmp_path / "nonexistent.toml")

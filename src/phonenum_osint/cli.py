@@ -24,6 +24,7 @@ from phonenum_osint.deep_scan import run_deep_scan
 from phonenum_osint.scoring import parse_claimed_location, score_record
 from phonenum_osint.sync import DEFAULT_MAX_AGE_DAYS, resolve_sources, sync_datasets
 from phonenum_osint.twilio_sample import twilio_sample_from_scan
+from phonenum_osint.verify import load_candidates, project_cost, select_by_band, summarize, verify_targets
 from phonenum_osint.warehouse import Warehouse
 from phonenum_osint.bulk import DATASETS
 
@@ -917,36 +918,125 @@ def deep_scan(
 
 @app.command()
 def verify_sample(
-    scan_file: Path = typer.Option(..., "--scan", "-s", help="Deep scan JSON to sample from"),
+    report: Optional[Path] = typer.Option(
+        None, "--report", "-r", help="Investigation JSON (or enrich JSONL) to select from"
+    ),
+    bands: Optional[list[str]] = typer.Option(
+        None, "--band", "-b", help="Score band to verify: high, medium, low (repeatable)"
+    ),
+    include_unmeasured: bool = typer.Option(
+        False, "--include-unmeasured", help="Also verify numbers whose scores had no inputs"
+    ),
+    no_telnyx: bool = typer.Option(False, "--no-telnyx", help="Skip the Telnyx LRN dip"),
+    no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip the Twilio lookup"),
+    max_cost: Optional[float] = typer.Option(
+        None, "--max-cost", help="Refuse to run if the projection exceeds this many USD"
+    ),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip the cost confirmation prompt"),
+    scan_file: Optional[Path] = typer.Option(
+        None, "--scan", "-s", help="Deep scan JSON — legacy stratified sampling path"
+    ),
+    per_block: Optional[int] = typer.Option(
+        None, "--per-block", "-n", help="Legacy: lookups per thousands block (needs --scan)"
+    ),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSON report path"),
-    per_block: int = typer.Option(25, "--per-block", "-n", help="Twilio lookups per thousands block"),
+    concurrency: int = typer.Option(5, "--concurrency", "-c", help="Max concurrent requests"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
-    """Twilio-verify a stratified sample from a deep scan (cost-controlled)."""
+    """Verify the numbers the local joins flagged, with the cost shown up front."""
     _setup_logging(verbose)
     cfg = get_config()
 
-    if not scan_file.exists():
-        console.print(f"[red]Scan file not found: {scan_file}[/]")
-        raise typer.Exit(1)
-
     if output is None:
         ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
-        output = Path(f"twilio_sample_{ts}.json")
+        output = Path(f"verification_{ts}.json")
 
-    with open(scan_file) as f:
-        scan = json.load(f)
-    n_blocks = len(scan.get("blocks_scanned", []))
-    total_lookups = n_blocks * per_block
-    est_cost = total_lookups * cfg.sources.twilio.cost_per_lookup
+    # --- legacy path: stratified sample from a deep scan ---
+    if scan_file is not None or per_block is not None:
+        if scan_file is None:
+            console.print("[red]--per-block is the legacy path and needs --scan[/]")
+            raise typer.Exit(1)
+        _run_legacy_sample(scan_file, output, per_block or 25, cfg)
+        return
 
-    console.print("[bold]Twilio Stratified Sample Verification[/]")
-    console.print(f"  Scan source: {scan_file}")
-    console.print(f"  Blocks: {n_blocks}")
-    console.print(f"  Sample size: {per_block} per block = {total_lookups} total lookups")
-    console.print(f"  Estimated cost: [yellow]${est_cost:.2f}[/]")
-    console.print(f"  Output: {output}")
+    if report is None:
+        console.print(
+            "[red]Provide --report REPORT.json (from `investigate`), or --scan for the "
+            "legacy sampling path[/]"
+        )
+        raise typer.Exit(1)
+    if not report.exists():
+        console.print(f"[red]Report not found: {report}[/]")
+        raise typer.Exit(1)
+
+    candidates = load_candidates(report)
+    if not candidates:
+        console.print("[yellow]No scored numbers in that report.[/]")
+        raise typer.Exit(0)
+
+    selected_bands = [b.strip().lower() for b in (bands or ["high"]) for b in b.split(",")]
+    targets = select_by_band(
+        candidates, bands=selected_bands, include_unmeasured=include_unmeasured
+    )
+
+    console.print("[bold]Selective verification[/]")
+    console.print(f"  Source:   {report}")
+    console.print(f"  Scored:   {len(candidates)} numbers")
+    console.print(f"  Bands:    {', '.join(selected_bands)}")
+    console.print(f"  Selected: {len(targets)} numbers")
     console.print()
+
+    if not targets:
+        console.print(
+            "[yellow]Nothing in those bands — nothing to verify and nothing spent.[/]"
+        )
+        raise typer.Exit(0)
+
+    use_telnyx = not no_telnyx and cfg.sources.telnyx.is_available()
+    use_twilio = not no_twilio and cfg.sources.twilio.is_available()
+    if not use_telnyx and not use_twilio:
+        console.print(
+            "[red]No paid source is configured and enabled — set TELNYX_API_KEY or "
+            "Twilio credentials.[/]"
+        )
+        raise typer.Exit(1)
+
+    plan = project_cost(len(targets), use_telnyx=use_telnyx, use_twilio=use_twilio)
+
+    table = Table(title="Projected Cost")
+    table.add_column("Source", style="cyan")
+    table.add_column("Per lookup", justify="right")
+    table.add_column("Numbers", justify="right")
+    table.add_column("Subtotal", justify="right")
+    table.add_column("Packages", style="dim")
+    for item in plan["items"]:
+        table.add_row(
+            item["source"],
+            f"${item['per_lookup']:.4f}",
+            str(item["count"]),
+            f"${item['subtotal']:.2f}",
+            ", ".join(item.get("packages", [])) or "LRN only",
+        )
+    console.print(table)
+    console.print(f"[bold]Projected total: ${plan['total_usd']:.2f}[/]")
+    if plan["unpriced_packages"]:
+        console.print(
+            f"  [yellow]Not included — no published rate: "
+            f"{', '.join(plan['unpriced_packages'])}[/]"
+        )
+    console.print()
+
+    if max_cost is not None and plan["total_usd"] > max_cost:
+        console.print(
+            f"[red]Projection ${plan['total_usd']:.2f} exceeds --max-cost "
+            f"${max_cost:.2f}; nothing spent.[/]"
+        )
+        raise typer.Exit(1)
+
+    if not yes and not typer.confirm(f"Spend ~${plan['total_usd']:.2f} verifying "
+                                     f"{len(targets)} numbers?"):
+        console.print("[yellow]Cancelled — nothing spent.[/]")
+        raise typer.Exit(0)
 
     with Progress(
         SpinnerColumn(),
@@ -955,50 +1045,93 @@ def verify_sample(
     ) as progress:
         task = progress.add_task("Verifying...", total=None)
 
-        report = asyncio.run(
-            twilio_sample_from_scan(scan_file, output, per_block=per_block)
-        )
+        def on_progress(msg: str) -> None:
+            progress.update(task, description=msg)
 
+        results = asyncio.run(
+            verify_targets(
+                targets,
+                use_telnyx=use_telnyx,
+                use_twilio=use_twilio,
+                concurrency=concurrency,
+                on_progress=on_progress,
+            )
+        )
+        progress.update(task, completed=True, description="Verification complete")
+
+    summary = summarize(results, plan, report)
+    with open(output, "w") as f:
+        json.dump(summary, f, indent=2, default=str)
+
+    console.print()
+    table = Table(title="Verification Results")
+    table.add_column("Number", style="cyan")
+    table.add_column("Selected because", style="dim")
+    table.add_column("Carrier")
+    table.add_column("Line type")
+    table.add_column("Ported")
+    table.add_column("Status")
+    for record in results[:50]:
+        table.add_row(
+            str(record.get("e164", "-")),
+            str(record.get("selected_because", ""))[:34],
+            (record.get("current_carrier") or record.get("current_spid_carrier") or "-")[:22],
+            record.get("line_type") or "-",
+            {True: "yes", False: "no"}.get(record.get("ported"), "-"),
+            record.get("verify_detail", "-"),
+        )
+    console.print(table)
+
+    stats = summary["results"]
+    console.print()
+    console.print(f"  Verified:  {stats['verified']}/{stats['selected']}")
+    console.print(f"  Ported:    {stats['ported_count']}")
+    console.print(
+        f"  Actual spend: [bold]${summary['actual_cost_usd']:.2f}[/] "
+        f"(projected ${plan['total_usd']:.2f})"
+    )
+    console.print(f"\n[green]Full report written to {output}[/]")
+
+
+def _run_legacy_sample(scan_file: Path, output: Path, per_block: int, cfg) -> None:
+    """The original stratified-sample path, kept as a fallback."""
+    if not scan_file.exists():
+        console.print(f"[red]Scan file not found: {scan_file}[/]")
+        raise typer.Exit(1)
+
+    with open(scan_file) as f:
+        scan = json.load(f)
+    n_blocks = len(scan.get("blocks_scanned", []))
+    total_lookups = n_blocks * per_block
+    est_cost = total_lookups * cfg.sources.twilio.cost_for()
+
+    console.print("[bold]Twilio Stratified Sample Verification (legacy path)[/]")
+    console.print(f"  Scan source: {scan_file}")
+    console.print(f"  Blocks: {n_blocks}")
+    console.print(f"  Sample size: {per_block} per block = {total_lookups} total lookups")
+    console.print(f"  Estimated cost: [yellow]${est_cost:.2f}[/]")
+    console.print(f"  Output: {output}")
+    console.print(
+        "  [dim]Prefer --report: it verifies what the local joins flagged rather "
+        "than sampling everything scanned.[/]"
+    )
+    console.print()
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        console=console,
+    ) as progress:
+        task = progress.add_task("Verifying...", total=None)
+        report = asyncio.run(twilio_sample_from_scan(scan_file, output, per_block=per_block))
         progress.update(task, completed=True, description="Verification complete")
 
     results = report.get("results", {})
     console.print()
     console.print("[bold]Overall Results:[/]")
     console.print(f"  Verified:          {results.get('total_verified', 0)}")
-    console.print(f"  Anonyome Labs:     {results.get('anonyome_count', 0)} ({results.get('anonyome_pct', 0)}%)")
     console.print(f"  nonFixedVoip:      {results.get('non_fixed_voip_count', 0)}")
     console.print(f"  Unique carriers:   {len(results.get('unique_carriers', []))}")
-    console.print()
-
-    table = Table(title="Per-Block Carrier Breakdown")
-    table.add_column("Block", style="cyan")
-    table.add_column("Sampled")
-    table.add_column("Anonyome", style="red")
-    table.add_column("Anonyome %", style="red")
-    table.add_column("VoIP")
-    table.add_column("Other Carriers")
-    for br in report.get("per_block", []):
-        other = {k: v for k, v in br.get("carrier_distribution", {}).items()
-                 if "anonyome" not in k.lower()}
-        other_str = "; ".join(f"{k}: {v}" for k, v in other.items()) if other else "-"
-        table.add_row(
-            f"{br['block']}XXX",
-            str(br["sampled"]),
-            str(br["anonyome_count"]),
-            f"{br['anonyome_pct']}%",
-            str(br["voip_count"]),
-            other_str[:60],
-        )
-    console.print(table)
-
-    if results.get("unique_carriers"):
-        console.print()
-        table = Table(title="All Unique Carriers in Sample")
-        table.add_column("Carrier")
-        for c in sorted(results["unique_carriers"]):
-            table.add_row(c)
-        console.print(table)
-
     console.print(f"\n[green]Full report written to {output}[/]")
 
 

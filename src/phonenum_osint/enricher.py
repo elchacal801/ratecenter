@@ -18,7 +18,9 @@ from phonenum_osint.warehouse import Warehouse
 from phonenum_osint.sources import (
     localcallingguide,
     telcodata,
+    telnyx,
     twilio_lookup,
+    freecnam,
     robokiller,
     web_search,
     phonenumbers_info,
@@ -32,7 +34,7 @@ logger = logging.getLogger(__name__)
 # All available sources in pipeline order
 ALL_SOURCES = [
     "phonenumbers", "localcallingguide", "telcodata", "ftc_dnc",
-    "numverify", "ipqs", "twilio", "robokiller", "web_search",
+    "numverify", "ipqs", "freecnam", "telnyx", "twilio", "robokiller", "web_search",
 ]
 
 
@@ -68,6 +70,7 @@ async def enrich_number(
     *,
     enable_twilio: bool = True,
     enable_scrape: bool = True,
+    enable_paid: bool = True,
     enabled_sources: set[str] | None = None,
     warehouse: Warehouse | None = None,
 ) -> PhoneEnrichment:
@@ -75,6 +78,8 @@ async def enrich_number(
     block = xxxx[0]
     sources_consulted: list[str] = []
     sources_failed: list[str] = []
+    sources_skipped: dict[str, str] = {}
+    lookup_costs: dict[str, float] = {}
     provenance: dict[str, str] = {}
 
     # If specific sources requested, use that set; otherwise use all
@@ -197,22 +202,71 @@ async def enrich_number(
             sources_failed.append("ipqs")
             logger.exception("IPQS failed for %s", e164)
 
+    # --- 6b. freecnam (free community CNAM, best-effort, before any paid dip) ---
+    if "freecnam" in active and freecnam.is_available():
+        sources_consulted.append("freecnam")
+        try:
+            fc = await freecnam.lookup(client, cache, e164)
+            if fc.get("_skipped"):
+                sources_skipped["freecnam"] = fc.get("_reason", "unavailable")
+            elif fc.get("cnam"):
+                result_kwargs["cnam"] = fc["cnam"]
+                provenance["cnam"] = "network:freecnam"
+        except Exception:
+            # A volunteer service is never allowed to fail an enrichment.
+            logger.info("freecnam best-effort lookup failed for %s", e164)
+            sources_skipped["freecnam"] = "unavailable"
+
+    # --- 6c. Telnyx LRN (cheapest paid tier, ~$0.0015) ---
+    if "telnyx" in active and enable_paid and telnyx.is_available():
+        sources_consulted.append("telnyx")
+        try:
+            tx = await telnyx.lookup(client, e164)
+            if tx.get("_failed"):
+                sources_failed.append("telnyx")
+            elif tx.get("_skipped"):
+                sources_skipped["telnyx"] = tx.get("_reason", "skipped")
+            else:
+                for key in ("lrn", "ported", "ported_date", "current_spid",
+                            "current_spid_carrier"):
+                    if tx.get(key) is not None:
+                        result_kwargs[key] = tx[key]
+                        provenance[key] = "network:telnyx"
+                lookup_costs["telnyx"] = tx.get("cost_usd", 0.0)
+        except Exception:
+            sources_failed.append("telnyx")
+            logger.exception("Telnyx failed for %s", e164)
+
     # --- 7. Twilio (per-number, paid) ---
     if "twilio" in active and enable_twilio and twilio_lookup.is_available():
         sources_consulted.append("twilio")
         try:
-            tw = await twilio_lookup.lookup(client, e164)
+            # A freecnam hit means the $0.01 caller_name package is already
+            # satisfied; do not pay for it twice.
+            skip = ["caller_name"] if result_kwargs.get("cnam") else []
+            tw = await twilio_lookup.lookup(client, e164, skip_packages=skip)
             if tw.get("_failed"):
                 sources_failed.append("twilio")
-            elif not tw.get("_skipped"):
+            elif tw.get("_skipped"):
+                sources_skipped["twilio"] = tw.get("_reason", "skipped")
+            else:
+                if tw.get("_partial_reason"):
+                    sources_skipped["twilio.line_type_intelligence"] = tw["_partial_reason"]
                 result_kwargs["current_carrier"] = tw.get("current_carrier")
                 result_kwargs["line_type"] = tw.get("line_type")
-                result_kwargs["cnam"] = tw.get("cnam")
+                if tw.get("cnam"):
+                    result_kwargs["cnam"] = tw["cnam"]
                 result_kwargs["line_status"] = tw.get("line_status")
                 result_kwargs["sim_swap_last_date"] = tw.get("sim_swap_last_date")
                 result_kwargs["sim_swap_period"] = tw.get("sim_swap_period")
                 result_kwargs["sim_swap_in_period"] = tw.get("sim_swap_in_period")
                 result_kwargs["twilio_packages"] = tw.get("_packages_returned", [])
+                result_kwargs["sms_pumping_risk_score"] = tw.get("sms_pumping_risk_score")
+                result_kwargs["sms_pumping_carrier_risk"] = tw.get("sms_pumping_carrier_risk")
+                result_kwargs["sms_pumping_number_blocked"] = tw.get(
+                    "sms_pumping_number_blocked"
+                )
+                lookup_costs["twilio"] = tw.get("_cost_usd", 0.0)
                 for field in ("current_carrier", "line_type", "cnam", "line_status"):
                     if result_kwargs.get(field) is not None:
                         provenance[field] = "network:twilio"
@@ -267,6 +321,8 @@ async def enrich_number(
 
     result_kwargs["sources_consulted"] = sources_consulted
     result_kwargs["sources_failed"] = sources_failed
+    result_kwargs["sources_skipped"] = sources_skipped
+    result_kwargs["lookup_costs"] = lookup_costs
     result_kwargs["data_provenance"] = provenance
 
     return PhoneEnrichment(**result_kwargs)
@@ -279,6 +335,7 @@ async def enrich_batch(
     concurrency: int = 5,
     enable_twilio: bool = True,
     enable_scrape: bool = True,
+    enable_paid: bool = True,
     enabled_sources: set[str] | None = None,
     on_result: callable | None = None,
     warehouse: Warehouse | None = None,
@@ -352,6 +409,7 @@ async def enrich_batch(
                     telco_results.get((npa, nxx)),
                     enable_twilio=enable_twilio,
                     enable_scrape=enable_scrape,
+                    enable_paid=enable_paid,
                     enabled_sources=enabled_sources,
                     warehouse=warehouse,
                 )

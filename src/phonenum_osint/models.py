@@ -97,6 +97,20 @@ class PhoneEnrichment(BaseModel):
     # Which Lookup packages actually returned data, for cost and case-file
     # defensibility (a package can be requested and refused).
     twilio_packages: list[str] = []
+    # Twilio sms_pumping_risk package (free in North America)
+    sms_pumping_risk_score: int | None = None
+    sms_pumping_carrier_risk: str | None = None
+    sms_pumping_number_blocked: bool | None = None
+
+    # Telnyx LRN dip — the switch actually serving the number today
+    lrn: str | None = None
+    ported: bool | None = None
+    ported_date: str | None = None
+    current_spid: str | None = None
+    current_spid_carrier: str | None = None
+
+    # What each paid dip actually cost, per source, for the case file
+    lookup_costs: dict[str, float] = {}
 
     # Spam reputation (from RoboKiller)
     spam_reputation: Literal["negative", "neutral", "positive", "unknown"] = "unknown"
@@ -116,6 +130,10 @@ class PhoneEnrichment(BaseModel):
     # Metadata
     sources_consulted: list[str] = []
     sources_failed: list[str] = []
+    # Sources that declined for a known, explainable reason (a Canadian number
+    # without NPAC approval, a disabled community service). Distinct from a
+    # failure: the analyst needs to see why, not just that it is absent.
+    sources_skipped: dict[str, str] = {}
     # field name -> where the value came from, e.g. "warehouse:blocks" or
     # "network:telcodata". Case work needs to show whether a value was a local
     # join or a live third-party fetch.

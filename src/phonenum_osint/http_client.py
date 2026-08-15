@@ -30,6 +30,9 @@ def _get_interval(domain: str) -> float:
     cfg = get_config()
     if "robokiller.com" in domain:
         return cfg.rate_limits.robokiller_interval
+    if "freecnam.org" in domain:
+        # Free community service: slower than everything else on purpose.
+        return max(cfg.rate_limits.freecnam_interval, cfg.sources.freecnam.min_interval)
     return cfg.rate_limits.default_interval
 
 
