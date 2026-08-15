@@ -1,8 +1,26 @@
 """Shared test fixtures."""
 
+import csv
+import io
+import zipfile
+from pathlib import Path
+
 import pytest
 
 from phonenum_osint.cache import ResponseCache
+
+BULK_FIXTURES = Path(__file__).parent / "fixtures" / "bulk"
+
+# Truncated from the real published files, so the parsers are exercised against
+# the genuine quirks: CRLF endings, a CO-code header with one more field than
+# its data rows, quote-wrapped company names inside tab fields, mixed-case
+# contamination flags, multi-line RMD addresses, and dirty other_frns text.
+BLOCKS_FIXTURE = BULK_FIXTURES / "nanpa_blocks_sample.txt"
+COCODES_FIXTURE = BULK_FIXTURES / "nanpa_cocodes_sample.txt"
+RMD_FIXTURE = BULK_FIXTURES / "fcc_rmd_sample.csv"
+FORM499_FIXTURE = BULK_FIXTURES / "fcc_499_sample.csv"
+
+FORM499_SHEET = "Registration Data - Jul 2026"
 
 
 @pytest.fixture
@@ -10,6 +28,57 @@ def tmp_cache(tmp_path):
     cache = ResponseCache(tmp_path / "test_cache")
     yield cache
     cache.close()
+
+
+def zip_bytes(name: str, payload: bytes) -> bytes:
+    """Wrap fixture bytes in a ZIP, the way NANPA publishes them."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(name, payload)
+    return buf.getvalue()
+
+
+def xlsx_bytes(csv_path: Path = FORM499_FIXTURE, sheet_name: str = FORM499_SHEET) -> bytes:
+    """Build the Form 499 workbook in memory from the committed CSV.
+
+    Keeps the fixture reviewable as text while exercising the real xlsx path.
+    """
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = sheet_name
+    with csv_path.open(newline="", encoding="utf-8") as f:
+        for row in csv.reader(f):
+            ws.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+@pytest.fixture
+def warehouse(tmp_path):
+    """Empty warehouse backed by a temp DuckDB file."""
+    from phonenum_osint.warehouse import Warehouse
+
+    wh = Warehouse(tmp_path / "telecom.duckdb")
+    wh.con  # force connect + schema
+    yield wh
+    wh.close()
+
+
+@pytest.fixture
+def loaded_warehouse(warehouse):
+    """Warehouse with all four bulk datasets loaded from fixtures."""
+    from phonenum_osint.bulk import Payload, fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes
+
+    nanpa_blocks.load(warehouse, Payload(url="test://blocks", content=BLOCKS_FIXTURE.read_bytes()))
+    nanpa_cocodes.load(
+        warehouse, Payload(url="test://cocodes", content=COCODES_FIXTURE.read_bytes())
+    )
+    fcc_rmd.load(warehouse, Payload(url="test://rmd", content=RMD_FIXTURE.read_bytes()))
+    fcc_499.load(warehouse, Payload(url="test://499", content=xlsx_bytes()))
+    return warehouse
 
 
 LCG_XML_225_224 = """<?xml version="1.0"?>

@@ -26,3 +26,24 @@ class SourceBlockedError(SourceError):
 
 class SourceAuthError(SourceError):
     """Invalid or missing API credentials."""
+
+
+class BulkError(Exception):
+    """Base exception for bulk dataset ingest errors."""
+
+    def __init__(self, dataset: str, message: str):
+        self.dataset = dataset
+        self.message = message
+        super().__init__(f"{dataset}: {message}")
+
+
+class BulkFetchError(BulkError):
+    """Download, extraction, or link-discovery failure for a bulk dataset."""
+
+
+class BulkSchemaError(BulkError):
+    """A required column could not be matched in a bulk file.
+
+    Raised instead of loading nulls: government files rename columns, and a
+    silent partial load is worse than a failed sync.
+    """

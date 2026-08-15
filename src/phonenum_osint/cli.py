@@ -21,7 +21,10 @@ from phonenum_osint.config import get_config
 from phonenum_osint.enricher import enrich_batch, parse_phone, ALL_SOURCES
 from phonenum_osint.analysis import run_block_investigation
 from phonenum_osint.deep_scan import run_deep_scan
+from phonenum_osint.sync import DEFAULT_MAX_AGE_DAYS, resolve_sources, sync_datasets
 from phonenum_osint.twilio_sample import twilio_sample_from_scan
+from phonenum_osint.warehouse import Warehouse
+from phonenum_osint.bulk import DATASETS
 
 app = typer.Typer(name="phonenum-osint", help="Enrich US/CA phone numbers from open sources.")
 console = Console(stderr=True)
@@ -136,6 +139,48 @@ def _print_summary(results: list[dict]) -> None:
     console.print(table)
 
 
+def _print_warehouse_status(db_path: Path, max_age_days: int) -> None:
+    """Show bulk-data freshness alongside the cache status."""
+    db_path = Path(db_path).expanduser()
+    console.print("[bold]Warehouse (local bulk data)[/]")
+    if not db_path.exists():
+        console.print(f"  DB file: [yellow]{db_path} (not created — run 'sync')[/]")
+        console.print()
+        return
+
+    size_mb = db_path.stat().st_size / (1024 * 1024)
+    console.print(f"  DB file: [green]{db_path}[/] ({size_mb:,.1f} MB)")
+
+    table = Table(title="Bulk Datasets")
+    table.add_column("Source", style="cyan")
+    table.add_column("Rows", justify="right")
+    table.add_column("Last sync")
+    table.add_column("Age")
+    table.add_column("Data as-of")
+    table.add_column("Status")
+
+    with Warehouse(db_path, read_only=True) as wh:
+        for name, module in DATASETS.items():
+            status = wh.last_sync(name)
+            rows = wh.table_count(module.TABLE)
+            if status is None:
+                table.add_row(name, f"{rows:,}" if rows else "-", "-", "-", "-", "[yellow]never synced[/]")
+                continue
+            age = status.age_days or 0.0
+            stale = status.is_stale(max_age_days)
+            table.add_row(
+                name,
+                f"{rows:,}",
+                status.fetched_at.strftime("%Y-%m-%d %H:%M") if status.fetched_at else "-",
+                f"[yellow]{age:.1f}d[/]" if stale else f"{age:.1f}d",
+                str(status.source_as_of) if status.source_as_of else "-",
+                "[yellow]stale[/]" if stale else "[green]fresh[/]",
+            )
+
+    console.print(table)
+    console.print()
+
+
 @app.command()
 def config(
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show all config values"),
@@ -157,6 +202,8 @@ def config(
     console.print(f"  Concurrency: {cfg.default_concurrency}")
     console.print()
 
+    _print_warehouse_status(cfg.warehouse.db_path, cfg.warehouse.max_age_days)
+
     # API key status
     table = Table(title="Data Sources")
     table.add_column("Source", style="cyan")
@@ -166,8 +213,12 @@ def config(
     table.add_column("Free Tier")
 
     table.add_row("phonenumbers", "local", "none", "[green]available[/]", "unlimited")
-    table.add_row("LocalCallingGuide", "API (XML)", "none", "[green]available[/]", "unlimited")
-    table.add_row("Telcodata", "scrape", "none", "[green]available[/]", "unlimited")
+    table.add_row(
+        "LocalCallingGuide", "warehouse + API", "none", "[green]available[/]", "unlimited"
+    )
+    table.add_row(
+        "Telcodata", "warehouse + scrape", "none", "[green]available[/]", "unlimited"
+    )
     table.add_row(
         "FTC DNC", "API", "Data.gov key",
         "[green]configured[/]" if cfg.sources.ftc.is_available() else "[yellow]no key[/]",
@@ -198,6 +249,105 @@ def config(
         console.print("[bold]Rate limits:[/]")
         console.print(f"  Default:    {cfg.rate_limits.default_interval}s")
         console.print(f"  RoboKiller: {cfg.rate_limits.robokiller_interval}s")
+
+
+@app.command()
+def sync(
+    sources: Optional[list[str]] = typer.Option(
+        None, "--source", "-s", help="Dataset to sync (repeatable, comma-tolerant). Default: all"
+    ),
+    force: bool = typer.Option(False, "--force", help="Re-download and reload regardless of freshness"),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Fetch and map columns, report the plan, write nothing"
+    ),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Download NANPA/FCC bulk data into the local DuckDB warehouse."""
+    _setup_logging(verbose)
+    cfg = get_config()
+
+    try:
+        selected = resolve_sources(sources)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
+
+    resolved_db = Path(db_path or cfg.warehouse.db_path).expanduser()
+    console.print("[bold]Syncing bulk telecom data[/]")
+    console.print(f"  Warehouse: {resolved_db}")
+    console.print(f"  Sources:   {', '.join(selected)}")
+    console.print(f"  Max age:   {cfg.warehouse.max_age_days} days (use --force to override)")
+    if dry_run:
+        console.print("  [yellow]Dry run: files are fetched and mapped, nothing is written[/]")
+    console.print()
+
+    with Warehouse(resolved_db) as wh, Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        console=console,
+    ) as progress:
+        task = progress.add_task("Syncing...", total=None)
+
+        def on_progress(msg: str) -> None:
+            progress.update(task, description=msg)
+
+        outcomes = asyncio.run(
+            sync_datasets(
+                wh,
+                selected,
+                force=force,
+                dry_run=dry_run,
+                max_age_days=cfg.warehouse.max_age_days or DEFAULT_MAX_AGE_DAYS,
+                on_progress=on_progress,
+            )
+        )
+        progress.update(task, completed=True, description="Sync complete")
+
+    console.print()
+    table = Table(title="Sync Results")
+    table.add_column("Source", style="cyan")
+    table.add_column("Status")
+    table.add_column("Rows", justify="right")
+    table.add_column("Time", justify="right")
+    table.add_column("Detail", style="dim")
+
+    styles = {
+        "ok": "[green]ok[/]",
+        "unchanged": "[green]unchanged[/]",
+        "skipped_fresh": "[dim]skipped (fresh)[/]",
+        "dry_run": "[yellow]dry run[/]",
+        "failed": "[red]failed[/]",
+    }
+    for outcome in outcomes:
+        detail = outcome.error or outcome.detail or ""
+        if outcome.unmapped:
+            detail = f"{detail} | unmapped: {', '.join(outcome.unmapped[:4])}".strip(" |")
+        table.add_row(
+            outcome.source,
+            styles.get(outcome.status, outcome.status),
+            f"{outcome.row_count:,}" if outcome.row_count is not None else "-",
+            f"{outcome.duration_ms / 1000:.1f}s" if outcome.duration_ms else "-",
+            detail[:70],
+        )
+    console.print(table)
+
+    if dry_run:
+        for outcome in outcomes:
+            if not outcome.column_map:
+                continue
+            console.print(f"\n[bold]{outcome.source}[/] column mapping ({outcome.url}):")
+            for target, header in outcome.column_map.items():
+                console.print(f"  {target:24} <- {header!r}")
+            if outcome.unmapped:
+                console.print(f"  [yellow]unmapped:[/] {', '.join(outcome.unmapped)}")
+
+    failed = [o for o in outcomes if o.status == "failed"]
+    if failed:
+        console.print(f"\n[red]{len(failed)} source(s) failed: {', '.join(o.source for o in failed)}[/]")
+        raise typer.Exit(1)
+
+    console.print(f"\n[green]Warehouse ready at {resolved_db}[/]")
 
 
 @app.command()

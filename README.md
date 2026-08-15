@@ -63,6 +63,26 @@ phonenum-osint enrich -i numbers.txt --no-twilio --no-scrape
 
 **Output formats**: `jsonl` (default, incremental/crash-safe), `json`, `csv`
 
+### `sync` — Build the local warehouse
+
+Download the authoritative NANPA and FCC bulk files into a local DuckDB warehouse. Once synced, carrier and block lookups are local joins: instant, reproducible, and they disclose nothing to a third party.
+
+```bash
+phonenum-osint sync                          # all four datasets
+phonenum-osint sync --source fcc_rmd         # one dataset (repeatable, comma-tolerant)
+phonenum-osint sync --force                  # ignore freshness, re-download
+phonenum-osint sync --dry-run                # fetch, map columns, write nothing
+```
+
+| Dataset | Source | Rows | Join key |
+|---|---|---|---|
+| `nanpa_blocks` | NANPA thousands-block assignments | ~1.4M | NPA-NXX-X |
+| `nanpa_cocodes` | NANPA CO code assignments | ~205k | NPA-NXX |
+| `fcc_rmd` | FCC Robocall Mitigation Database | ~11k | FRN |
+| `fcc_499` | FCC Form 499 filer database | ~21k | FRN (CORESID) |
+
+Datasets are skipped when the last successful sync is under 30 days old (`warehouse.max_age_days`) or when the downloaded content hash is unchanged. Each attempt is recorded in a `sync_log` table; `phonenum-osint config` shows per-dataset freshness.
+
 ### `investigate` — IOC correlation
 
 Analyze a set of target numbers for shared infrastructure: block-level spam sampling, carrier mapping, LATA/OCN cross-references.

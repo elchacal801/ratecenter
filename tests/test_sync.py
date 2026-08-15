@@ -1,0 +1,203 @@
+"""End-to-end sync tests. Every download is mocked — nothing touches the network."""
+
+import httpx
+import pytest
+import respx
+
+from phonenum_osint.bulk import fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes
+from phonenum_osint.config import Config, set_config
+from phonenum_osint.sync import resolve_sources, sync_datasets
+from tests.conftest import (
+    BLOCKS_FIXTURE,
+    COCODES_FIXTURE,
+    RMD_FIXTURE,
+    xlsx_bytes,
+    zip_bytes,
+)
+
+RMD_CSV_URL = "https://fccprod.servicenowservices.com/rmd_export.csv"
+FORM499_URL = "https://apps.fcc.gov/cgb/form499/RegistrationData.xlsx"
+
+RMD_PAGE_HTML = f"""
+<html><body>
+  <h1>Robocall Mitigation Database</h1>
+  <a href="/general/about">About</a>
+  <a href="{RMD_CSV_URL}">Download the full database (CSV)</a>
+</body></html>
+"""
+
+FORM499_PAGE_HTML = f"""
+<html><body>
+  <a href="{FORM499_URL}">Excel Dump of all 499 filings</a>
+</body></html>
+"""
+
+
+@pytest.fixture(autouse=True)
+def _no_rate_limit_delay():
+    """Keep the per-domain limiter from adding a second to every request."""
+    cfg = Config()
+    cfg.rate_limits.default_interval = 0.0
+    set_config(cfg)
+    yield
+    set_config(Config())
+
+
+def mock_all(router: respx.Router, *, rmd_status: int = 200) -> None:
+    router.get(nanpa_blocks.URL).mock(
+        return_value=httpx.Response(
+            200, content=zip_bytes("ThousandsBlockAssignment_All_Augmented.txt", BLOCKS_FIXTURE.read_bytes())
+        )
+    )
+    router.get(nanpa_cocodes.URL).mock(
+        return_value=httpx.Response(
+            200,
+            content=zip_bytes(
+                "CoCodeAssignment_Utilized_AllStates_Public.txt", COCODES_FIXTURE.read_bytes()
+            ),
+        )
+    )
+    router.get(fcc_rmd.PAGE_URL).mock(return_value=httpx.Response(200, text=RMD_PAGE_HTML))
+    router.get(RMD_CSV_URL).mock(
+        return_value=httpx.Response(rmd_status, content=RMD_FIXTURE.read_bytes())
+    )
+    router.get(fcc_499.PAGE_URL).mock(return_value=httpx.Response(200, text=FORM499_PAGE_HTML))
+    router.get(FORM499_URL).mock(return_value=httpx.Response(200, content=xlsx_bytes()))
+
+
+class TestSourceSelection:
+    def test_defaults_to_all(self):
+        assert set(resolve_sources(None)) == {
+            "nanpa_blocks",
+            "nanpa_cocodes",
+            "fcc_rmd",
+            "fcc_499",
+        }
+
+    def test_comma_separated_and_repeatable(self):
+        assert resolve_sources(["nanpa_blocks,fcc_rmd"]) == ["nanpa_blocks", "fcc_rmd"]
+        assert resolve_sources(["fcc_rmd", "fcc_rmd"]) == ["fcc_rmd"]
+
+    def test_unknown_source_rejected(self):
+        with pytest.raises(ValueError, match="unknown source"):
+            resolve_sources(["nanpa_blox"])
+
+
+class TestSyncAll:
+    @respx.mock
+    async def test_loads_every_dataset(self, warehouse):
+        mock_all(respx.mock)
+        outcomes = await sync_datasets(warehouse, resolve_sources(None))
+
+        assert [o.status for o in outcomes] == ["ok"] * 4
+        assert warehouse.table_count("blocks") > 200
+        assert warehouse.table_count("co_codes") > 100
+        assert warehouse.table_count("rmd_filings") > 100
+        assert warehouse.table_count("form499") > 50
+        assert warehouse.table_count("rmd_frn") > 0
+
+    @respx.mock
+    async def test_discovers_download_urls_from_pages(self, warehouse):
+        mock_all(respx.mock)
+        outcomes = {o.source: o for o in await sync_datasets(warehouse, ["fcc_rmd", "fcc_499"])}
+        assert outcomes["fcc_rmd"].url == RMD_CSV_URL
+        assert outcomes["fcc_499"].url == FORM499_URL
+
+    @respx.mock
+    async def test_writes_sync_log_entries(self, warehouse):
+        mock_all(respx.mock)
+        await sync_datasets(warehouse, ["nanpa_blocks"])
+        status = warehouse.last_sync("nanpa_blocks")
+        assert status.status == "ok"
+        assert status.row_count == warehouse.table_count("blocks")
+        assert warehouse.last_content_hash("nanpa_blocks")
+
+    @respx.mock
+    async def test_records_source_as_of_dates(self, warehouse):
+        mock_all(respx.mock)
+        await sync_datasets(warehouse, ["nanpa_cocodes", "fcc_499"])
+        assert warehouse.last_sync("nanpa_cocodes").source_as_of is not None
+        assert warehouse.last_sync("fcc_499").source_as_of is not None
+
+
+class TestFreshnessAndForce:
+    @respx.mock
+    async def test_skips_fresh_source(self, warehouse):
+        mock_all(respx.mock)
+        await sync_datasets(warehouse, ["nanpa_blocks"])
+        again = await sync_datasets(warehouse, ["nanpa_blocks"])
+        assert again[0].status == "skipped_fresh"
+
+    @respx.mock
+    async def test_force_reloads_fresh_source(self, warehouse):
+        mock_all(respx.mock)
+        await sync_datasets(warehouse, ["nanpa_blocks"])
+        again = await sync_datasets(warehouse, ["nanpa_blocks"], force=True)
+        assert again[0].status == "ok"
+
+    @respx.mock
+    async def test_unchanged_content_skips_reload(self, warehouse):
+        mock_all(respx.mock)
+        await sync_datasets(warehouse, ["nanpa_blocks"])
+        # Stale by age, but the bytes are identical: no reason to reload.
+        warehouse.con.execute(
+            "UPDATE sync_log SET fetched_at = fetched_at - INTERVAL 90 DAY"
+        )
+        again = await sync_datasets(warehouse, ["nanpa_blocks"])
+        assert again[0].status == "unchanged"
+        assert warehouse.table_count("blocks") > 200
+
+
+class TestDryRun:
+    @respx.mock
+    async def test_reports_mapping_without_writing(self, warehouse):
+        mock_all(respx.mock)
+        outcomes = await sync_datasets(warehouse, ["nanpa_blocks"], dry_run=True)
+        outcome = outcomes[0]
+        assert outcome.status == "dry_run"
+        assert outcome.column_map["ocn"] == "OCN"
+        assert warehouse.table_count("blocks") == 0
+        assert warehouse.last_sync("nanpa_blocks") is None
+
+
+class TestFailureIsolation:
+    @respx.mock
+    async def test_one_failing_source_does_not_stop_the_others(self, warehouse):
+        mock_all(respx.mock, rmd_status=500)
+        outcomes = {o.source: o for o in await sync_datasets(warehouse, resolve_sources(None))}
+
+        assert outcomes["fcc_rmd"].status == "failed"
+        assert outcomes["fcc_rmd"].error
+        assert outcomes["nanpa_blocks"].status == "ok"
+        assert outcomes["fcc_499"].status == "ok"
+        assert warehouse.table_count("blocks") > 200
+
+    @respx.mock
+    async def test_failure_is_recorded_in_sync_log(self, warehouse):
+        mock_all(respx.mock, rmd_status=500)
+        await sync_datasets(warehouse, ["fcc_rmd"])
+        failed = warehouse.last_sync("fcc_rmd", successful_only=False)
+        assert failed.status == "failed"
+        assert warehouse.last_sync("fcc_rmd") is None
+
+    @respx.mock
+    async def test_missing_download_link_fails_loudly(self, warehouse):
+        respx.mock.get(fcc_rmd.PAGE_URL).mock(
+            return_value=httpx.Response(200, text="<html><a href='/help'>Help</a></html>")
+        )
+        outcomes = await sync_datasets(warehouse, ["fcc_rmd"])
+        assert outcomes[0].status == "failed"
+        assert "no CSV download link" in outcomes[0].error
+
+    @respx.mock
+    async def test_renamed_required_column_fails_the_source(self, warehouse):
+        content = BLOCKS_FIXTURE.read_bytes().replace(b"OCN,", b"CARRIER_CODE,", 1)
+        respx.mock.get(nanpa_blocks.URL).mock(
+            return_value=httpx.Response(
+                200, content=zip_bytes("ThousandsBlockAssignment_All_Augmented.txt", content)
+            )
+        )
+        outcomes = await sync_datasets(warehouse, ["nanpa_blocks"])
+        assert outcomes[0].status == "failed"
+        assert "ocn" in outcomes[0].error
+        assert warehouse.table_count("blocks") == 0

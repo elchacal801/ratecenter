@@ -37,6 +37,15 @@ phonenum_osint_cache/
 !pyproject.toml
 !.env.example
 
+# Test fixtures are committed (truncated public-domain bulk data)
+!tests/fixtures/**
+
+# Warehouse / bulk data (never commit full datasets)
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp/
+bulk_data/
+
 # OS
 Thumbs.db
 .DS_Store

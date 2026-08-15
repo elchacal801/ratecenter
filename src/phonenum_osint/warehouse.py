@@ -1,0 +1,704 @@
+"""Local DuckDB warehouse holding the authoritative telecom bulk data.
+
+Owns the connection, the schema, and the load/read paths. Knows nothing about
+HTTP — the bulk modules fetch, this module stores and answers questions.
+
+Nearly all US telecom assignment data is free bulk download, so correlation is
+a local join rather than a network pipeline: faster, reproducible, and it
+discloses nothing to a third party.
+"""
+
+from __future__ import annotations
+
+import logging
+import tempfile
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any, Iterable, Iterator
+
+import duckdb
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_DB_PATH = Path.home() / ".phonenum-osint" / "telecom.duckdb"
+SCHEMA_VERSION = 1
+
+# Thousands-block status codes, per the NANPA report legend.
+BLOCK_STATUS = {
+    "AS": "assigned",
+    "RT": "retained",
+    "AV": "available",
+    "AP": "available-pending",
+    "AF": "available-future",
+}
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS blocks (
+    npa VARCHAR, nxx VARCHAR, block VARCHAR, npa_nxx_x VARCHAR,
+    status VARCHAR, status_desc VARCHAR,
+    ocn VARCHAR, company VARCHAR, company_norm VARCHAR, code_holder VARCHAR,
+    contaminated VARCHAR, contaminated_tns VARCHAR,
+    rate_center VARCHAR, state VARCHAR, region VARCHAR,
+    block_effective_date DATE, block_available_date DATE, date_assigned DATE,
+    loaded_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS co_codes (
+    npa VARCHAR, nxx VARCHAR, npa_nxx VARCHAR,
+    ocn VARCHAR, company VARCHAR, company_norm VARCHAR,
+    rate_center VARCHAR, state VARCHAR, use_code VARCHAR,
+    effective_date DATE, assign_date DATE, initial_growth VARCHAR,
+    pooled_code BOOLEAN, in_service BOOLEAN,
+    loaded_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rmd_filings (
+    filing_id VARCHAR, frn VARCHAR,
+    business_name VARCHAR, business_name_norm VARCHAR, business_address VARCHAR,
+    foreign_provider VARCHAR, country VARCHAR,
+    other_frns_raw VARCHAR, other_dba_names VARCHAR, previous_dba_names VARCHAR,
+    implementation VARCHAR,
+    role_voice_service BOOLEAN, role_gateway BOOLEAN, role_intermediate BOOLEAN,
+    contact_name VARCHAR, contact_title VARCHAR, contact_department VARCHAR,
+    contact_address VARCHAR, contact_country VARCHAR, contact_phone VARCHAR,
+    filing_url VARCHAR, last_updated DATE, last_recertified DATE,
+    extra JSON, loaded_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rmd_frn (
+    frn VARCHAR, filing_id VARCHAR, is_primary BOOLEAN
+);
+
+CREATE TABLE IF NOT EXISTS form499 (
+    coresid VARCHAR, filer_499_id VARCHAR,
+    legal_name VARCHAR, legal_name_norm VARCHAR,
+    dba VARCHAR, holding_company VARCHAR, holding_company_norm VARCHAR,
+    management_company VARCHAR, principal_comm_type VARCHAR,
+    usf_contributor VARCHAR, last_filing DATE,
+    hq_address VARCHAR, hq_city VARCHAR, hq_state VARCHAR, hq_zip VARCHAR,
+    other_trade_names VARCHAR,
+    dc_agent VARCHAR, dc_agent_address VARCHAR, dc_agent_city VARCHAR,
+    dc_agent_state VARCHAR, dc_agent_email VARCHAR, dc_agent_phone VARCHAR,
+    jurisdictions VARCHAR, jurisdiction_count INTEGER,
+    extra JSON, loaded_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sync_log (
+    source VARCHAR, url VARCHAR, fetched_at TIMESTAMP,
+    row_count BIGINT, content_hash VARCHAR, bytes BIGINT, duration_ms BIGINT,
+    source_as_of DATE, column_map JSON, unmapped_columns JSON,
+    status VARCHAR, error VARCHAR, schema_version INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS warehouse_meta (
+    key VARCHAR PRIMARY KEY, value VARCHAR
+);
+"""
+
+_INDEXES: dict[str, tuple[str, ...]] = {
+    "blocks": (
+        "CREATE INDEX IF NOT EXISTS idx_blocks_prefix ON blocks (npa, nxx, block)",
+        "CREATE INDEX IF NOT EXISTS idx_blocks_ocn ON blocks (ocn)",
+        "CREATE INDEX IF NOT EXISTS idx_blocks_norm ON blocks (company_norm)",
+    ),
+    "co_codes": (
+        "CREATE INDEX IF NOT EXISTS idx_cocodes_prefix ON co_codes (npa, nxx)",
+        "CREATE INDEX IF NOT EXISTS idx_cocodes_ocn ON co_codes (ocn)",
+        "CREATE INDEX IF NOT EXISTS idx_cocodes_norm ON co_codes (company_norm)",
+    ),
+    "rmd_filings": (
+        "CREATE INDEX IF NOT EXISTS idx_rmd_frn ON rmd_filings (frn)",
+        "CREATE INDEX IF NOT EXISTS idx_rmd_norm ON rmd_filings (business_name_norm)",
+    ),
+    "rmd_frn": ("CREATE INDEX IF NOT EXISTS idx_rmdfrn_frn ON rmd_frn (frn)",),
+    "form499": (
+        "CREATE INDEX IF NOT EXISTS idx_499_coresid ON form499 (coresid)",
+        "CREATE INDEX IF NOT EXISTS idx_499_filer ON form499 (filer_499_id)",
+        "CREATE INDEX IF NOT EXISTS idx_499_norm ON form499 (legal_name_norm)",
+    ),
+}
+
+
+@dataclass
+class SyncStatus:
+    """Latest ingest state for one dataset, as shown by `config`."""
+
+    source: str
+    fetched_at: datetime | None = None
+    row_count: int | None = None
+    status: str | None = None
+    source_as_of: date | None = None
+    url: str | None = None
+
+    @property
+    def age_days(self) -> float | None:
+        if self.fetched_at is None:
+            return None
+        fetched = self.fetched_at
+        if fetched.tzinfo is None:
+            fetched = fetched.replace(tzinfo=UTC)
+        return (datetime.now(UTC) - fetched).total_seconds() / 86400
+
+    def is_stale(self, max_age_days: int) -> bool:
+        age = self.age_days
+        return age is None or age > max_age_days
+
+
+class Warehouse:
+    """Thin wrapper over a DuckDB file holding the bulk telecom datasets."""
+
+    def __init__(self, path: Path | str | None = None, *, read_only: bool = False):
+        self.path = Path(path) if path is not None else DEFAULT_DB_PATH
+        self.path = self.path.expanduser()
+        self._read_only = read_only
+        self._con: duckdb.DuckDBPyConnection | None = None
+
+    # --- lifecycle ---
+
+    @property
+    def con(self) -> duckdb.DuckDBPyConnection:
+        if self._con is None:
+            if not self._read_only:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._con = duckdb.connect(str(self.path), read_only=self._read_only)
+            # Everything is stored as naive UTC: a TIMESTAMPTZ round-trip needs
+            # pytz, which is not a dependency of this tool.
+            self._con.execute("SET TimeZone='UTC'")
+            if not self._read_only:
+                self._apply_schema(self._con)
+        return self._con
+
+    def close(self) -> None:
+        if self._con is not None:
+            self._con.close()
+            self._con = None
+
+    def __enter__(self) -> Warehouse:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def exists(self) -> bool:
+        return self.path.exists()
+
+    def ensure_schema(self) -> None:
+        """Create tables and indexes if they are not already present."""
+        self._apply_schema(self.con)
+
+    @staticmethod
+    def _apply_schema(con: duckdb.DuckDBPyConnection) -> None:
+        con.execute(_SCHEMA_SQL)
+        for statements in _INDEXES.values():
+            for stmt in statements:
+                con.execute(stmt)
+        con.execute(
+            "INSERT INTO warehouse_meta (key, value) VALUES ('schema_version', ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [str(SCHEMA_VERSION)],
+        )
+
+    # --- loading ---
+
+    def load_delimited(
+        self,
+        table: str,
+        source_path: Path,
+        column_exprs: dict[str, str],
+        *,
+        field_count: int,
+        delimiter: str,
+        quote: str = '"',
+        escape: str | None = None,
+        skip_rows: int = 1,
+    ) -> int:
+        """Load a delimited file into `table` via a staged, positional read.
+
+        Columns are read by position with the header skipped: the CO code file
+        publishes 12 headers for 11 data fields, so trusting the header row
+        would shift every column.
+        """
+        columns = ", ".join(f"'col{i}': 'VARCHAR'" for i in range(field_count))
+        projection = ",\n            ".join(
+            f"{expr} AS {name}" for name, expr in column_exprs.items()
+        )
+        staging = f"{table}_staging"
+        # An empty quote char means "no quoting"; the escape char has to match
+        # or DuckDB's sniffer rejects the file outright.
+        escape_char = quote if escape is None else escape
+        read = (
+            f"read_csv('{source_path.as_posix()}', "
+            f"delim={_sql_literal(delimiter)}, quote={_sql_literal(quote)}, "
+            f"escape={_sql_literal(escape_char)}, header=false, skip={skip_rows}, "
+            f"columns={{{columns}}}, null_padding=true, ignore_errors=false, "
+            # RMD wraps newlines inside quoted address fields; the parallel
+            # scanner cannot combine that with null_padding for short rows.
+            f"parallel=false)"
+        )
+        self.con.execute(f"DROP TABLE IF EXISTS {staging}")
+        self.con.execute(
+            f"CREATE TABLE {staging} AS SELECT\n            {projection}\n        FROM {read}"
+        )
+        return self._swap_in(table, staging)
+
+    def load_rows(self, table: str, columns: list[str], rows: Iterable[tuple]) -> int:
+        """Load pre-normalized Python rows (used for the Form 499 workbook).
+
+        Staged through a temporary CSV rather than executemany: DuckDB spends
+        milliseconds per parameterized INSERT, which turns 20k filers into a
+        minute and a half of wall clock.
+        """
+        import csv as _csv
+
+        types = {
+            r["column_name"]: r["data_type"]
+            for r in self.query(
+                "SELECT column_name, data_type FROM duckdb_columns() WHERE table_name = ?",
+                [table],
+            )
+        }
+        staging = f"{table}_staging"
+        self.con.execute(f"DROP TABLE IF EXISTS {staging}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / f"{table}.csv"
+            count = 0
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = _csv.writer(handle)
+                for row in rows:
+                    writer.writerow(["" if v is None else v for v in row])
+                    count += 1
+            if count == 0:
+                self.con.execute(
+                    f"CREATE TABLE {staging} AS SELECT {', '.join(columns)} FROM {table} LIMIT 0"
+                )
+                return self._swap_in(table, staging)
+
+            read_columns = ", ".join(f"'col{i}': 'VARCHAR'" for i in range(len(columns)))
+            projection = ",\n            ".join(
+                f"try_cast(nullif(col{i}, '') AS {types.get(name, 'VARCHAR')}) AS {name}"
+                for i, name in enumerate(columns)
+            )
+            self.con.execute(
+                f"CREATE TABLE {staging} AS SELECT\n            {projection}\n"
+                f"        FROM read_csv('{path.as_posix()}', header=false, "
+                f"columns={{{read_columns}}}, null_padding=true, parallel=false)"
+            )
+        return self._swap_in(table, staging)
+
+    def _swap_in(self, table: str, staging: str) -> int:
+        """Atomically replace `table` with `staging`, then rebuild its indexes.
+
+        A failed load leaves the previous data in place rather than truncating
+        the warehouse mid-sync.
+        """
+        count = self.con.execute(f"SELECT count(*) FROM {staging}").fetchone()[0]
+        self.con.execute("BEGIN TRANSACTION")
+        try:
+            self.con.execute(f"DROP TABLE IF EXISTS {table}")
+            self.con.execute(f"ALTER TABLE {staging} RENAME TO {table}")
+            self.con.execute("COMMIT")
+        except Exception:
+            self.con.execute("ROLLBACK")
+            raise
+        self.con.execute(
+            f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS loaded_at TIMESTAMP"
+        )
+        self.con.execute(
+            f"UPDATE {table} SET loaded_at = ? WHERE loaded_at IS NULL",
+            [_utcnow()],
+        )
+        for stmt in _INDEXES.get(table, ()):
+            self.con.execute(stmt)
+        return int(count)
+
+    def rebuild_rmd_frn(self) -> int:
+        """Explode RMD primary + other FRNs into the join table.
+
+        `other_frns` is free text: 'none', 'None', '0003742715',
+        '##########; ##########', and prose like 'see list in attached RMP'.
+        Only 10-digit tokens are kept; anything else is counted and logged
+        rather than silently dropped.
+        """
+        self.con.execute("DELETE FROM rmd_frn")
+        self.con.execute(
+            """
+            INSERT INTO rmd_frn (frn, filing_id, is_primary)
+            SELECT DISTINCT frn, filing_id, TRUE
+            FROM rmd_filings WHERE frn IS NOT NULL
+            """
+        )
+        self.con.execute(
+            """
+            INSERT INTO rmd_frn (frn, filing_id, is_primary)
+            SELECT DISTINCT tok AS frn, filing_id, FALSE
+            FROM (
+                SELECT filing_id,
+                       unnest(regexp_extract_all(coalesce(other_frns_raw, ''), '\\d{10}')) AS tok
+                FROM rmd_filings
+            )
+            WHERE tok IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM rmd_frn r
+                  WHERE r.frn = tok AND r.filing_id = filing_id
+              )
+            """
+        )
+        unparsed = self.con.execute(
+            """
+            SELECT count(*) FROM rmd_filings
+            WHERE other_frns_raw IS NOT NULL
+              AND lower(trim(other_frns_raw)) NOT IN ('', 'none', 'n/a', 'no')
+              AND regexp_extract_all(other_frns_raw, '\\d{10}') = []
+            """
+        ).fetchone()[0]
+        if unparsed:
+            logger.warning(
+                "RMD: %d filings have other_frns text with no parseable FRN "
+                "(e.g. 'see list in attached RMP')",
+                unparsed,
+            )
+        return int(self.con.execute("SELECT count(*) FROM rmd_frn").fetchone()[0])
+
+    # --- sync bookkeeping ---
+
+    def record_sync(
+        self,
+        source: str,
+        *,
+        url: str | None,
+        row_count: int | None,
+        content_hash: str | None,
+        status: str,
+        bytes_downloaded: int | None = None,
+        duration_ms: int | None = None,
+        source_as_of: date | None = None,
+        column_map: dict | None = None,
+        unmapped_columns: list[str] | None = None,
+        error: str | None = None,
+    ) -> None:
+        import json
+
+        self.con.execute(
+            """
+            INSERT INTO sync_log (
+                source, url, fetched_at, row_count, content_hash, bytes,
+                duration_ms, source_as_of, column_map, unmapped_columns,
+                status, error, schema_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                source,
+                url,
+                _utcnow(),
+                row_count,
+                content_hash,
+                bytes_downloaded,
+                duration_ms,
+                source_as_of,
+                json.dumps(column_map or {}),
+                json.dumps(unmapped_columns or []),
+                status,
+                error,
+                SCHEMA_VERSION,
+            ],
+        )
+
+    def last_sync(self, source: str, *, successful_only: bool = True) -> SyncStatus | None:
+        clause = "AND status IN ('ok', 'unchanged')" if successful_only else ""
+        row = self.con.execute(
+            f"""
+            SELECT source, fetched_at, row_count, status, source_as_of, url
+            FROM sync_log WHERE source = ? {clause}
+            ORDER BY fetched_at DESC LIMIT 1
+            """,
+            [source],
+        ).fetchone()
+        if row is None:
+            return None
+        return SyncStatus(*row)
+
+    def last_content_hash(self, source: str) -> str | None:
+        row = self.con.execute(
+            """
+            SELECT content_hash FROM sync_log
+            WHERE source = ? AND status IN ('ok', 'unchanged') AND content_hash IS NOT NULL
+            ORDER BY fetched_at DESC LIMIT 1
+            """,
+            [source],
+        ).fetchone()
+        return row[0] if row else None
+
+    def freshness(self, sources: Iterable[str]) -> list[SyncStatus]:
+        return [self.last_sync(s) or SyncStatus(source=s) for s in sources]
+
+    def table_count(self, table: str) -> int:
+        try:
+            return int(self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+        except duckdb.Error:
+            return 0
+
+    def has_data(self, table: str = "blocks") -> bool:
+        return self.table_count(table) > 0
+
+    def query(self, sql: str, params: list | None = None) -> list[dict[str, Any]]:
+        cur = self.con.execute(sql, params or [])
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+    # --- prefix / block lookups (replace the per-prefix network calls) ---
+
+    def lookup_block(self, npa: str, nxx: str, block: str) -> dict[str, Any] | None:
+        """Assignment record for one thousands block, plus its NXX code holder.
+
+        For a pooled code the block assignee and the code holder are different
+        carriers, so both are returned rather than collapsed.
+        """
+        rows = self.query(
+            """
+            SELECT
+                b.npa, b.nxx, b.block, b.npa_nxx_x,
+                b.status, b.status_desc, b.ocn, b.company, b.company_norm,
+                b.code_holder, b.contaminated,
+                coalesce(b.rate_center, c.rate_center) AS rate_center,
+                coalesce(b.state, c.state) AS state,
+                b.region, b.block_effective_date, b.date_assigned,
+                c.ocn AS code_holder_ocn, c.company AS code_holder_company,
+                c.assign_date AS code_assign_date, c.use_code,
+                c.initial_growth, c.pooled_code, c.in_service
+            FROM blocks b
+            LEFT JOIN co_codes c ON c.npa = b.npa AND c.nxx = b.nxx
+            WHERE b.npa = ? AND b.nxx = ? AND b.block = ?
+            LIMIT 1
+            """,
+            [npa, nxx, block],
+        )
+        return rows[0] if rows else None
+
+    def lookup_prefix(self, npa: str, nxx: str) -> dict[str, Any] | None:
+        """NXX-level record plus every thousands block under it."""
+        rows = self.query(
+            """
+            SELECT npa, nxx, npa_nxx, ocn, company, company_norm, rate_center, state,
+                   use_code, assign_date, initial_growth, pooled_code, in_service
+            FROM co_codes WHERE npa = ? AND nxx = ? LIMIT 1
+            """,
+            [npa, nxx],
+        )
+        blocks = self.query(
+            """
+            SELECT block, ocn, company, company_norm, status, status_desc,
+                   rate_center, state, region, date_assigned, block_effective_date
+            FROM blocks WHERE npa = ? AND nxx = ? ORDER BY block
+            """,
+            [npa, nxx],
+        )
+        if not rows and not blocks:
+            return None
+        prefix = rows[0] if rows else {"npa": npa, "nxx": nxx, "npa_nxx": f"{npa}-{nxx}"}
+        if not rows and blocks:
+            # No CO code record, but the blocks file covers the prefix.
+            first = blocks[0]
+            prefix |= {
+                "ocn": first["ocn"],
+                "company": first["company"],
+                "company_norm": first["company_norm"],
+                "rate_center": first["rate_center"],
+                "state": first["state"],
+            }
+        prefix["blocks"] = blocks
+        return prefix
+
+    def covers_prefix(self, npa: str, nxx: str) -> bool:
+        row = self.query(
+            "SELECT 1 AS hit FROM blocks WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
+        )
+        if row:
+            return True
+        return bool(
+            self.query(
+                "SELECT 1 AS hit FROM co_codes WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
+            )
+        )
+
+    # --- entity resolution: OCN / FRN -> RMD -> Form 499 ---
+
+    def resolve_provider(
+        self,
+        *,
+        ocn: str | None = None,
+        frn: str | None = None,
+        company_norm: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Resolve a carrier to its corporate entity.
+
+        FRN is the reliable key: it joins RMD to Form 499 directly. This
+        export of the RMD carries no OCN, so an OCN is resolved through the
+        normalized company name instead — a weaker bridge, and the returned
+        `provider_resolution` says which path was taken so a case file can
+        show the difference.
+        """
+        if frn:
+            resolved = self._resolve_by_frn(frn)
+            if resolved:
+                resolved["provider_resolution"] = "frn"
+                return resolved
+
+        if company_norm is None and ocn:
+            company_norm = self._company_norm_for_ocn(ocn)
+
+        if company_norm:
+            resolved = self._resolve_by_name(company_norm)
+            if resolved:
+                resolved["provider_resolution"] = "ocn_name" if ocn else "name"
+                return resolved
+
+        return None
+
+    def _company_norm_for_ocn(self, ocn: str) -> str | None:
+        rows = self.query(
+            """
+            SELECT company_norm FROM co_codes WHERE ocn = ? AND company_norm IS NOT NULL
+            UNION ALL
+            SELECT company_norm FROM blocks WHERE ocn = ? AND company_norm IS NOT NULL
+            LIMIT 1
+            """,
+            [ocn, ocn],
+        )
+        return rows[0]["company_norm"] if rows else None
+
+    def _resolve_by_frn(self, frn: str) -> dict[str, Any] | None:
+        rows = self.query(
+            """
+            SELECT r.*, f.legal_name, f.dba AS f499_dba, f.holding_company,
+                   f.hq_address, f.hq_city, f.hq_state, f.hq_zip,
+                   f.principal_comm_type, f.filer_499_id, f.dc_agent
+            FROM rmd_frn l
+            JOIN rmd_filings r ON r.filing_id = l.filing_id
+            LEFT JOIN form499 f ON f.coresid = ?
+            WHERE l.frn = ?
+            ORDER BY l.is_primary DESC, r.last_updated DESC NULLS LAST
+            LIMIT 1
+            """,
+            [frn, frn],
+        )
+        if rows:
+            return _provider_record(rows[0])
+        # Filed with the FCC but not in the RMD (or vice versa).
+        rows = self.query(
+            """
+            SELECT NULL AS filing_id, coresid AS frn, legal_name AS business_name,
+                   NULL AS foreign_provider, NULL AS country, NULL AS implementation,
+                   NULL AS role_voice_service, NULL AS role_gateway,
+                   NULL AS role_intermediate, other_trade_names AS other_dba_names,
+                   legal_name, dba AS f499_dba, holding_company, hq_address, hq_city,
+                   hq_state, hq_zip, principal_comm_type, filer_499_id, dc_agent
+            FROM form499 WHERE coresid = ? LIMIT 1
+            """,
+            [frn],
+        )
+        return _provider_record(rows[0]) if rows else None
+
+    def _resolve_by_name(self, company_norm: str) -> dict[str, Any] | None:
+        rows = self.query(
+            """
+            SELECT r.*, f.legal_name, f.dba AS f499_dba, f.holding_company,
+                   f.hq_address, f.hq_city, f.hq_state, f.hq_zip,
+                   f.principal_comm_type, f.filer_499_id, f.dc_agent
+            FROM rmd_filings r
+            LEFT JOIN form499 f ON f.coresid = r.frn
+            WHERE r.business_name_norm = ?
+            ORDER BY r.last_updated DESC NULLS LAST
+            LIMIT 1
+            """,
+            [company_norm],
+        )
+        if rows:
+            return _provider_record(rows[0])
+        rows = self.query(
+            """
+            SELECT NULL AS filing_id, coresid AS frn, legal_name AS business_name,
+                   NULL AS foreign_provider, NULL AS country, NULL AS implementation,
+                   NULL AS role_voice_service, NULL AS role_gateway,
+                   NULL AS role_intermediate, other_trade_names AS other_dba_names,
+                   legal_name, dba AS f499_dba, holding_company, hq_address, hq_city,
+                   hq_state, hq_zip, principal_comm_type, filer_499_id, dc_agent
+            FROM form499
+            WHERE legal_name_norm = ? OR holding_company_norm = ?
+            LIMIT 1
+            """,
+            [company_norm, company_norm],
+        )
+        return _provider_record(rows[0]) if rows else None
+
+
+def _provider_record(row: dict[str, Any]) -> dict[str, Any]:
+    """Shape a joined RMD/499 row into the provider_* fields."""
+    address_parts = [
+        row.get("hq_address"),
+        row.get("hq_city"),
+        row.get("hq_state"),
+        row.get("hq_zip"),
+    ]
+    address = ", ".join(p for p in address_parts if p) or row.get("business_address")
+
+    foreign_raw = (row.get("foreign_provider") or "").strip().upper()
+    foreign: bool | None
+    if foreign_raw == "YES":
+        foreign = True
+    elif foreign_raw == "NO":
+        foreign = False
+    else:
+        # 'N/A' and blanks stay unknown rather than becoming "domestic".
+        foreign = None
+
+    roles = []
+    if row.get("role_voice_service"):
+        roles.append("originating")
+    if row.get("role_intermediate"):
+        roles.append("intermediate")
+    if row.get("role_gateway"):
+        roles.append("gateway")
+
+    return {
+        "provider_entity": row.get("legal_name") or row.get("business_name"),
+        "provider_dba": row.get("f499_dba") or row.get("other_dba_names"),
+        "provider_parent": row.get("holding_company"),
+        "provider_address": address,
+        "provider_foreign": foreign,
+        "provider_foreign_country": row.get("country") if foreign else None,
+        # The published RMD export carries no government-action field; see
+        # models.PhoneEnrichment.provider_enforcement.
+        "provider_enforcement": None,
+        "provider_call_role": "/".join(roles) or None,
+        "provider_stir_shaken": row.get("implementation"),
+        "provider_frn": row.get("frn"),
+        "provider_rmd_id": row.get("filing_id"),
+        "provider_filer_499_id": row.get("filer_499_id"),
+        "provider_comm_type": row.get("principal_comm_type"),
+        "provider_agent": row.get("dc_agent"),
+    }
+
+
+def _utcnow() -> datetime:
+    """Naive UTC — see the TimeZone note in Warehouse.con."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _sql_literal(value: str) -> str:
+    escaped = value.replace("'", "''")
+    return f"'{escaped}'"
+
+
+@contextmanager
+def open_warehouse(
+    path: Path | str | None = None, *, read_only: bool = False
+) -> Iterator[Warehouse]:
+    wh = Warehouse(path, read_only=read_only)
+    try:
+        yield wh
+    finally:
+        wh.close()

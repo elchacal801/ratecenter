@@ -70,10 +70,20 @@ class CacheConfig(BaseModel):
     ttl_days: int = 30
 
 
+class WarehouseConfig(BaseModel):
+    """Local DuckDB holding the NANPA/FCC bulk data."""
+
+    db_path: Path = _DEFAULT_CONFIG_DIR / "telecom.duckdb"
+    max_age_days: int = 30
+    # Prefer local bulk data over a network lookup when the prefix is present.
+    prefer_local: bool = True
+
+
 class Config(BaseModel):
     sources: SourcesConfig = Field(default_factory=SourcesConfig)
     rate_limits: RateLimitsConfig = Field(default_factory=RateLimitsConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
+    warehouse: WarehouseConfig = Field(default_factory=WarehouseConfig)
     default_concurrency: int = 5
 
 
@@ -89,6 +99,8 @@ def _env_overrides(cfg: Config) -> None:
         cfg.sources.numverify.api_key = v
     if v := os.environ.get("FTC_DATA_GOV_API_KEY"):
         cfg.sources.ftc.api_key = v
+    if v := os.environ.get("PHONENUM_OSINT_DB_PATH"):
+        cfg.warehouse.db_path = Path(v).expanduser()
 
 
 def load_config(config_path: Path | None = None) -> Config:
