@@ -24,12 +24,50 @@ _CONFIG_FILENAME = "config.toml"
 
 
 class TwilioConfig(BaseModel):
+    """Twilio Lookup v2 credentials and the packages to request.
+
+    Lookup v2 is priced à la carte, so the package list is the cost lever.
+    `line_status` and `sim_swap` are entitlement-gated: an account without
+    approval gets the request rejected outright, and the source drops them and
+    retries rather than losing carrier and CNAM with them.
+    """
+
     account_sid: str | None = None
     auth_token: str | None = None
     cost_per_lookup: float = 0.04
+    packages: list[str] = [
+        "line_type_intelligence",
+        "caller_name",
+        "line_status",
+        "sim_swap",
+    ]
+
+    # Approximate published per-package cost, USD. None means Twilio does not
+    # publish a flat rate (it is negotiated or entitlement-gated) — better an
+    # honest gap in a cost estimate than an invented number.
+    package_costs: dict[str, float | None] = {
+        "line_type_intelligence": 0.008,
+        "caller_name": 0.01,
+        "sms_pumping_risk": 0.0,
+        "line_status": None,
+        "sim_swap": None,
+        "identity_match": 0.10,
+    }
 
     def is_available(self) -> bool:
         return bool(self.account_sid and self.auth_token)
+
+    def estimated_cost_per_lookup(self) -> tuple[float, list[str]]:
+        """Sum the known package costs; report which ones have no published rate."""
+        known = 0.0
+        unknown: list[str] = []
+        for package in self.packages:
+            cost = self.package_costs.get(package)
+            if cost is None:
+                unknown.append(package)
+            else:
+                known += cost
+        return round(known, 4), unknown
 
 
 class IpqsConfig(BaseModel):

@@ -72,12 +72,29 @@ supply two signals that were previously unfillable:
 The FTC DNC daily bulk files remain un-ingested; they would add complaint
 velocity at corpus scale rather than per-number via the API.
 
-## 6. `line_status` / `sim_swap`
+## 6. `line_status` / `sim_swap` — closed
 
-`twilio_lookup.py` requests only `line_type_intelligence,caller_name`. Twilio
-also offers `line_status`, `sim_swap`, and `sms_pumping_risk` (free for North
-American numbers). The `line_inactive` signal reports itself missing until those
-packages are requested.
+`twilio_lookup.py` now requests `line_status` and `sim_swap` alongside
+`line_type_intelligence` and `caller_name`, and the package list is configurable
+under `[sources.twilio]`. The `line_inactive` absence signal is live.
+
+Both new packages are entitlement-gated: an un-approved account has the *whole*
+request rejected (error 60601 is the one Canadian numbers return without NPAC
+approval), so a denied package is dropped and the lookup retried with the rest
+rather than losing carrier and CNAM as collateral. Each record reports which
+packages actually returned data.
+
+`sim_swap` results are stored (`sim_swap_last_date`, `sim_swap_period`,
+`sim_swap_in_period`) but not yet scored — SIM-swap recency is an
+account-takeover signal and neither current scorer is the right home for it.
+
+Still unrequested: `sms_pumping_risk` (free for North American numbers) and
+`identity_match` (~$0.10, case-by-case).
+
+Cost note: Twilio publishes no flat rate for `line_status` or `sim_swap`, so
+`config` reports the known packages' cost and names the unpriced ones instead of
+inventing a number. `sources.twilio.cost_per_lookup` (0.04) is still the stale
+value `verify-sample` estimates with — it remains wrong and is a Phase 4 fix.
 
 ## Environment note
 

@@ -166,7 +166,7 @@ The tool queries up to 9 sources in priority order. All are optional — the too
 | 4 | **FTC DNC** | Complaint count, date range, subject categories | Data.gov API key | Unlimited | 7 days |
 | 5 | **NumVerify** | Carrier validation, line type, location | API key | 100/month | 30 days |
 | 6 | **IPQS** | Fraud score, VoIP, prepaid, active, leaked, abuse | API key | 5,000/month | 1 day |
-| 7 | **Twilio Lookup v2** | Current carrier, line type, CNAM | SID + token | Basic free, $0.04/lookup | None |
+| 7 | **Twilio Lookup v2** | Current carrier, line type, CNAM, line status, SIM swap | SID + token | Basic free, ~$0.018/lookup + gated packages | None |
 | 8 | **RoboKiller** | Spam reputation, call count, user reports | None (scrape) | Rate-limited | None |
 | 9 | **DuckDuckGo** | Business listings, addresses | None | Rate-limited | None |
 
@@ -207,6 +207,12 @@ no_business_listing = 1.0
 no_complaint_history = 0.5
 line_inactive = 1.0
 reachable_but_inactive = 1.0
+
+[sources.twilio]
+# Lookup v2 is priced per package, so this list is the cost lever.
+# line_status and sim_swap are entitlement-gated: if the account is not
+# approved, they are dropped and the lookup is retried with the rest.
+packages = ["line_type_intelligence", "caller_name", "line_status", "sim_swap"]
 
 [cache]
 ttl_days = 30

@@ -561,12 +561,22 @@ def _score_absence(scorer: _Scorer, record: PhoneEnrichment, cfg: ScoringConfig)
             "no complaint history at all",
         )
 
-    # line_status is a Twilio Lookup package this tool does not request yet.
-    scorer.miss(
-        "line_inactive",
-        "line_status not collected (Twilio Lookup 'line_status' package is not "
-        "requested by twilio_lookup.py)",
-    )
+    if record.line_status is None:
+        reason = (
+            "the Twilio line_status package returned nothing (not requested, or "
+            "the account is not entitled to it)"
+            if "twilio" in record.sources_consulted
+            else "Twilio not consulted"
+        )
+        scorer.miss("line_inactive", reason)
+    else:
+        status = record.line_status.strip().lower()
+        scorer.add(
+            "line_inactive",
+            status != "active",
+            record.line_status,
+            f"carrier reports the line as {record.line_status!r}",
+        )
 
     if record.ipqs_active is None:
         scorer.miss("reachable_but_inactive", "IPQS not consulted")

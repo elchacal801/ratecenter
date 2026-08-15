@@ -208,6 +208,14 @@ async def enrich_number(
                 result_kwargs["current_carrier"] = tw.get("current_carrier")
                 result_kwargs["line_type"] = tw.get("line_type")
                 result_kwargs["cnam"] = tw.get("cnam")
+                result_kwargs["line_status"] = tw.get("line_status")
+                result_kwargs["sim_swap_last_date"] = tw.get("sim_swap_last_date")
+                result_kwargs["sim_swap_period"] = tw.get("sim_swap_period")
+                result_kwargs["sim_swap_in_period"] = tw.get("sim_swap_in_period")
+                result_kwargs["twilio_packages"] = tw.get("_packages_returned", [])
+                for field in ("current_carrier", "line_type", "cnam", "line_status"):
+                    if result_kwargs.get(field) is not None:
+                        provenance[field] = "network:twilio"
         except Exception:
             sources_failed.append("twilio")
             logger.exception("Twilio failed for %s", e164)

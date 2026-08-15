@@ -211,10 +211,30 @@ class TestSyntheticIdentityScorer:
         assert "no_cnam" not in signals(result)
         assert "no_business_listing" not in signals(result)
 
-    def test_line_status_is_always_missing_for_now(self):
+    def test_inactive_line_fires(self):
+        record = make_record(sources_consulted=["twilio"], line_status="inactive")
+        assert "line_inactive" in signals(score_synthetic_identity(record))
+
+    def test_active_line_is_collected_and_clean(self):
+        record = make_record(sources_consulted=["twilio"], line_status="active")
+        result = score_synthetic_identity(record)
+        assert "line_inactive" not in signals(result)
+        assert "line_inactive" not in missing_signals(result)
+
+    def test_line_status_missing_when_twilio_not_consulted(self):
         result = score_synthetic_identity(make_record())
         note = next(m for m in result.missing_inputs if m.startswith("line_inactive"))
-        assert "line_status" in note
+        assert "Twilio not consulted" in note
+
+    def test_line_status_missing_when_package_refused(self):
+        """Twilio ran but the account is not entitled to line_status."""
+        record = make_record(sources_consulted=["twilio"], twilio_packages=["caller_name"])
+        note = next(
+            m
+            for m in score_synthetic_identity(record).missing_inputs
+            if m.startswith("line_inactive")
+        )
+        assert "entitled" in note
 
 
 class TestGeography:

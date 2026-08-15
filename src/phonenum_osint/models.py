@@ -88,6 +88,15 @@ class PhoneEnrichment(BaseModel):
     current_carrier: str | None = None
     line_type: str | None = None
     cnam: str | None = None
+    # Twilio line_status package: is the line actually live
+    line_status: str | None = None
+    # Twilio sim_swap package: when the SIM behind a mobile number last changed
+    sim_swap_last_date: str | None = None
+    sim_swap_period: str | None = None
+    sim_swap_in_period: bool | None = None
+    # Which Lookup packages actually returned data, for cost and case-file
+    # defensibility (a package can be requested and refused).
+    twilio_packages: list[str] = []
 
     # Spam reputation (from RoboKiller)
     spam_reputation: Literal["negative", "neutral", "positive", "unknown"] = "unknown"

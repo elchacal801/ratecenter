@@ -257,10 +257,14 @@ def config(
         "[green]configured[/]" if cfg.sources.ipqs.is_available() else "[yellow]no key[/]",
         "5,000/month",
     )
+    est_cost, unpriced = cfg.sources.twilio.estimated_cost_per_lookup()
+    cost_note = f"basic free, ~${est_cost:.3f}/lookup"
+    if unpriced:
+        cost_note += f" + {', '.join(unpriced)} (no published rate)"
     table.add_row(
         "Twilio", "API", "SID + token",
         "[green]configured[/]" if cfg.sources.twilio.is_available() else "[yellow]no key[/]",
-        f"basic free, ${cfg.sources.twilio.cost_per_lookup}/lookup",
+        cost_note,
     )
     table.add_row("RoboKiller", "scrape", "none", "[green]available[/]", "rate-limited")
     table.add_row("Web Search", "scrape", "none", "[green]available[/]", "rate-limited")
@@ -268,6 +272,13 @@ def config(
     console.print(table)
 
     if verbose:
+        console.print()
+        console.print("[bold]Twilio packages requested:[/]")
+        console.print(f"  {', '.join(cfg.sources.twilio.packages)}")
+        console.print(
+            "  [dim]line_status and sim_swap are entitlement-gated; if the account "
+            "is not approved they are dropped and the lookup retried.[/]"
+        )
         console.print()
         console.print("[bold]Rate limits:[/]")
         console.print(f"  Default:    {cfg.rate_limits.default_interval}s")
