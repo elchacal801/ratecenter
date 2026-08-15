@@ -461,6 +461,110 @@ def enrich(
     _print_summary(all_results)
 
 
+def _print_investigation_signals(report: dict) -> None:
+    """Render the warehouse-derived correlation sections, strongest first."""
+    signals = report.get("signals") or []
+    if signals:
+        table = Table(title="Correlation Signals (ranked)")
+        table.add_column("Weight", justify="right")
+        table.add_column("Signal", style="cyan")
+        table.add_column("Key")
+        table.add_column("Numbers", justify="right")
+        table.add_column("Members", style="dim")
+        for s in signals[:25]:
+            style = "[red]" if s["signal"] == "shared_block" else ""
+            close = "[/]" if style else ""
+            members = ", ".join(s["numbers"][:4])
+            if len(s["numbers"]) > 4:
+                members += f" +{len(s['numbers']) - 4} more"
+            table.add_row(
+                str(s["weight"]),
+                f"{style}{s['signal']}{close}",
+                str(s["key"])[:46],
+                str(s["number_count"]),
+                members,
+            )
+        console.print(table)
+        console.print(
+            "[dim]A thousands block is 1,000 numbers under one carrier at one rate "
+            "center — shared-block co-occurrence is the strongest signal here.[/]"
+        )
+        console.print()
+
+    providers = report.get("providers") or []
+    if providers:
+        table = Table(title="Provider Entities (OCN → RMD → Form 499)")
+        table.add_column("Number", style="cyan")
+        table.add_column("Block")
+        table.add_column("OCN")
+        table.add_column("Entity", style="green")
+        table.add_column("Parent")
+        table.add_column("Role")
+        table.add_column("Via", style="dim")
+        for p in providers[:40]:
+            table.add_row(
+                p["e164"],
+                p["block"],
+                p["ocn"] or "-",
+                (p["provider_entity"] or "-")[:30],
+                (p["provider_parent"] or "-")[:26],
+                p["provider_call_role"] or "-",
+                p["provider_resolution"] or "unresolved",
+            )
+        console.print(table)
+        console.print()
+
+    foreign = report.get("foreign_providers") or []
+    if foreign:
+        table = Table(title="Foreign Voice Service Providers", style="red")
+        table.add_column("Provider")
+        table.add_column("Country")
+        table.add_column("Numbers", justify="right")
+        for f in foreign:
+            table.add_row(f["provider"], f["country"] or "-", str(f["number_count"]))
+        console.print(table)
+        console.print()
+
+    gaps = report.get("stir_shaken_gaps") or []
+    if gaps:
+        table = Table(title="Incomplete STIR/SHAKEN Attestation")
+        table.add_column("Provider")
+        table.add_column("Implementation")
+        table.add_column("Gateway")
+        table.add_column("Numbers", justify="right")
+        for g in gaps:
+            table.add_row(
+                g["provider"],
+                (g["implementation"] or "-")[:44],
+                "yes" if g.get("gateway") else "no",
+                str(g["number_count"]),
+            )
+        console.print(table)
+        console.print()
+
+    coverage = report.get("coverage")
+    if coverage:
+        console.print(
+            f"[bold]Coverage:[/] {coverage['blocks_matched']}/{coverage['targets']} "
+            "numbers matched a thousands block in the bulk data"
+        )
+        if coverage["unmatched_numbers"]:
+            console.print(
+                f"  [yellow]No block record:[/] {', '.join(coverage['unmatched_numbers'][:8])}"
+            )
+        if coverage["provider_unresolved_numbers"]:
+            console.print(
+                f"  [yellow]No provider entity:[/] "
+                f"{', '.join(coverage['provider_unresolved_numbers'][:8])}"
+            )
+        console.print()
+
+    for note in report.get("notes") or []:
+        console.print(f"[dim]Note: {note}[/]")
+    if report.get("notes"):
+        console.print()
+
+
 @app.command()
 def investigate(
     input_file: Path = typer.Option(..., "--input", "-i", help="Newline-delimited phone numbers"),
@@ -497,9 +601,17 @@ def investigate(
     resolved_cache_dir = cache_dir or cfg.cache.dir
     cache = ResponseCache(resolved_cache_dir)
 
+    from phonenum_osint.analysis import open_investigation_warehouse
+
+    wh = open_investigation_warehouse()
     console.print(f"[bold]Investigating {len(targets)} numbers...[/]")
-    console.print("  Block scans (RoboKiller sampling per thousands block)")
-    console.print("  Carrier mapping (LCG + Telcodata per NPA-NXX)")
+    if wh is not None:
+        console.print(f"  [green]Warehouse:[/] {cfg.warehouse.db_path} (offline, exact joins)")
+        console.print("  Correlation: shared block, OCN, carrier, parent, rate center")
+    else:
+        console.print("  [yellow]No warehouse — falling back to network sources[/]")
+        console.print("  Block scans (RoboKiller sampling per thousands block)")
+        console.print("  Carrier mapping (LCG + Telcodata per NPA-NXX)")
     console.print(f"  Output: {output}")
     console.print()
 
@@ -511,12 +623,16 @@ def investigate(
         task = progress.add_task("Investigating...", total=None)
 
         report = asyncio.run(
-            run_block_investigation(targets, cache, output)
+            run_block_investigation(targets, cache, output, warehouse=wh)
         )
 
         progress.update(task, completed=True, description="Investigation complete")
 
     cache.close()
+    if wh is not None:
+        wh.close()
+
+    _print_investigation_signals(report)
 
     # Print cross-reference summary
     xref = report.get("cross_references", {})

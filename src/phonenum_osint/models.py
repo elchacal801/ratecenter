@@ -40,6 +40,29 @@ class PhoneEnrichment(BaseModel):
     block_frn: str | None = None
     block_rmd_id: str | None = None
 
+    # Corporate entity behind the block's OCN/FRN (warehouse: RMD + Form 499)
+    provider_entity: str | None = None
+    provider_dba: str | None = None
+    provider_parent: str | None = None
+    provider_address: str | None = None
+    provider_foreign: bool | None = None
+    provider_foreign_country: str | None = None
+    # The published RMD export has no government-action/investigation column,
+    # so this stays None until a source that carries one is added. It is kept
+    # in the schema so downstream consumers do not have to change later.
+    provider_enforcement: bool | None = None
+    provider_call_role: str | None = None
+    # "frn" (direct join, reliable) | "ocn_name" (name bridge) | None
+    provider_resolution: str | None = None
+
+    # Additional entity detail available from the same join
+    provider_stir_shaken: str | None = None
+    provider_comm_type: str | None = None
+    provider_agent: str | None = None
+    provider_frn: str | None = None
+    provider_rmd_id: str | None = None
+    provider_filer_499_id: str | None = None
+
     # FTC Do Not Call complaints
     ftc_complaint_count: int | None = None
     ftc_first_complaint: str | None = None
@@ -78,4 +101,8 @@ class PhoneEnrichment(BaseModel):
     # Metadata
     sources_consulted: list[str] = []
     sources_failed: list[str] = []
+    # field name -> where the value came from, e.g. "warehouse:blocks" or
+    # "network:telcodata". Case work needs to show whether a value was a local
+    # join or a live third-party fetch.
+    data_provenance: dict[str, str] = {}
     fetched_at: datetime

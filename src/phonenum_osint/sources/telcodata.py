@@ -1,4 +1,14 @@
-"""Telcodata.us HTML scrape — free, NPA-NXX level, thousands-block detail."""
+"""Thousands-block detail — warehouse first, Telcodata scrape as fallback.
+
+Telcodata republishes the NANPA thousands-block file, so the warehouse serves
+this directly and authoritatively. The scrape stays as a fallback for prefixes
+the bulk data has not caught up with yet; it is rate-limited, robots-gated, and
+HTML-structure-dependent, which is exactly why it is no longer the first stop.
+
+One field is only available from the scrape: `frn`. The NANPA file carries OCN
+but no FRN, so a warehouse-served block resolves its provider through the OCN
+name bridge rather than the direct FRN join (see warehouse.resolve_provider).
+"""
 
 from __future__ import annotations
 
@@ -16,6 +26,9 @@ logger = logging.getLogger(__name__)
 
 SOURCE_NAME = "telcodata"
 TTL_SECONDS = 30 * 24 * 3600  # 30 days
+
+# Only the scrape carries these; the bulk file does not.
+LOCAL_UNAVAILABLE = ("frn", "rmd_id", "block_type")
 
 
 def _parse_date(s: str) -> date | None:
@@ -42,13 +55,56 @@ def _normalize_type(raw: str) -> str | None:
     return mapping.get(raw)
 
 
+def lookup_local(warehouse, npa: str, nxx: str) -> list[dict] | None:
+    """Return per-block records from the warehouse, or None if not covered."""
+    prefix = warehouse.lookup_prefix(npa, nxx)
+    if prefix is None or not prefix.get("blocks"):
+        return None
+
+    return [
+        {
+            "block_id": b["block"],
+            "ocn": b["ocn"],
+            "company": b["company"],
+            "block_type": None,
+            "assign_date": b.get("date_assigned"),
+            "frn": None,
+            "rmd_id": None,
+            "status": b.get("status"),
+            "status_desc": b.get("status_desc"),
+            "rate_center": b.get("rate_center"),
+            "_source_path": "warehouse",
+            "_provenance": "warehouse:blocks",
+        }
+        for b in prefix["blocks"]
+    ]
+
+
 async def lookup(
     client: httpx.AsyncClient,
     cache: ResponseCache,
     npa: str,
     nxx: str,
+    *,
+    warehouse=None,
+    allow_local: bool = True,
+    allow_network: bool = True,
 ) -> list[dict]:
-    """Fetch Telcodata page for NPA-NXX. Returns list of block dicts."""
+    """Block detail for NPA-NXX. Warehouse first, scrape as fallback."""
+    if warehouse is not None and allow_local:
+        try:
+            local = lookup_local(warehouse, npa, nxx)
+        except Exception:
+            logger.exception("Warehouse block lookup failed for %s-%s", npa, nxx)
+            local = None
+        if local is not None:
+            logger.debug("Telcodata served from warehouse for %s-%s", npa, nxx)
+            return local
+        logger.info("Prefix %s-%s missing from bulk data, falling back to Telcodata", npa, nxx)
+
+    if not allow_network:
+        return [{"_skipped": True, "_source_path": "none", "_reason": "offline"}]
+
     cache_key = f"telcodata:{npa}:{nxx}"
     cached = cache.get(cache_key)
 
@@ -102,6 +158,8 @@ async def lookup(
                     elif "block" in header or "thousand" in header or "x" == header:
                         block["block_id"] = val
                 if block:
+                    block["_source_path"] = "network"
+                    block["_provenance"] = "network:telcodata"
                     blocks.append(block)
     except Exception:
         logger.exception("Telcodata parse failed for %s-%s", npa, nxx)

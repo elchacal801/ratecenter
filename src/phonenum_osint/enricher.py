@@ -5,13 +5,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import phonenumbers
 
 from phonenum_osint.cache import ResponseCache
+from phonenum_osint.config import get_config
 from phonenum_osint.http_client import _get_user_agent
 from phonenum_osint.models import PhoneEnrichment
+from phonenum_osint.warehouse import Warehouse
 from phonenum_osint.sources import (
     localcallingguide,
     telcodata,
@@ -66,11 +69,13 @@ async def enrich_number(
     enable_twilio: bool = True,
     enable_scrape: bool = True,
     enabled_sources: set[str] | None = None,
+    warehouse: Warehouse | None = None,
 ) -> PhoneEnrichment:
     """Enrich a single phone number using all enabled sources."""
     block = xxxx[0]
     sources_consulted: list[str] = []
     sources_failed: list[str] = []
+    provenance: dict[str, str] = {}
 
     # If specific sources requested, use that set; otherwise use all
     active = enabled_sources if enabled_sources else set(ALL_SOURCES)
@@ -100,10 +105,14 @@ async def enrich_number(
         if lcg_data.get("_failed"):
             sources_failed.append("localcallingguide")
         else:
+            origin = lcg_data.get("_provenance", "network:localcallingguide")
             result_kwargs["rate_center"] = lcg_data.get("rate_center")
             result_kwargs["rate_center_state"] = lcg_data.get("rate_center_state")
             result_kwargs["rate_center_coords"] = lcg_data.get("rate_center_coords")
             result_kwargs["lata"] = lcg_data.get("lata")
+            for field in ("rate_center", "rate_center_state", "lata"):
+                if result_kwargs.get(field) is not None:
+                    provenance[field] = origin
             lcg_blocks = lcg_data.get("blocks", [])
             for b in lcg_blocks:
                 if b.get("block_id") == block:
@@ -130,6 +139,10 @@ async def enrich_number(
                     result_kwargs["block_assign_date"] = td.get("assign_date")
                     result_kwargs["block_frn"] = td.get("frn")
                     result_kwargs["block_rmd_id"] = td.get("rmd_id")
+                    origin = td.get("_provenance", "network:telcodata")
+                    for field in ("block_ocn", "block_carrier", "block_assign_date"):
+                        if result_kwargs.get(field) is not None:
+                            provenance[field] = origin
                     break
             else:
                 if telco_data:
@@ -226,8 +239,27 @@ async def enrich_number(
             sources_failed.append("web_search")
             logger.exception("Web search failed for %s", e164)
 
+    # --- 10. Entity resolution: OCN / FRN -> RMD -> Form 499 (local, free) ---
+    if warehouse is not None:
+        try:
+            provider = warehouse.resolve_provider(
+                ocn=result_kwargs.get("block_ocn"),
+                frn=result_kwargs.get("block_frn"),
+            )
+        except Exception:
+            logger.exception("Entity resolution failed for %s", e164)
+            sources_failed.append("warehouse_entity")
+            provider = None
+        if provider is not None:
+            sources_consulted.append("warehouse_entity")
+            result_kwargs.update(provider)
+            for field, value in provider.items():
+                if value is not None:
+                    provenance[field] = "warehouse:rmd+form499"
+
     result_kwargs["sources_consulted"] = sources_consulted
     result_kwargs["sources_failed"] = sources_failed
+    result_kwargs["data_provenance"] = provenance
 
     return PhoneEnrichment(**result_kwargs)
 
@@ -241,8 +273,14 @@ async def enrich_batch(
     enable_scrape: bool = True,
     enabled_sources: set[str] | None = None,
     on_result: callable | None = None,
+    warehouse: Warehouse | None = None,
+    use_warehouse: bool = True,
 ) -> list[PhoneEnrichment]:
-    """Enrich a batch of phone numbers with deduped NPA-NXX lookups."""
+    """Enrich a batch of phone numbers with deduped NPA-NXX lookups.
+
+    Prefix data is served from the local warehouse when it is present; the
+    network sources are only consulted for prefixes the bulk data misses.
+    """
 
     parsed: list[tuple[str, str, str, str, str]] = []
     for raw in numbers:
@@ -259,6 +297,11 @@ async def enrich_batch(
     unique_prefixes: set[tuple[str, str]] = {(npa, nxx) for _, _, npa, nxx, _ in parsed}
     sem = asyncio.Semaphore(concurrency)
 
+    owns_warehouse = False
+    if warehouse is None and use_warehouse:
+        warehouse = _open_warehouse_if_available()
+        owns_warehouse = warehouse is not None
+
     async with httpx.AsyncClient(
         headers={"User-Agent": _get_user_agent()},
         follow_redirects=True,
@@ -270,9 +313,19 @@ async def enrich_batch(
 
         async def fetch_prefix(npa: str, nxx: str) -> None:
             async with sem:
-                lcg_results[(npa, nxx)] = await localcallingguide.lookup(client, cache, npa, nxx)
-                if enable_scrape:
-                    telco_results[(npa, nxx)] = await telcodata.lookup(client, cache, npa, nxx)
+                lcg_results[(npa, nxx)] = await localcallingguide.lookup(
+                    client, cache, npa, nxx, warehouse=warehouse
+                )
+                local_hit = lcg_results[(npa, nxx)].get("_source_path") == "warehouse"
+                if enable_scrape or local_hit:
+                    telco_results[(npa, nxx)] = await telcodata.lookup(
+                        client,
+                        cache,
+                        npa,
+                        nxx,
+                        warehouse=warehouse,
+                        allow_network=enable_scrape,
+                    )
 
         await asyncio.gather(*[fetch_prefix(npa, nxx) for npa, nxx in unique_prefixes])
 
@@ -292,6 +345,7 @@ async def enrich_batch(
                     enable_twilio=enable_twilio,
                     enable_scrape=enable_scrape,
                     enabled_sources=enabled_sources,
+                    warehouse=warehouse,
                 )
                 results.append(enrichment)
                 if on_result:
@@ -301,4 +355,28 @@ async def enrich_batch(
             *[enrich_one(raw, e164, npa, nxx, xxxx) for raw, e164, npa, nxx, xxxx in parsed]
         )
 
+    if owns_warehouse and warehouse is not None:
+        warehouse.close()
+
     return results
+
+
+def _open_warehouse_if_available() -> Warehouse | None:
+    """Open the configured warehouse read-only, or None if it has no data."""
+    cfg = get_config()
+    if not cfg.warehouse.prefer_local:
+        return None
+    path = Path(cfg.warehouse.db_path).expanduser()
+    if not path.exists():
+        logger.info("No warehouse at %s; using network sources (run 'sync')", path)
+        return None
+    try:
+        wh = Warehouse(path, read_only=True)
+        if not wh.has_data("blocks"):
+            logger.warning("Warehouse at %s has no block data; run 'sync'", path)
+            wh.close()
+            return None
+        return wh
+    except Exception:
+        logger.exception("Could not open warehouse at %s", path)
+        return None

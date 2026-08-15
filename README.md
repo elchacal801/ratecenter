@@ -85,11 +85,15 @@ Datasets are skipped when the last successful sync is under 30 days old (`wareho
 
 ### `investigate` — IOC correlation
 
-Analyze a set of target numbers for shared infrastructure: block-level spam sampling, carrier mapping, LATA/OCN cross-references.
+Correlate a set of target numbers over the local warehouse: shared thousands block, shared OCN, shared carrier, shared corporate parent, rate-center distribution, and provider entity resolution (OCN → RMD → Form 499).
 
 ```bash
 phonenum-osint investigate -i target_numbers.txt -o report.json
 ```
+
+Shared-block is the strongest signal in the set: a thousands block is 1,000 consecutive numbers assigned to one carrier at one rate center, so two unrelated subjects landing in the same block is unlikely and three is not chance.
+
+With a warehouse present the command runs entirely offline. Without one it falls back to the original network path (LCG + Telcodata + RoboKiller sampling).
 
 ### `deep-scan` — Exhaustive block scanning
 
@@ -132,6 +136,8 @@ The tool queries up to 9 sources in priority order. All are optional — the too
 | 7 | **Twilio Lookup v2** | Current carrier, line type, CNAM | SID + token | Basic free, $0.04/lookup | None |
 | 8 | **RoboKiller** | Spam reputation, call count, user reports | None (scrape) | Rate-limited | None |
 | 9 | **DuckDuckGo** | Business listings, addresses | None | Rate-limited | None |
+
+Sources 2 and 3 are served from the local warehouse when `sync` has been run; the network is only consulted for prefixes the bulk files do not yet cover. Two fields exist only upstream — `lata` and `rate_center_coords` come from LocalCallingGuide, and `frn` from Telcodata — so a warehouse-served prefix reports them as `None`. Every enrichment records a `data_provenance` map showing whether each value came from a local join or a live fetch.
 
 ## Configuration
 

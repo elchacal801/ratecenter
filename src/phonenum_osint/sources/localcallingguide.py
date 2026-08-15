@@ -1,4 +1,14 @@
-"""LocalCallingGuide XML source — free, no auth, NPA-NXX level."""
+"""LocalCallingGuide prefix data — served from the local warehouse when possible.
+
+The NANPA bulk files carry the same NPA-NXX assignment data LCG republishes, so
+the warehouse answers first and the network is only consulted for prefixes the
+bulk data does not cover (it lags a live prefix by days to weeks).
+
+Two fields exist only upstream: `lata` and `rate_center_coords`. Neither
+appears in the NANPA bulk files, so a warehouse-served prefix reports them as
+None. Callers that need rate-center coordinates — the geographic-inconsistency
+signal, for one — must force a network lookup with allow_local=False.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +25,10 @@ logger = logging.getLogger(__name__)
 SOURCE_NAME = "localcallingguide"
 TTL_SECONDS = 30 * 24 * 3600  # 30 days
 
+# Fields the bulk data cannot supply; kept explicit so their absence is a
+# documented gap rather than a silent null.
+LOCAL_UNAVAILABLE = ("lata", "rate_center_coords", "switch_clli", "ilec_ocn")
+
 
 def _text(el: ElementTree.Element | None, tag: str) -> str | None:
     child = el.find(tag) if el is not None else None
@@ -23,13 +37,67 @@ def _text(el: ElementTree.Element | None, tag: str) -> str | None:
     return None
 
 
+def lookup_local(warehouse, npa: str, nxx: str) -> dict | None:
+    """Answer a prefix lookup from the warehouse, or None if not covered."""
+    prefix = warehouse.lookup_prefix(npa, nxx)
+    if prefix is None:
+        return None
+
+    blocks = [
+        {
+            "block_id": b["block"],
+            "ocn": b["ocn"],
+            "company": b["company"],
+            "effdate": b["date_assigned"].isoformat() if b.get("date_assigned") else None,
+            "status": b.get("status"),
+        }
+        for b in prefix.get("blocks", [])
+    ]
+    assign_date = prefix.get("assign_date")
+    return {
+        "rate_center": prefix.get("rate_center"),
+        "rate_center_state": prefix.get("state"),
+        "rate_center_coords": None,
+        "lata": None,
+        "ocn": prefix.get("ocn"),
+        "company": prefix.get("company"),
+        "switch_clli": None,
+        "ilec_ocn": None,
+        "effdate": assign_date.isoformat() if assign_date else None,
+        "blocks": blocks,
+        "_source_path": "warehouse",
+        "_provenance": "warehouse:co_codes+blocks",
+        "_unavailable_locally": list(LOCAL_UNAVAILABLE),
+    }
+
+
 async def lookup(
     client: httpx.AsyncClient,
     cache: ResponseCache,
     npa: str,
     nxx: str,
+    *,
+    warehouse=None,
+    allow_local: bool = True,
+    allow_network: bool = True,
 ) -> dict:
-    """Fetch LCG XML for an NPA-NXX prefix. Returns parsed dict."""
+    """Fetch prefix data for an NPA-NXX. Warehouse first, network as fallback."""
+    if warehouse is not None and allow_local:
+        try:
+            local = lookup_local(warehouse, npa, nxx)
+        except Exception:
+            logger.exception("Warehouse prefix lookup failed for %s-%s", npa, nxx)
+            local = None
+        if local is not None:
+            logger.debug("LCG served from warehouse for %s-%s", npa, nxx)
+            return local
+        logger.info(
+            "Prefix %s-%s missing from bulk data, falling back to LocalCallingGuide", npa, nxx
+        )
+
+    if not allow_network:
+        return {"_failed": True, "_source_path": "none", "_reason": "offline"}
+
     cache_key = f"lcg:{npa}:{nxx}"
     cached = cache.get(cache_key)
 
@@ -41,13 +109,13 @@ async def lookup(
             cache.set(cache_key, cached, TTL_SECONDS)
         except Exception:
             logger.exception("LCG fetch failed for %s-%s", npa, nxx)
-            return {"_failed": True}
+            return {"_failed": True, "_source_path": "network"}
 
     try:
         root = ElementTree.fromstring(cached)
     except ElementTree.ParseError:
         logger.error("LCG XML parse failed for %s-%s", npa, nxx)
-        return {"_failed": True}
+        return {"_failed": True, "_source_path": "network"}
 
     prefix_el = root.find(".//prefixdata")
     result: dict = {}
@@ -80,5 +148,7 @@ async def lookup(
         b["effdate"] = _text(block_el, "npa-nxx-x-effdate")
         blocks.append(b)
     result["blocks"] = blocks
+    result["_source_path"] = "network"
+    result["_provenance"] = "network:localcallingguide"
 
     return result
