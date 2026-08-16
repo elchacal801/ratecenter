@@ -128,6 +128,41 @@ A low score because a signal was clean is a different finding from a low score b
 
 **The default weights are starting points, not validated thresholds.** Nothing here has been calibrated against a labelled corpus. Tune them in `config.toml` before treating a band as a conclusion.
 
+### `graph` — Export an investigation as a graph
+
+Flattens an investigation into nodes and edges for Gephi, Neo4j, Cytoscape, or anything else that reads GraphML.
+
+```bash
+phonenum-osint graph --report investigation.json -o case42
+phonenum-osint graph --input targets.txt --format graphml
+phonenum-osint graph --report investigation.json --no-callbacks
+```
+
+| Nodes | Edges |
+|---|---|
+| `number`, `block`, `ocn`, `entity`, `rate_center` | `assigned_to_block`, `block_operated_by`, `ocn_resolves_to`, `owned_by`, `located_at`, `shared_block`, `shared_parent`, `callback_pair` |
+
+**Every edge carries the evidence that produced it** — the dataset and the field that matched — so a claim in a report traces back to a row in a government file:
+
+```json
+{
+  "source": "ocn:153F",
+  "target": "entity:Bandwidth.com CLEC, LLC.",
+  "kind": "ocn_resolves_to",
+  "evidence": {
+    "dataset": "fcc_rmd+fcc_499",
+    "matched_field": "normalized company name",
+    "matched_value": "153F",
+    "note": "name bridge: this RMD export carries no OCN column"
+  },
+  "resolution": "ocn_name"
+}
+```
+
+That last point matters for defensibility: an edge resolved through the name bridge says so, and an edge resolved through a direct FRN join says that instead. `callback_pair` edges run from a spoofed caller ID to the number the caller actually read out, drawn from the FCC complaint corpus — the one edge in the graph that points at infrastructure the operation controls rather than at disposable ANI.
+
+Relationships are deduplicated: ten numbers in one block produce ten `assigned_to_block` edges but a single `block_operated_by` edge, so degree centrality means what it looks like.
+
 ### `verify-sample` — Selective paid verification
 
 Verifies the numbers the local joins flagged, not a stratified sample of everything scanned. `investigate` scores every target from warehouse data alone (no paid dip spent), and this command selects on those bands and shows the projected cost before spending anything.

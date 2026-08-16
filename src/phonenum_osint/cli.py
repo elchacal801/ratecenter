@@ -19,8 +19,13 @@ from rich.table import Table
 from phonenum_osint.cache import ResponseCache
 from phonenum_osint.config import get_config
 from phonenum_osint.enricher import enrich_batch, parse_phone, ALL_SOURCES
-from phonenum_osint.analysis import open_investigation_warehouse, run_block_investigation
+from phonenum_osint.analysis import (
+    open_investigation_warehouse,
+    run_block_investigation,
+    run_warehouse_correlation,
+)
 from phonenum_osint.deep_scan import run_deep_scan
+from phonenum_osint.graph import build_graph, write_graph
 from phonenum_osint.scoring import parse_claimed_location, score_record
 from phonenum_osint.sync import DEFAULT_MAX_AGE_DAYS, resolve_sources, sync_datasets
 from phonenum_osint.twilio_sample import twilio_sample_from_scan
@@ -759,6 +764,144 @@ def investigate(
     console.print(table)
 
     console.print(f"\n[green]Full report written to {output}[/]")
+
+
+@app.command()
+def graph(
+    report: Optional[Path] = typer.Option(
+        None, "--report", "-r", help="Investigation JSON to export"
+    ),
+    input_file: Optional[Path] = typer.Option(
+        None, "--input", "-i", help="Newline-delimited numbers (correlates first)"
+    ),
+    output: Optional[Path] = typer.Option(
+        None, "--output", "-o", help="Output path; extension is set by --format"
+    ),
+    fmt: str = typer.Option(
+        "both", "--format", "-f", help="Export format: graphml, json, or both"
+    ),
+    no_callbacks: bool = typer.Option(
+        False, "--no-callbacks", help="Skip caller-ID/callback edges from complaint data"
+    ),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Export an investigation as a node/edge graph for external analysis."""
+    _setup_logging(verbose)
+    cfg = get_config()
+
+    if fmt not in ("graphml", "json", "both"):
+        console.print(f"[red]Unknown format: {fmt}. Use graphml, json, or both.[/]")
+        raise typer.Exit(1)
+    if report is None and input_file is None:
+        console.print("[red]Provide --report REPORT.json or --input NUMBERS.txt[/]")
+        raise typer.Exit(1)
+
+    if output is None:
+        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+        output = Path(f"graph_{ts}")
+
+    resolved: list[dict] = []
+    correlations: dict = {}
+    wh = None
+
+    if report is not None:
+        if not report.exists():
+            console.print(f"[red]Report not found: {report}[/]")
+            raise typer.Exit(1)
+        with open(report) as f:
+            data = json.load(f)
+        resolved = data.get("providers") or []
+        correlations = data.get("correlations") or {}
+        if not resolved:
+            console.print(
+                "[yellow]That report has no resolved targets — was it produced "
+                "without a warehouse?[/]"
+            )
+            raise typer.Exit(1)
+        wh = None if no_callbacks else open_investigation_warehouse()
+    else:
+        if not input_file.exists():
+            console.print(f"[red]Input file not found: {input_file}[/]")
+            raise typer.Exit(1)
+        wh = Warehouse(Path(db_path or cfg.warehouse.db_path).expanduser(), read_only=True)
+        if not wh.has_data("blocks"):
+            console.print("[red]Warehouse has no block data — run 'sync' first.[/]")
+            raise typer.Exit(1)
+
+        targets = []
+        for raw in input_file.read_text().splitlines():
+            parsed = parse_phone(raw) if raw.strip() else None
+            if parsed is None:
+                if raw.strip():
+                    console.print(f"[yellow]Skipping invalid: {raw.strip()}[/]")
+                continue
+            e164, npa, nxx, xxxx = parsed
+            targets.append({"e164": e164, "npa": npa, "nxx": nxx, "xxxx": xxxx})
+
+        if not targets:
+            console.print("[yellow]No valid phone numbers found.[/]")
+            raise typer.Exit(0)
+
+        result = run_warehouse_correlation(wh, targets)
+        correlations = result["correlations"]
+        resolved = [
+            {
+                "e164": r["e164"],
+                "npa": r["npa"],
+                "nxx": r["nxx"],
+                "block": r["block"],
+                "ocn": r["ocn"],
+                "carrier": r["company"],
+                "provider_entity": r["legal_name"] or r["business_name"],
+                "provider_parent": r["holding_company"],
+                "provider_foreign": r["foreign_provider"],
+                "provider_country": r["country"],
+                "provider_comm_type": r["principal_comm_type"],
+                "provider_agent": r["dc_agent"],
+                "provider_resolution": r["provider_resolution"],
+                "rate_center": r["rate_center"],
+                "state": r["state"],
+                "block_status": r["status_desc"],
+                "block_assigned": r["date_assigned"],
+            }
+            for r in result["resolved_targets"]
+        ]
+
+    console.print("[bold]Building investigation graph[/]")
+    console.print(f"  Source:  {report or input_file}")
+    console.print(f"  Numbers: {len(resolved)}")
+    console.print(f"  Format:  {fmt}")
+    console.print()
+
+    built = build_graph(
+        resolved,
+        correlations=correlations,
+        warehouse=wh,
+        include_callbacks=not no_callbacks,
+    )
+    if wh is not None:
+        wh.close()
+
+    written = write_graph(built, output, fmt)
+    counts = built.counts()
+
+    table = Table(title="Graph Contents")
+    table.add_column("Kind", style="cyan")
+    table.add_column("Count", justify="right")
+    table.add_column("Type", style="dim")
+    for kind, count in sorted(counts["nodes"].items(), key=lambda kv: -kv[1]):
+        table.add_row(kind, str(count), "node")
+    for kind, count in sorted(counts["edges"].items(), key=lambda kv: -kv[1]):
+        table.add_row(kind, str(count), "edge")
+    console.print(table)
+
+    console.print(
+        "\n[dim]Every edge carries its evidence: the dataset it came from and the "
+        "field that matched.[/]"
+    )
+    for path in written:
+        console.print(f"[green]Written to {path}[/]")
 
 
 @app.command()
