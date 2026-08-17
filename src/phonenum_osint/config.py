@@ -172,6 +172,7 @@ class ScoringConfig(BaseModel):
       provider_enforcement     provider declared a robocall government action
       provider_foreign         provider filed as a foreign voice service provider
       spoofing_indicator       seen as Caller ID but never as a callback number
+      sms_pumping_risk         Twilio rates the number high-risk for SMS pumping
       sim_swap_recent          the SIM behind the number changed recently (ATO)
       line_unreachable         carrier says the line is not live, yet it is in
                                complaint traffic — consistent with spoof-only use
@@ -201,6 +202,7 @@ class ScoringConfig(BaseModel):
         "spoofing_indicator": 2.5,
         "sim_swap_recent": 2.0,
         "line_unreachable": 1.0,
+        "sms_pumping_risk": 1.5,
     }
     synthetic_weights: dict[str, float] = {
         "non_fixed_voip": 3.0,
@@ -232,6 +234,8 @@ class ScoringConfig(BaseModel):
     recent_assignment_months: int = 12
     # A SIM swap this recent counts as an account-takeover signal.
     sim_swap_recent_days: int = 30
+    # Twilio SMS-pumping score at or above this counts as high risk (0-100).
+    sms_pumping_threshold: int = 50
     # Rate centre further than this from the claimed location is inconsistent.
     geo_distance_miles: float = 100.0
 

@@ -110,6 +110,24 @@ and this is the cheapest paid tier in the stack.
 drops `caller_name` from the Twilio request, saving ~$0.01 per number. It is
 rate limited harder than anything else and never fails an enrichment.
 
+## 8. Code-level findings from the review — closed
+
+All four remaining items from Part 5 of the research doc are fixed:
+
+- `ftc_dnc` used `lstrip("+1")`, which strips a character *set*: `'+11115551212'` became `'5551212'`. Now `removeprefix`, with a test that pins the old behaviour.
+- `scan_thousands_block` stopped on the first blocked response and returned a
+  list indistinguishable from a complete scan. It now returns
+  `(hits, coverage)`, and the report carries the coverage.
+- `enrich_batch` appended from concurrent tasks, so output order varied between
+  runs. Results are preallocated by index; order matches input.
+- `enrich_batch` built its own client instead of `create_client()`.
+
+Still open from that section: inconsistent cache semantics (IPQS/FTC cache the
+parsed dict rather than the raw response, so a parser change serves stale
+shapes for the full TTL), `telcodata._normalize_type()` silently mapping
+unknown types to None, and `parse_phone` rejecting on `is_valid_number` where
+block scanning wants `is_possible_number`.
+
 ## Environment note
 
 `reports.nanpa.com`, `www.fcc.gov`, `apps.fcc.gov`, and `opendata.fcc.gov` are

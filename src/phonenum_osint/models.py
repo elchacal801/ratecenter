@@ -8,6 +8,26 @@ from typing import Literal
 from pydantic import BaseModel
 
 
+class Disclosure(BaseModel):
+    """One identifier transmitted to one third party, and when.
+
+    Required by the operational-security rules: running a lookup on a number
+    tied to a live case discloses a case-associated identifier to a third-party
+    processor, and the output has to show exactly who saw what. Warehouse joins
+    never appear here — they disclose nothing.
+
+    `identifier_type` matters as much as the value: a prefix lookup transmits
+    only NPA-NXX, which is not the subject's number.
+    """
+
+    party: str
+    identifier: str
+    identifier_type: str  # "e164" | "npa_nxx"
+    at: datetime
+    purpose: str | None = None
+    cost_usd: float | None = None
+
+
 class BusinessListing(BaseModel):
     name: str
     address: str | None = None
@@ -134,6 +154,8 @@ class PhoneEnrichment(BaseModel):
     # without NPAC approval, a disabled community service). Distinct from a
     # failure: the analyst needs to see why, not just that it is absent.
     sources_skipped: dict[str, str] = {}
+    # Every identifier that left the box, to whom, and when.
+    disclosures: list[Disclosure] = []
     # field name -> where the value came from, e.g. "warehouse:blocks" or
     # "network:telcodata". Case work needs to show whether a value was a local
     # join or a live third-party fetch.

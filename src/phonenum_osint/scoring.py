@@ -436,6 +436,23 @@ def _score_line_signals_for_fraud(
             f"SIM changed within the queried window ({cfg.sim_swap_recent_days}d)",
         )
 
+    if record.sms_pumping_risk_score is None:
+        scorer.miss(
+            "sms_pumping_risk",
+            "the Twilio sms_pumping_risk package returned nothing (it is free in "
+            "North America, so this usually means Twilio was not consulted)",
+        )
+    else:
+        score = record.sms_pumping_risk_score
+        scorer.add(
+            "sms_pumping_risk",
+            score >= cfg.sms_pumping_threshold,
+            score,
+            f"Twilio SMS-pumping risk {score}/100 "
+            f"(threshold {cfg.sms_pumping_threshold})",
+            scale=min(1.0, score / 100),
+        )
+
     if record.line_status is None:
         scorer.miss(
             "line_unreachable",

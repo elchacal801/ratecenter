@@ -12,8 +12,8 @@ import phonenumbers
 
 from phonenum_osint.cache import ResponseCache
 from phonenum_osint.config import get_config
-from phonenum_osint.http_client import _get_user_agent
-from phonenum_osint.models import PhoneEnrichment
+from phonenum_osint.http_client import create_client
+from phonenum_osint.models import Disclosure, PhoneEnrichment
 from phonenum_osint.warehouse import Warehouse
 from phonenum_osint.sources import (
     localcallingguide,
@@ -81,6 +81,21 @@ async def enrich_number(
     sources_skipped: dict[str, str] = {}
     lookup_costs: dict[str, float] = {}
     provenance: dict[str, str] = {}
+    disclosures: list[Disclosure] = []
+
+    def disclose(party: str, identifier: str, kind: str, purpose: str,
+                 cost: float | None = None) -> None:
+        """Record an identifier leaving the box. Warehouse joins never call this."""
+        disclosures.append(
+            Disclosure(
+                party=party,
+                identifier=identifier,
+                identifier_type=kind,
+                at=datetime.now(UTC),
+                purpose=purpose,
+                cost_usd=cost,
+            )
+        )
 
     # If specific sources requested, use that set; otherwise use all
     active = enabled_sources if enabled_sources else set(ALL_SOURCES)
@@ -111,6 +126,9 @@ async def enrich_number(
             sources_failed.append("localcallingguide")
         else:
             origin = lcg_data.get("_provenance", "network:localcallingguide")
+            if lcg_data.get("_source_path") == "network":
+                disclose("localcallingguide", f"{npa}-{nxx}", "npa_nxx",
+                         "rate centre and prefix carrier lookup")
             result_kwargs["rate_center"] = lcg_data.get("rate_center")
             result_kwargs["rate_center_state"] = lcg_data.get("rate_center_state")
             result_kwargs["rate_center_coords"] = lcg_data.get("rate_center_coords")
@@ -145,6 +163,9 @@ async def enrich_number(
                     result_kwargs["block_frn"] = td.get("frn")
                     result_kwargs["block_rmd_id"] = td.get("rmd_id")
                     origin = td.get("_provenance", "network:telcodata")
+                    if td.get("_source_path") == "network":
+                        disclose("telcodata", f"{npa}-{nxx}", "npa_nxx",
+                                 "thousands-block detail lookup")
                     for field in ("block_ocn", "block_carrier", "block_assign_date"):
                         if result_kwargs.get(field) is not None:
                             provenance[field] = origin
@@ -160,6 +181,7 @@ async def enrich_number(
     if "ftc_dnc" in active and ftc_dnc.is_available():
         sources_consulted.append("ftc_dnc")
         try:
+            disclose("ftc", e164, "e164", "Do-Not-Call complaint lookup")
             ftc = await ftc_dnc.lookup(client, cache, e164)
             if ftc.get("_failed"):
                 sources_failed.append("ftc_dnc")
@@ -175,6 +197,7 @@ async def enrich_number(
     if "numverify" in active and numverify.is_available():
         sources_consulted.append("numverify")
         try:
+            disclose("numverify", e164, "e164", "number validation")
             nv = await numverify.lookup(client, cache, e164)
             if nv.get("_failed"):
                 sources_failed.append("numverify")
@@ -190,6 +213,7 @@ async def enrich_number(
     if "ipqs" in active and ipqs.is_available():
         sources_consulted.append("ipqs")
         try:
+            disclose("ipqs", e164, "e164", "fraud scoring")
             iq = await ipqs.lookup(client, cache, e164)
             if iq.get("_failed"):
                 sources_failed.append("ipqs")
@@ -206,6 +230,7 @@ async def enrich_number(
     if "freecnam" in active and freecnam.is_available():
         sources_consulted.append("freecnam")
         try:
+            disclose("freecnam", e164, "e164", "community CNAM dip")
             fc = await freecnam.lookup(client, cache, e164)
             if fc.get("_skipped"):
                 sources_skipped["freecnam"] = fc.get("_reason", "unavailable")
@@ -221,6 +246,8 @@ async def enrich_number(
     if "telnyx" in active and enable_paid and telnyx.is_available():
         sources_consulted.append("telnyx")
         try:
+            disclose("telnyx", e164, "e164", "LRN dip",
+                     get_config().sources.telnyx.cost_per_lookup)
             tx = await telnyx.lookup(client, e164)
             if tx.get("_failed"):
                 sources_failed.append("telnyx")
@@ -245,6 +272,9 @@ async def enrich_number(
             # satisfied; do not pay for it twice.
             skip = ["caller_name"] if result_kwargs.get("cnam") else []
             tw = await twilio_lookup.lookup(client, e164, skip_packages=skip)
+            disclose("twilio", e164, "e164",
+                     f"Lookup v2: {', '.join(tw.get('_packages_requested', []))}",
+                     tw.get("_cost_usd"))
             if tw.get("_failed"):
                 sources_failed.append("twilio")
             elif tw.get("_skipped"):
@@ -278,6 +308,7 @@ async def enrich_number(
     if "robokiller" in active and enable_scrape:
         sources_consulted.append("robokiller")
         try:
+            disclose("robokiller", e164, "e164", "spam reputation scrape")
             rk = await robokiller.lookup(client, npa, nxx, xxxx)
             if rk.get("_failed") or rk.get("_blocked"):
                 sources_failed.append("robokiller")
@@ -295,6 +326,7 @@ async def enrich_number(
         sources_consulted.append("web_search")
         try:
             formatted = f"{npa}-{nxx}-{xxxx}"
+            disclose("duckduckgo", e164, "e164", "business listing search")
             listings = await web_search.lookup(client, e164, formatted)
             result_kwargs["business_listings"] = listings
         except Exception:
@@ -322,6 +354,7 @@ async def enrich_number(
     result_kwargs["sources_consulted"] = sources_consulted
     result_kwargs["sources_failed"] = sources_failed
     result_kwargs["sources_skipped"] = sources_skipped
+    result_kwargs["disclosures"] = disclosures
     result_kwargs["lookup_costs"] = lookup_costs
     result_kwargs["data_provenance"] = provenance
 
@@ -367,11 +400,8 @@ async def enrich_batch(
         warehouse = _open_warehouse_if_available()
         owns_warehouse = warehouse is not None
 
-    async with httpx.AsyncClient(
-        headers={"User-Agent": _get_user_agent()},
-        follow_redirects=True,
-        timeout=30.0,
-    ) as client:
+    # One client factory, so timeout/UA/redirect config cannot drift.
+    async with create_client() as client:
 
         lcg_results: dict[tuple[str, str], dict] = {}
         telco_results: dict[tuple[str, str], list[dict]] = {}
@@ -394,9 +424,13 @@ async def enrich_batch(
 
         await asyncio.gather(*[fetch_prefix(npa, nxx) for npa, nxx in unique_prefixes])
 
-        results: list[PhoneEnrichment] = []
+        # Preallocated and filled by index: concurrent appends made the output
+        # order vary run to run, and investigative artifacts must be reproducible.
+        slots: list[PhoneEnrichment | None] = [None] * len(parsed)
 
-        async def enrich_one(raw: str, e164: str, npa: str, nxx: str, xxxx: str) -> None:
+        async def enrich_one(
+            index: int, raw: str, e164: str, npa: str, nxx: str, xxxx: str
+        ) -> None:
             async with sem:
                 enrichment = await enrich_number(
                     client,
@@ -413,13 +447,17 @@ async def enrich_batch(
                     enabled_sources=enabled_sources,
                     warehouse=warehouse,
                 )
-                results.append(enrichment)
+                slots[index] = enrichment
                 if on_result:
                     on_result(enrichment)
 
         await asyncio.gather(
-            *[enrich_one(raw, e164, npa, nxx, xxxx) for raw, e164, npa, nxx, xxxx in parsed]
+            *[
+                enrich_one(index, raw, e164, npa, nxx, xxxx)
+                for index, (raw, e164, npa, nxx, xxxx) in enumerate(parsed)
+            ]
         )
+        results = [record for record in slots if record is not None]
 
     if owns_warehouse and warehouse is not None:
         warehouse.close()

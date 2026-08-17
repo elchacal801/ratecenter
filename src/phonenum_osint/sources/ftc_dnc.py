@@ -30,8 +30,9 @@ async def lookup(
     if not cfg.is_available():
         return {"_skipped": True, "_reason": "no FTC API key"}
 
-    # Strip +1 prefix for FTC query (they expect 10-digit)
-    phone_digits = e164.lstrip("+1") if e164.startswith("+1") else e164.lstrip("+")
+    # FTC expects 10 digits. lstrip() strips a character SET, not a prefix:
+    # "+11115551212".lstrip("+1") yields "5551212". Use removeprefix.
+    phone_digits = e164.removeprefix("+1") if e164.startswith("+1") else e164.removeprefix("+")
 
     cache_key = f"ftc:{phone_digits}"
     cached = cache.get(cache_key)

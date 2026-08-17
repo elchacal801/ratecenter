@@ -254,6 +254,17 @@ Tier 3  case-by-case     CNAM, sim_swap, identity_match
 
 **Canadian numbers**: Line Type Intelligence on a CA number without separate NPAC approval returns Twilio error 60601. That is recorded per number in `sources_skipped` with the reason, and the remaining packages still run — it is not counted as a generic failure.
 
+### Disclosure log
+
+Every enrichment records which third party saw which identifier and when, in a `disclosures` list on the output record:
+
+```json
+{"party": "telnyx", "identifier": "+12252240001", "identifier_type": "e164",
+ "at": "2026-08-15T18:04:11Z", "purpose": "LRN dip", "cost_usd": 0.0015}
+```
+
+Warehouse joins never appear — they disclose nothing, so a fully offline run produces an empty list. `identifier_type` distinguishes a prefix lookup (`npa_nxx`, which transmits `212-867` and not the subject's number) from a full-number dip (`e164`). That distinction is what makes the output defensible in a case file.
+
 Sources 2 and 3 are served from the local warehouse when `sync` has been run; the network is only consulted for prefixes the bulk files do not yet cover. Two fields exist only upstream — `lata` and `rate_center_coords` come from LocalCallingGuide, and `frn` from Telcodata — so a warehouse-served prefix reports them as `None`. Every enrichment records a `data_provenance` map showing whether each value came from a local join or a live fetch.
 
 ## Configuration

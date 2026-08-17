@@ -97,11 +97,13 @@ async def scan_thousands_block(
     nxx: str,
     block_digit: str,
     sample_suffixes: list[str] | None = None,
-) -> list[dict]:
+) -> tuple[list[dict], dict]:
     """Scan a sample of numbers in a thousands block via RoboKiller.
 
-    Returns list of dicts with number + reputation data for numbers that
-    have any signal (skips empty/unknown results).
+    Returns (hits, coverage). Hits are numbers with any signal; coverage says
+    how much of the plan actually ran. The scan stops on the first block or
+    failure, and a scan that got 3 of 20 samples in must not look identical to
+    one that completed.
     """
     if sample_suffixes is None:
         # Sample evenly across the block: X000, X100, X200, ..., X900 plus some randoms
@@ -112,11 +114,19 @@ async def scan_thousands_block(
         ]
 
     hits: list[dict] = []
+    attempted = 0
+    stopped_early: str | None = None
+
     for suffix in sample_suffixes:
         result = await robokiller.lookup(client, npa, nxx, suffix)
+        attempted += 1
         if result.get("_failed") or result.get("_blocked"):
-            logger.warning("RoboKiller blocked/failed for %s-%s-%s", npa, nxx, suffix)
-            break  # Stop scanning this block if we hit issues
+            stopped_early = "blocked" if result.get("_blocked") else "failed"
+            logger.warning(
+                "RoboKiller %s for %s-%s-%s after %d/%d samples — partial coverage",
+                stopped_early, npa, nxx, suffix, attempted - 1, len(sample_suffixes),
+            )
+            break
 
         if result.get("spam_total_calls") or result.get("spam_reputation") == "negative":
             hits.append({
@@ -127,7 +137,13 @@ async def scan_thousands_block(
                 "spam_user_reports": result.get("spam_user_reports"),
             })
 
-    return hits
+    coverage = {
+        "planned": len(sample_suffixes),
+        "attempted": attempted - (1 if stopped_early else 0),
+        "complete": stopped_early is None,
+        "stopped_early": stopped_early,
+    }
+    return hits, coverage
 
 
 async def map_npa_nxx_blocks(
@@ -638,7 +654,14 @@ async def _run_network_investigation(
                 continue  # Already scanned this block
 
             logger.info("Scanning block %sXXX for reputation signals...", block_key)
-            hits = await scan_thousands_block(client, npa, nxx, block_digit)
+            hits, coverage = await scan_thousands_block(client, npa, nxx, block_digit)
+            if not coverage["complete"]:
+                logger.warning(
+                    "Block %s scanned %d/%d samples before RoboKiller %s — "
+                    "results are partial",
+                    block_key, coverage["attempted"], coverage["planned"],
+                    coverage["stopped_early"],
+                )
             block_scans[block_key] = {
                 "block": block_key,
                 "hits": hits,
@@ -646,6 +669,9 @@ async def _run_network_investigation(
                 "total_calls_in_block": sum(
                     h.get("spam_total_calls") or 0 for h in hits
                 ),
+                # Without this, a partial scan is indistinguishable from a
+                # clean one in the report.
+                "coverage": coverage,
             }
 
         # 3. Build cross-reference analysis
@@ -684,6 +710,7 @@ async def _run_network_investigation(
                     "negative_numbers_found": scan["hit_count"],
                     "total_calls_across_block": scan["total_calls_in_block"],
                     "numbers": [h["formatted"] for h in scan["hits"]],
+                    "coverage": scan["coverage"],
                 }
 
         report["carrier_maps"] = [
