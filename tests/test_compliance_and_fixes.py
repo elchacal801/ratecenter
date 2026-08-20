@@ -245,3 +245,125 @@ class TestSharedHttpClient:
         )
         assert "create_client()" in source
         assert "httpx.AsyncClient(" not in source
+
+
+class TestCacheKeysAreParserVersioned:
+    """A parser change must not keep serving the shape the old parser produced.
+
+    Both sources used to cache the *parsed* dict, so a field rename served the
+    old shape for the full 7-day TTL. They now cache the raw response body
+    under a key carrying the parser version.
+    """
+
+    @respx.mock
+    async def test_ipqs_caches_the_raw_body_under_a_versioned_key(self, tmp_cache):
+        from phonenum_osint.sources import ipqs
+
+        cfg = Config()
+        cfg.sources.ipqs.api_key = "k"
+        set_config(cfg)
+        body = {"success": True, "fraud_score": 91, "active": True, "VOIP": True}
+        route = respx.get(url__startswith="https://ipqualityscore.com/api/json/phone/").mock(
+            return_value=httpx.Response(200, json=body)
+        )
+
+        async with httpx.AsyncClient() as client:
+            first = await ipqs.lookup(client, tmp_cache, "+12128675309")
+            second = await ipqs.lookup(client, tmp_cache, "+12128675309")
+
+        assert route.call_count == 1
+        assert first["ipqs_fraud_score"] == second["ipqs_fraud_score"] == 91
+
+        raw = tmp_cache.get(f"ipqs:v{ipqs.PARSER_VERSION}:12128675309")
+        assert raw is not None
+        # Raw JSON, not the parsed dict: it still carries IPQS's own key names.
+        assert "VOIP" in raw
+        # A parser bump misses the old entry rather than reusing it.
+        assert tmp_cache.get(f"ipqs:v{ipqs.PARSER_VERSION + 1}:12128675309") is None
+
+    @respx.mock
+    async def test_ipqs_never_caches_the_api_key(self, tmp_cache):
+        from phonenum_osint.sources import ipqs
+
+        cfg = Config()
+        cfg.sources.ipqs.api_key = "SUPERSECRET"
+        set_config(cfg)
+        respx.get(url__startswith="https://ipqualityscore.com/api/json/phone/").mock(
+            return_value=httpx.Response(200, json={"success": True, "fraud_score": 1})
+        )
+        async with httpx.AsyncClient() as client:
+            await ipqs.lookup(client, tmp_cache, "+12128675309")
+
+        raw = tmp_cache.get(f"ipqs:v{ipqs.PARSER_VERSION}:12128675309")
+        assert "SUPERSECRET" not in raw
+
+    @respx.mock
+    async def test_ftc_caches_the_raw_body_under_a_versioned_key(self, tmp_cache):
+        cfg = Config()
+        cfg.sources.ftc.api_key = "k"
+        set_config(cfg)
+        route = respx.get(url__startswith="https://api.ftc.gov/v0/dnc-complaints").mock(
+            return_value=httpx.Response(200, json={"data": []})
+        )
+        async with httpx.AsyncClient() as client:
+            await ftc_dnc.lookup(client, tmp_cache, "+12128675309")
+            await ftc_dnc.lookup(client, tmp_cache, "+12128675309")
+
+        assert route.call_count == 1
+        assert tmp_cache.get(f"ftc:v{ftc_dnc.PARSER_VERSION}:2128675309") is not None
+
+
+class TestUnmappedBlockTypeIsKept:
+    """Silently dropping an unparseable value hides a real carrier type."""
+
+    def test_known_type_is_canonicalized(self):
+        from phonenum_osint.sources.telcodata import _normalize_type
+
+        assert _normalize_type("cap") == "CLEC"
+
+    def test_unknown_type_survives_as_the_raw_value(self, caplog):
+        from phonenum_osint.sources.telcodata import _normalize_type
+
+        with caplog.at_level("INFO"):
+            assert _normalize_type("PCS") == "PCS"
+        assert "unmapped block type" in caplog.text
+
+    def test_empty_is_still_none(self):
+        from phonenum_osint.sources.telcodata import _normalize_type
+
+        assert _normalize_type("  ") is None
+
+    def test_the_model_accepts_a_non_canonical_type(self):
+        record = PhoneEnrichment(
+            e164="+12128675309",
+            npa="212",
+            nxx="867",
+            block="5",
+            block_type="PCS",
+            fetched_at=datetime.now(UTC),
+        )
+        assert record.block_type == "PCS"
+
+
+class TestParsePhoneStrictness:
+    """Block scanning deliberately probes ranges that are not assigned yet."""
+
+    def test_strict_rejects_an_unassigned_prefix(self):
+        from phonenum_osint.enricher import parse_phone
+
+        assert parse_phone("+19999991234") is None
+
+    def test_non_strict_accepts_it(self):
+        from phonenum_osint.enricher import parse_phone
+
+        assert parse_phone("+19999991234", strict=False) == (
+            "+19999991234",
+            "999",
+            "999",
+            "1234",
+        )
+
+    def test_non_strict_still_rejects_an_impossible_number(self):
+        from phonenum_osint.enricher import parse_phone
+
+        assert parse_phone("+1212", strict=False) is None

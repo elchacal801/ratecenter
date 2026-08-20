@@ -15,6 +15,11 @@ logger = logging.getLogger(__name__)
 SOURCE_NAME = "ipqs"
 TTL_SECONDS = 1 * 24 * 3600  # 1 day — fraud scores change
 
+# Bump when the parsing below changes shape. The cache holds the raw response,
+# so a parser change re-derives from it instead of serving an old shape for the
+# rest of the TTL.
+PARSER_VERSION = 1
+
 
 def is_available() -> bool:
     return get_config().sources.ipqs.is_available()
@@ -39,24 +44,28 @@ async def lookup(
         return {"_skipped": True, "_reason": "no IPQS API key"}
 
     # IPQS expects number without + prefix
-    phone = e164.lstrip("+")
+    phone = e164.removeprefix("+")
 
-    cache_key = f"ipqs:{phone}"
+    import json
+
+    cache_key = f"ipqs:v{PARSER_VERSION}:{phone}"
     cached = cache.get(cache_key)
-    if cached is not None:
-        import json
-        try:
-            return json.loads(cached)
-        except Exception:
-            pass
 
-    url = f"https://ipqualityscore.com/api/json/phone/{cfg.api_key}/{phone}"
+    if cached is None:
+        url = f"https://ipqualityscore.com/api/json/phone/{cfg.api_key}/{phone}"
+        try:
+            resp = await fetch(client, url)
+            cached = resp.text
+        except Exception:
+            logger.exception("IPQS lookup failed for %s", e164)
+            return {"_failed": True}
+        # The API key is in the URL, never in the cached body.
+        cache.set(cache_key, cached, TTL_SECONDS)
 
     try:
-        resp = await fetch(client, url)
-        data = resp.json()
+        data = json.loads(cached)
     except Exception:
-        logger.exception("IPQS lookup failed for %s", e164)
+        logger.error("IPQS response was not JSON for %s", e164)
         return {"_failed": True}
 
     if not data.get("success", False):
@@ -77,8 +86,6 @@ async def lookup(
         result["ipqs_recent_abuse"] = data.get("recent_abuse")
         result["ipqs_leaked"] = data.get("leaked")
 
-        import json
-        cache.set(cache_key, json.dumps(result), TTL_SECONDS)
     except Exception:
         logger.exception("IPQS parse failed for %s", e164)
         return {"_failed": True}

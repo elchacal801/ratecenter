@@ -591,8 +591,9 @@ def _score_geography(
     elif not record.rate_center_coords:
         scorer.miss(
             "geographic_inconsistency",
-            "no rate-center coordinates: they come from LocalCallingGuide, not the "
-            "NANPA bulk files, so a warehouse-served prefix has none",
+            "no rate-center coordinates: neither NANPA bulk file carries them, so "
+            "either load a coordinate file with `import-coords` or let the "
+            "LocalCallingGuide network fallback run",
         )
     else:
         scorer.miss(

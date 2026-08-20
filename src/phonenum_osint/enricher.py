@@ -38,15 +38,25 @@ ALL_SOURCES = [
 ]
 
 
-def parse_phone(raw: str) -> tuple[str, str, str, str] | None:
-    """Parse a phone number string. Returns (e164, npa, nxx, xxxx) or None."""
+def parse_phone(raw: str, *, strict: bool = True) -> tuple[str, str, str, str] | None:
+    """Parse a phone number string. Returns (e164, npa, nxx, xxxx) or None.
+
+    `strict` requires a *valid* assigned number, which is right for enrichment.
+    Block scanning deliberately probes unassigned ranges, so it passes
+    strict=False and accepts anything structurally possible.
+    """
     raw = raw.strip()
     if not raw:
         return None
 
     try:
         parsed = phonenumbers.parse(raw, "US")
-        if not phonenumbers.is_valid_number(parsed):
+        acceptable = (
+            phonenumbers.is_valid_number(parsed)
+            if strict
+            else phonenumbers.is_possible_number(parsed)
+        )
+        if not acceptable:
             return None
         e164 = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
         national = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.NATIONAL)

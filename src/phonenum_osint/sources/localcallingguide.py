@@ -4,10 +4,13 @@ The NANPA bulk files carry the same NPA-NXX assignment data LCG republishes, so
 the warehouse answers first and the network is only consulted for prefixes the
 bulk data does not cover (it lags a live prefix by days to weeks).
 
-Two fields exist only upstream: `lata` and `rate_center_coords`. Neither
-appears in the NANPA bulk files, so a warehouse-served prefix reports them as
-None. Callers that need rate-center coordinates — the geographic-inconsistency
-signal, for one — must force a network lookup with allow_local=False.
+`lata` exists only upstream: it is in neither NANPA bulk file, so a
+warehouse-served prefix reports it as None.
+
+`rate_center_coords` is also absent from the NANPA files, but the warehouse can
+hold coordinates loaded separately (see `import-coords`). When that table is
+populated the geographic-inconsistency signal works fully offline; when it is
+not, the field stays None and the scorer reports it as uncollected.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ TTL_SECONDS = 30 * 24 * 3600  # 30 days
 
 # Fields the bulk data cannot supply; kept explicit so their absence is a
 # documented gap rather than a silent null.
-LOCAL_UNAVAILABLE = ("lata", "rate_center_coords", "switch_clli", "ilec_ocn")
+LOCAL_UNAVAILABLE = ("lata", "switch_clli", "ilec_ocn")
 
 
 def _text(el: ElementTree.Element | None, tag: str) -> str | None:
@@ -54,10 +57,19 @@ def lookup_local(warehouse, npa: str, nxx: str) -> dict | None:
         for b in prefix.get("blocks", [])
     ]
     assign_date = prefix.get("assign_date")
+
+    coords = None
+    try:
+        coords = warehouse.rate_center_coords(
+            npa, nxx, prefix.get("rate_center"), prefix.get("state")
+        )
+    except Exception:
+        logger.exception("Rate-centre coordinate lookup failed for %s-%s", npa, nxx)
+
     return {
         "rate_center": prefix.get("rate_center"),
         "rate_center_state": prefix.get("state"),
-        "rate_center_coords": None,
+        "rate_center_coords": coords,
         "lata": None,
         "ocn": prefix.get("ocn"),
         "company": prefix.get("company"),
@@ -67,7 +79,9 @@ def lookup_local(warehouse, npa: str, nxx: str) -> dict | None:
         "blocks": blocks,
         "_source_path": "warehouse",
         "_provenance": "warehouse:co_codes+blocks",
-        "_unavailable_locally": list(LOCAL_UNAVAILABLE),
+        "_unavailable_locally": list(LOCAL_UNAVAILABLE) + (
+            [] if coords else ["rate_center_coords"]
+        ),
     }
 
 

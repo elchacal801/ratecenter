@@ -19,9 +19,18 @@ reports itself missing.
 | [US Census gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) | place name | free, authoritative | rate-centre names are mostly place names; fuzzy match, authoritative coordinates |
 | NALENND / npanxxsource / Geografx | rate centre + V&H | commercial | the only sources with true rate-centre coordinates in bulk |
 
-**Implemented instead:** a `state_mismatch` signal that needs no coordinates at
-all, plus an optional analyst-supplied gazetteer (`scoring.gazetteer_path`) for
-ZIP and place-name lookups. Nothing is geocoded over the network.
+**Closed.** `phonenum-osint import-coords` loads coordinates the analyst
+supplies into a `rate_center_coords` warehouse table, and `lookup_local` joins
+against it, so a warehouse-served prefix now carries coordinates and the signal
+scores offline. Two file shapes are accepted — prefix-keyed (NPA-NXX + lat/lon)
+and place-keyed (a gazetteer place name matched against the rate-centre name on
+a normalized key, so `Baton Rouge city` joins `BATONROUGE`). A prefix match wins
+over a place match; files are additive, so a gazetteer and a prefix file can
+both be loaded. Nothing is fetched and nothing is geocoded over the network.
+
+Alongside it: a `state_mismatch` signal that needs no coordinates at all, plus
+an optional analyst-supplied gazetteer (`scoring.gazetteer_path`) for resolving
+the *claimed* side of the comparison from a ZIP or place name.
 
 ## 2. LATA
 
@@ -122,11 +131,18 @@ All four remaining items from Part 5 of the research doc are fixed:
   runs. Results are preallocated by index; order matches input.
 - `enrich_batch` built its own client instead of `create_client()`.
 
-Still open from that section: inconsistent cache semantics (IPQS/FTC cache the
-parsed dict rather than the raw response, so a parser change serves stale
-shapes for the full TTL), `telcodata._normalize_type()` silently mapping
-unknown types to None, and `parse_phone` rejecting on `is_valid_number` where
-block scanning wants `is_possible_number`.
+The remaining three from that section are now closed too:
+
+- IPQS and FTC cached the *parsed* dict, so a parser change served stale shapes
+  for the full TTL. Both now cache the raw response under a parser-versioned
+  key (`ipqs:v{PARSER_VERSION}:...`), so bumping the version invalidates it.
+- `telcodata._normalize_type()` mapped unknown carrier types to `None`, which
+  is exactly the silent-drop this repo treats as a bug. It now logs the
+  unmapped value and returns it uppercased; `block_type` widened from a
+  `Literal` to `str | None` to hold it.
+- `parse_phone` rejected on `is_valid_number`, but block scanning deliberately
+  probes unassigned ranges. It takes `strict=` now, and `deep-scan` passes
+  `strict=False` while every other caller keeps the strict default.
 
 ## Environment note
 

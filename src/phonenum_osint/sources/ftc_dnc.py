@@ -15,6 +15,10 @@ logger = logging.getLogger(__name__)
 SOURCE_NAME = "ftc_dnc"
 TTL_SECONDS = 7 * 24 * 3600  # 7 days
 
+# Bump when the parsing below changes shape; the cache holds the raw response
+# so a parser change re-derives rather than serving a stale shape.
+PARSER_VERSION = 1
+
 
 def is_available() -> bool:
     return get_config().sources.ftc.is_available()
@@ -34,27 +38,31 @@ async def lookup(
     # "+11115551212".lstrip("+1") yields "5551212". Use removeprefix.
     phone_digits = e164.removeprefix("+1") if e164.startswith("+1") else e164.removeprefix("+")
 
-    cache_key = f"ftc:{phone_digits}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        import json
-        try:
-            return json.loads(cached)
-        except Exception:
-            pass
+    import json
 
-    url = "https://api.ftc.gov/v0/dnc-complaints"
-    params = {
-        "api_key": cfg.api_key,
-        "phone_number": phone_digits,
-        "response_format": "json",
-    }
+    cache_key = f"ftc:v{PARSER_VERSION}:{phone_digits}"
+    cached = cache.get(cache_key)
+
+    if cached is None:
+        url = "https://api.ftc.gov/v0/dnc-complaints"
+        params = {
+            "api_key": cfg.api_key,
+            "phone_number": phone_digits,
+            "response_format": "json",
+        }
+        try:
+            resp = await fetch(client, url, params=params)
+            cached = resp.text
+        except Exception:
+            logger.exception("FTC DNC lookup failed for %s", e164)
+            return {"_failed": True}
+        # Response body only: the API key lives in the query string.
+        cache.set(cache_key, cached, TTL_SECONDS)
 
     try:
-        resp = await fetch(client, url, params=params)
-        data = resp.json()
+        data = json.loads(cached)
     except Exception:
-        logger.exception("FTC DNC lookup failed for %s", e164)
+        logger.error("FTC response was not JSON for %s", e164)
         return {"_failed": True}
 
     result: dict = {}
@@ -84,8 +92,6 @@ async def lookup(
             if subjects:
                 result["ftc_subjects"] = sorted(subjects)
 
-        import json
-        cache.set(cache_key, json.dumps(result), TTL_SECONDS)
     except Exception:
         logger.exception("FTC DNC parse failed for %s", e164)
         return {"_failed": True}

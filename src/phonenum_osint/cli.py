@@ -32,6 +32,7 @@ from phonenum_osint.twilio_sample import twilio_sample_from_scan
 from phonenum_osint.verify import load_candidates, project_cost, select_by_band, summarize, verify_targets
 from phonenum_osint.warehouse import Warehouse
 from phonenum_osint.bulk import DATASETS
+from phonenum_osint.bulk.rate_center_coords import load_from_file as load_coords
 
 app = typer.Typer(name="phonenum-osint", help="Enrich US/CA phone numbers from open sources.")
 console = Console(stderr=True)
@@ -388,6 +389,69 @@ def sync(
         raise typer.Exit(1)
 
     console.print(f"\n[green]Warehouse ready at {resolved_db}[/]")
+
+
+@app.command("import-coords")
+def import_coords(
+    files: list[Path] = typer.Argument(
+        ..., help="Coordinate file(s): NPA-NXX + lat/lon, or place name + state + lat/lon"
+    ),
+    source_name: Optional[str] = typer.Option(
+        None, "--source-name", help="Label recorded on every row (default: the file name)"
+    ),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Load analyst-supplied rate-centre coordinates into the warehouse.
+
+    Neither NANPA bulk file carries coordinates, so without this the
+    geographic-inconsistency signal -- a candidate claiming Denver whose number
+    sits in a New York rate centre -- reports itself as an uncollected input.
+    Nothing is fetched; the files come from wherever you sourced them.
+    """
+    _setup_logging(verbose)
+    cfg = get_config()
+    resolved_db = Path(db_path or cfg.warehouse.db_path).expanduser()
+
+    if source_name and len(files) > 1:
+        console.print("[red]--source-name applies to a single file; load them one at a time[/]")
+        raise typer.Exit(1)
+
+    table = Table(title="Rate-centre coordinates loaded")
+    table.add_column("File", style="cyan")
+    table.add_column("Rows", justify="right")
+    table.add_column("Prefix-keyed", justify="right")
+    table.add_column("Place-keyed", justify="right")
+    table.add_column("Skipped", justify="right")
+
+    failures: list[str] = []
+    with Warehouse(resolved_db) as wh:
+        for path in files:
+            try:
+                summary = load_coords(wh, path, source_label=source_name)
+            except Exception as exc:
+                # One malformed file must not discard what the others loaded.
+                failures.append(f"{path.name}: {exc}")
+                continue
+            table.add_row(
+                summary["source"],
+                f"{summary['rows']:,}",
+                f"{summary['prefix_keyed']:,}",
+                f"{summary['place_keyed']:,}",
+                f"{summary['skipped']:,}",
+            )
+            if summary["unmapped"]:
+                console.print(
+                    f"  [dim]{summary['source']}: unmapped columns "
+                    f"{', '.join(summary['unmapped'][:6])}[/]"
+                )
+
+    console.print(table)
+    for failure in failures:
+        console.print(f"[red]{failure}[/]")
+    if failures:
+        raise typer.Exit(1)
+    console.print(f"\n[green]Coordinates stored in {resolved_db}[/]")
 
 
 @app.command()
@@ -923,15 +987,17 @@ def deep_scan(
     raw_numbers = [line.strip() for line in input_file.read_text().splitlines() if line.strip()]
     targets: list[dict] = []
     for raw in raw_numbers:
-        parsed = parse_phone(raw)
+        # Scanning deliberately probes unassigned ranges, so a number only has
+        # to be structurally possible, not currently valid.
+        parsed = parse_phone(raw, strict=False)
         if parsed is None:
-            console.print(f"[yellow]Skipping invalid: {raw}[/]")
+            console.print(f"[yellow]Skipping unparseable: {raw}[/]")
             continue
         e164, npa, nxx, xxxx = parsed
         targets.append({"e164": e164, "npa": npa, "nxx": nxx, "xxxx": xxxx})
 
     if not targets:
-        console.print("[yellow]No valid phone numbers found.[/]")
+        console.print("[yellow]No usable phone numbers found.[/]")
         raise typer.Exit(0)
 
     if output is None:

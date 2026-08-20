@@ -43,7 +43,16 @@ def _parse_date(s: str) -> date | None:
 
 
 def _normalize_type(raw: str) -> str | None:
-    raw = raw.strip().upper()
+    """Map a Telcodata carrier type to a canonical value.
+
+    Real Telcodata values run well past the handful below — PCS, cellular
+    variants, and others appear. An unmapped value is logged and returned as
+    the raw uppercased string rather than becoming None: silently dropping
+    unparseable data hides real carrier types from the output.
+    """
+    raw = (raw or "").strip().upper()
+    if not raw:
+        return None
     mapping = {
         "CLEC": "CLEC",
         "WIRELESS": "WIRELESS",
@@ -52,7 +61,11 @@ def _normalize_type(raw: str) -> str | None:
         "RESELLER": "RESELLER",
         "CAP": "CLEC",
     }
-    return mapping.get(raw)
+    mapped = mapping.get(raw)
+    if mapped is None:
+        logger.info("Telcodata: unmapped block type %r, keeping raw value", raw)
+        return raw
+    return mapped
 
 
 def lookup_local(warehouse, npa: str, nxx: str) -> list[dict] | None:

@@ -23,7 +23,7 @@ import duckdb
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = Path.home() / ".phonenum-osint" / "telecom.duckdb"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -94,6 +94,11 @@ CREATE TABLE IF NOT EXISTS fcc_complaints (
     consumer_state VARCHAR, consumer_zip VARCHAR, loaded_at TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS rate_center_coords (
+    npa VARCHAR, nxx VARCHAR, place VARCHAR, place_norm VARCHAR, state VARCHAR,
+    latitude DOUBLE, longitude DOUBLE, source VARCHAR, loaded_at TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS sync_log (
     source VARCHAR, url VARCHAR, fetched_at TIMESTAMP,
     row_count BIGINT, content_hash VARCHAR, bytes BIGINT, duration_ms BIGINT,
@@ -127,6 +132,10 @@ _INDEXES: dict[str, tuple[str, ...]] = {
         "CREATE INDEX IF NOT EXISTS idx_cmp_block ON fcc_complaints "
         "(caller_npa, caller_nxx, caller_block)",
         "CREATE INDEX IF NOT EXISTS idx_cmp_adv ON fcc_complaints (advertiser_number)",
+    ),
+    "rate_center_coords": (
+        "CREATE INDEX IF NOT EXISTS idx_rcc_prefix ON rate_center_coords (npa, nxx)",
+        "CREATE INDEX IF NOT EXISTS idx_rcc_place ON rate_center_coords (place_norm, state)",
     ),
     "form499": (
         "CREATE INDEX IF NOT EXISTS idx_499_coresid ON form499 (coresid)",
@@ -259,7 +268,42 @@ class Warehouse:
         return self._swap_in(table, staging)
 
     def load_rows(self, table: str, columns: list[str], rows: Iterable[tuple]) -> int:
-        """Load pre-normalized Python rows (used for the Form 499 workbook).
+        """Load pre-normalized Python rows (used for the Form 499 workbook)."""
+        return self._swap_in(table, self._stage_rows(table, columns, rows))
+
+    def append_rows_for_source(
+        self, table: str, columns: list[str], rows: Iterable[tuple], *, source: str
+    ) -> int:
+        """Insert rows, replacing whatever the same `source` loaded before.
+
+        Additive where `load_rows` is wholesale. Analyst-supplied coordinate
+        files complement rather than supersede each other -- a prefix-keyed
+        file and a place-name gazetteer both carry rate centres the other does
+        not -- so loading one must not discard the other. Re-loading the same
+        file replaces only its own rows.
+        """
+        staging = self._stage_rows(table, columns, rows)
+        try:
+            count = int(self.con.execute(f"SELECT count(*) FROM {staging}").fetchone()[0])
+            self.con.execute("BEGIN TRANSACTION")
+            try:
+                self.con.execute(f"DELETE FROM {table} WHERE source = ?", [source])
+                self.con.execute(
+                    f"INSERT INTO {table} ({', '.join(columns)}) "
+                    f"SELECT {', '.join(columns)} FROM {staging}"
+                )
+                self.con.execute("COMMIT")
+            except Exception:
+                self.con.execute("ROLLBACK")
+                raise
+        finally:
+            self.con.execute(f"DROP TABLE IF EXISTS {staging}")
+        for stmt in _INDEXES.get(table, ()):
+            self.con.execute(stmt)
+        return count
+
+    def _stage_rows(self, table: str, columns: list[str], rows: Iterable[tuple]) -> str:
+        """Write rows into a staging table shaped like `table`; return its name.
 
         Staged through a temporary CSV rather than executemany: DuckDB spends
         milliseconds per parameterized INSERT, which turns 20k filers into a
@@ -289,7 +333,7 @@ class Warehouse:
                 self.con.execute(
                     f"CREATE TABLE {staging} AS SELECT {', '.join(columns)} FROM {table} LIMIT 0"
                 )
-                return self._swap_in(table, staging)
+                return staging
 
             read_columns = ", ".join(f"'col{i}': 'VARCHAR'" for i in range(len(columns)))
             projection = ",\n            ".join(
@@ -301,7 +345,7 @@ class Warehouse:
                 f"        FROM read_csv('{path.as_posix()}', header=false, "
                 f"columns={{{read_columns}}}, null_padding=true, parallel=false)"
             )
-        return self._swap_in(table, staging)
+        return staging
 
     def _swap_in(self, table: str, staging: str) -> int:
         """Atomically replace `table` with `staging`, then rebuild its indexes.
@@ -649,6 +693,43 @@ class Warehouse:
         )
         return _provider_record(rows[0]) if rows else None
 
+    # --- rate-centre coordinates (analyst-supplied, see bulk/rate_center_coords) ---
+
+    def rate_center_coords(
+        self, npa: str, nxx: str, rate_center: str | None, state: str | None
+    ) -> tuple[float, float] | None:
+        """Coordinates for a prefix's rate centre, or None if not loaded.
+
+        A prefix-keyed match wins over a place-name match: it is exact, where
+        the name match relies on a rate centre being named after a place.
+        """
+        if not self.has_data("rate_center_coords"):
+            return None
+
+        rows = self.query(
+            "SELECT latitude, longitude FROM rate_center_coords "
+            "WHERE npa = ? AND nxx = ? LIMIT 1",
+            [npa, nxx],
+        )
+        if rows:
+            return rows[0]["latitude"], rows[0]["longitude"]
+
+        if not rate_center:
+            return None
+
+        from phonenum_osint.bulk.rate_center_coords import normalize_place
+
+        key = normalize_place(rate_center)
+        if not key:
+            return None
+        clause = "AND state = ?" if state else ""
+        params: list = [key] + ([state.upper()] if state else [])
+        rows = self.query(
+            f"SELECT latitude, longitude FROM rate_center_coords "
+            f"WHERE place_norm = ? {clause} LIMIT 1",
+            params,
+        )
+        return (rows[0]["latitude"], rows[0]["longitude"]) if rows else None
 
     # --- complaint corpus (FCC unwanted-call complaints) ---
 

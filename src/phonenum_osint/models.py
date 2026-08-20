@@ -55,7 +55,9 @@ class PhoneEnrichment(BaseModel):
     # Block/carrier info (from Telcodata or LCG)
     block_ocn: str | None = None
     block_carrier: str | None = None
-    block_type: Literal["CLEC", "WIRELESS", "ILEC", "IPES", "RESELLER"] | None = None
+    # Not a Literal: Telcodata publishes types beyond the canonical five (PCS,
+    # cellular variants), and an unmapped value is preserved rather than dropped.
+    block_type: str | None = None
     block_assign_date: date | None = None
     block_frn: str | None = None
     block_rmd_id: str | None = None

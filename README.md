@@ -84,6 +84,27 @@ phonenum-osint sync --dry-run                # fetch, map columns, write nothing
 
 Datasets are skipped when the last successful sync is under 30 days old (`warehouse.max_age_days`) or when the downloaded content hash is unchanged. Each attempt is recorded in a `sync_log` table; `phonenum-osint config` shows per-dataset freshness.
 
+### `import-coords` — Rate-centre coordinates
+
+Neither NANPA bulk file carries coordinates, so a warehouse-served prefix has a rate-centre *name* and nothing to measure a distance against. Without them the geographic-inconsistency signal — a candidate claiming Denver whose number sits in a New York rate centre — reports itself as an uncollected input rather than as clean.
+
+```bash
+phonenum-osint import-coords 2026_Gaz_place_national.txt        # place-keyed gazetteer
+phonenum-osint import-coords npanxx_coords.csv                  # prefix-keyed, more precise
+phonenum-osint import-coords a.csv b.csv --db-path ./telecom.duckdb
+```
+
+Two file shapes are accepted, and both can be loaded side by side:
+
+| Shape | Columns it looks for | Precision |
+|---|---|---|
+| Prefix-keyed | `npa` + `nxx` (or a combined `npanxx`) plus latitude/longitude | exact per prefix |
+| Place-keyed | a place name plus state and latitude/longitude | rate centre named after a place |
+
+A prefix match always wins over a place match. Place names are matched on a normalized key, so the gazetteer's `Baton Rouge city` joins NANPA's `BATONROUGE`. Loading a file again replaces only its own rows; loading a second file adds to the first.
+
+Nothing is fetched and nothing is geocoded over the network — you supply the file. The [US Census places gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) is the obvious free source; commercial NPA-NXX databases carry true rate-centre coordinates.
+
 ### `investigate` — IOC correlation
 
 Correlate a set of target numbers over the local warehouse: shared thousands block, shared OCN, shared carrier, shared corporate parent, rate-center distribution, and provider entity resolution (OCN → RMD → Form 499).
@@ -359,6 +380,9 @@ Or use a `.env` file — see [.env.example](.env.example) for the template.
 - **RoboKiller** may serve CAPTCHAs or rate-limit aggressively. Failures are logged, not fatal.
 - **NumVerify** free tier is HTTP only (not HTTPS).
 - **Web search** results vary; business listing extraction uses heuristics.
+- **LATA and rate-centre coordinates** are in neither NANPA bulk file. LATA is only
+  available per-prefix from LocalCallingGuide or in bulk from LERG (paid);
+  coordinates have to be supplied with `import-coords`.
 
 ## Development
 
