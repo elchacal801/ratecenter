@@ -49,6 +49,46 @@ XML_201 = """<?xml version="1.0"?>
 </root>"""
 
 
+# What the live endpoint actually returns for an area-code query: a prefix-level
+# row carrying <x>A</x>, followed by a row per thousands-block. Blocks of one
+# prefix are frequently held by different carriers -- in NPA 201, 432 of 779
+# prefixes are split this way -- so a block row is not a substitute for the
+# prefix row, and storing both makes a prefix lookup ambiguous.
+XML_WITH_BLOCKS = """<?xml version="1.0"?>
+<root>
+  <prefixdata>
+    <npa>201</npa><nxx>200</nxx><x>A</x><rc>Jersey City</rc><region>NJ</region>
+    <lata>224</lata><rc-lat>40.714809</rc-lat><rc-lon>-74.038292</rc-lon>
+    <ocn>9206</ocn><company-name>VERIZON NEW JERSEY, INC.</company-name>
+    <switch>JRCYNJBRDS5</switch><ilec-ocn>9206</ilec-ocn>
+  </prefixdata>
+  <prefixdata>
+    <npa>201</npa><nxx>200</nxx><x>0</x><rc>Jersey City</rc><region>NJ</region>
+    <lata>224</lata><rc-lat>40.714809</rc-lat><rc-lon>-74.038292</rc-lon>
+    <ocn>490J</ocn><company-name>ONVOY, LLC - NJ</company-name>
+    <switch>JRCYNJ65EMD</switch><ilec-ocn>9206</ilec-ocn>
+  </prefixdata>
+  <prefixdata>
+    <npa>201</npa><nxx>200</nxx><x>3</x><rc>Jersey City</rc><region>NJ</region>
+    <lata>224</lata><rc-lat>40.714809</rc-lat><rc-lon>-74.038292</rc-lon>
+    <ocn>7421</ocn><company-name>PEERLESS NETWORK OF NJ</company-name>
+    <switch>NWRKNJ02DS0</switch><ilec-ocn>9206</ilec-ocn>
+  </prefixdata>
+</root>"""
+
+# A prefix LCG publishes only as blocks, with no prefix-level row. Dropping it
+# would lose the prefix entirely, so one block is kept and the fact is logged.
+XML_BLOCKS_ONLY = """<?xml version="1.0"?>
+<root>
+  <prefixdata>
+    <npa>551</npa><nxx>444</nxx><x>2</x><rc>Hackensack</rc><region>NJ</region>
+    <lata>224</lata><rc-lat>40.8859</rc-lat><rc-lon>-74.0435</rc-lon>
+    <ocn>6529</ocn><company-name>TELEPORT COMMUNICATIONS</company-name>
+    <switch>HCKNNJ01DS0</switch><ilec-ocn>9206</ilec-ocn>
+  </prefixdata>
+</root>"""
+
+
 @pytest.fixture(autouse=True)
 def no_delay(monkeypatch):
     """The crawl sleeps between requests on purpose; tests should not."""
@@ -180,6 +220,51 @@ class TestCrawl:
         async with httpx.AsyncClient() as client:
             with pytest.raises(BulkSchemaError, match="layout has changed"):
                 await lcg_prefixes.discover_npas(client)
+
+
+class TestBlockRows:
+    """The area-code query returns thousands-block rows as well as prefix rows.
+
+    Measured against the live endpoint rather than assumed: NPA 201 returns
+    5,505 records for 779 prefixes, roughly seven rows each, and `blocks=1`
+    makes no difference to what comes back. Only the prefix-level row is
+    stored -- block-level carrier assignment is already in the NANPA blocks
+    file, from the authority that makes it.
+    """
+
+    def test_block_rows_do_not_multiply_a_prefix(self):
+        rows = lcg_prefixes.parse(payload_of(XML_WITH_BLOCKS).content)
+        assert len(rows) == 1
+        assert [(r[0], r[1]) for r in rows] == [("201", "200")]
+
+    def test_the_code_holder_is_kept_not_an_arbitrary_block_holder(self):
+        row = dict(zip(lcg_prefixes.COLUMNS, lcg_prefixes.parse(
+            payload_of(XML_WITH_BLOCKS).content)[0]))
+        assert row["ocn"] == "9206"
+        assert row["switch_clli"] == "JRCYNJBRDS5"
+        assert row["company"] == "VERIZON NEW JERSEY, INC."
+
+    def test_the_coordinates_survive_the_filter(self):
+        row = dict(zip(lcg_prefixes.COLUMNS, lcg_prefixes.parse(
+            payload_of(XML_WITH_BLOCKS).content)[0]))
+        assert (row["latitude"], row["longitude"]) == (40.714809, -74.038292)
+        assert row["lata"] == "224"
+
+    def test_skipped_block_rows_are_counted_in_the_log(self, caplog):
+        with caplog.at_level("INFO"):
+            lcg_prefixes.parse(payload_of(XML_WITH_BLOCKS).content)
+        assert "block row" in caplog.text
+
+    def test_a_prefix_published_only_as_blocks_is_kept_and_logged(self, caplog):
+        with caplog.at_level("INFO"):
+            rows = lcg_prefixes.parse(payload_of(XML_BLOCKS_ONLY).content)
+        assert [(r[0], r[1]) for r in rows] == [("551", "444")]
+        assert "no prefix-level row" in caplog.text
+
+    def test_a_document_without_x_at_all_is_unaffected(self):
+        # The per-prefix query has never returned <x>; those rows are prefix rows.
+        rows = lcg_prefixes.parse(payload_of(XML_225).content)
+        assert len(rows) == 2
 
 
 class TestOptIn:

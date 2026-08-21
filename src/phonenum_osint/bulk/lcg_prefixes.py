@@ -24,6 +24,11 @@ deliberately infrequent:
 The XML element names parsed here are the ones the live endpoint returns for a
 single-prefix query, which the per-prefix source has been reading all along.
 Anything unrecognised is logged rather than dropped.
+
+An area-code query answers with more than the per-prefix query does: alongside
+each prefix-level record it returns one per thousands block, marked by `<x>`.
+Measured on NPA 201, that is 5,505 records for 779 prefixes. Only the
+prefix-level record is stored -- see `parse` for why.
 """
 
 from __future__ import annotations
@@ -80,6 +85,24 @@ def _date(raw: str | None) -> date | None:
             continue
     logger.info("%s: unparsed effective date %r", NAME, raw)
     return None
+
+
+def _is_prefix_row(entry: ElementTree.Element) -> bool:
+    """True for a prefix-level record, false for a thousands-block record.
+
+    LCG marks the prefix-level row `A` and a block row with the block's leading
+    digit. The per-prefix query returns no `<x>` at all, and those are prefix
+    rows. Anything else is unrecognised and said so rather than assumed.
+    """
+    raw = _text(entry, "x")
+    if raw is None:
+        return True
+    value = raw.strip().upper()
+    if value in ("", "A"):
+        return True
+    if not value.isdigit():
+        logger.info("%s: unrecognised block marker %r, read as a block row", NAME, raw)
+    return False
 
 
 def _float(raw: str | None) -> float | None:
@@ -139,7 +162,10 @@ async def fetch_payload(client: httpx.AsyncClient, url: str) -> Payload:
     downloaded = 0
 
     for index, npa in enumerate(npas, start=1):
-        target = f"{url}?npa={npa}&blocks=1"
+        # `blocks=1` is not passed: the area-code query returns the thousands-block
+        # records either way -- byte-identical responses, measured -- and parse()
+        # keeps the prefix-level record.
+        target = f"{url}?npa={npa}"
         try:
             resp = await fetch(client, target)
             documents.append(resp.content)
@@ -162,10 +188,24 @@ async def fetch_payload(client: httpx.AsyncClient, url: str) -> Payload:
 
 
 def parse(content: bytes) -> list[tuple]:
-    """Rows for the warehouse, one per prefix, from concatenated XML."""
+    """Rows for the warehouse, one per prefix, from concatenated XML.
+
+    An area-code query returns a prefix-level record carrying `<x>A</x>` and a
+    record per thousands block, and asking for `blocks=1` or not makes no
+    difference to that. Only the prefix-level record is kept: blocks of a
+    prefix are routinely held by different carriers, so storing both leaves a
+    prefix lookup picking between contradictory rows, and block-level
+    assignment is already carried by the NANPA block file, which is the
+    authority for it. What LCG uniquely supplies -- LATA, the rate centre's
+    own coordinates, the switch -- is the same on every block of a prefix.
+
+    A prefix LCG publishes only as blocks is kept rather than lost, and says so.
+    """
     rows: list[tuple] = []
     now = datetime.now(UTC).replace(tzinfo=None)
     unparsed = 0
+    blocks_skipped = 0
+    blocks_only: list[str] = []
 
     for document in content.split(SEPARATOR):
         if not document.strip():
@@ -178,11 +218,37 @@ def parse(content: bytes) -> list[tuple]:
             unparsed += 1
             continue
 
-        for entry in root.iter("prefixdata"):
+        # Prefix rows first, so a block row is only ever used for a prefix that
+        # has none. Order within a document is not guaranteed to put them first.
+        entries = list(root.iter("prefixdata"))
+        seen: set[tuple[str, str]] = set()
+        prefix_level = {
+            (npa, nxx)
+            for entry in entries
+            if _is_prefix_row(entry)
+            and (npa := _text(entry, "npa"))
+            and (nxx := _text(entry, "nxx"))
+        }
+
+        for entry in entries:
             npa, nxx = _text(entry, "npa"), _text(entry, "nxx")
             if not (npa and nxx):
                 logger.info("%s: prefixdata entry without npa/nxx, skipped", NAME)
                 continue
+            if not _is_prefix_row(entry):
+                if (npa, nxx) in prefix_level:
+                    blocks_skipped += 1
+                    continue
+                # No prefix-level row for this prefix: keep the first block
+                # rather than lose the prefix, and record that it happened.
+                if (npa, nxx) in seen:
+                    blocks_skipped += 1
+                    continue
+                blocks_only.append(f"{npa}-{nxx}")
+            if (npa, nxx) in seen:
+                blocks_skipped += 1
+                continue
+            seen.add((npa, nxx))
             rows.append((
                 npa,
                 nxx,
@@ -199,6 +265,16 @@ def parse(content: bytes) -> list[tuple]:
                 now,
             ))
 
+    if blocks_skipped:
+        logger.info(
+            "%s: kept %d prefix row(s), skipped %d block row(s)",
+            NAME, len(rows), blocks_skipped,
+        )
+    if blocks_only:
+        logger.info(
+            "%s: %d prefix(es) had no prefix-level row and were taken from a "
+            "block: %s", NAME, len(blocks_only), ", ".join(blocks_only[:10]),
+        )
     if unparsed:
         logger.warning("%s: %d document(s) could not be parsed", NAME, unparsed)
     if not rows:
