@@ -18,7 +18,13 @@ from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen import canvas
 
 from phonenum_osint.bulk import fcc_enforcement
-from phonenum_osint.bulk.fcc_enforcement import Document, load_file, parse_pdf, read_manifest
+from phonenum_osint.bulk.fcc_enforcement import (
+    Document,
+    load_file,
+    parse_pdf,
+    parse_text,
+    read_manifest,
+)
 from phonenum_osint.exceptions import BulkSchemaError
 
 DOC = Document(
@@ -196,11 +202,23 @@ class TestManifest:
         assert documents
         assert all(d.action in fcc_enforcement.ACTIONS for d in documents)
 
-    def test_every_shipped_entry_has_a_notes_link_to_find_the_pdf(self):
-        # url is intentionally blank -- a guessed attachment link would import
-        # the wrong document silently -- so notes must say where to get it.
+    def test_every_shipped_entry_has_a_notes_link(self):
         for doc in read_manifest():
             assert doc.notes and doc.notes.startswith("http")
+
+    def test_urls_are_left_blank_because_they_are_derivable(self):
+        # The .txt address follows from the document number, so recording it
+        # per row would only create a second thing to keep correct.
+        from phonenum_osint.bulk.fcc_enforcement import text_url_for
+
+        for doc in read_manifest():
+            assert doc.url is None
+            assert text_url_for(doc.document_id).endswith("A1.txt")
+
+    def test_the_real_order_is_in_the_manifest(self):
+        by_id = {d.document_id: d for d in read_manifest()}
+        assert by_id["DA-25-694"].action == "removal"
+        assert str(by_id["DA-25-694"].action_date) == "2025-08-06"
 
     def test_a_stated_count_becomes_a_floor(self):
         by_id = {d.document_id: d for d in read_manifest()}
@@ -220,7 +238,7 @@ class TestWarehouse:
         path = tmp_path / "DA-99-0001.pdf"
         path.write_bytes(make_pdf([frn_table(12)]))
         summary = load_file(warehouse, path, DOC)
-        assert summary["rows"] == 12 and summary["with_frn"] == 12
+        assert summary["rows"] == 12 and summary["identified"] == 12
 
         actions = warehouse.enforcement_actions(frn="0025900001")
         assert actions and actions[0]["match"] == "frn"
@@ -361,3 +379,123 @@ class TestNumericLeadingNames:
         # of these lines is a table row.
         with pytest.raises(BulkSchemaError, match="extracted only"):
             parse_pdf(make_pdf([prose]), DOC)
+
+
+class TestRealOrder:
+    """Pinned against DA 25-694, a real removal order, committed verbatim.
+
+    Everything the synthetic fixtures did not predict is here: the identifier
+    is an RMD filing ID rather than an FRN, the appendix ends with three bare
+    IDs carrying no company name, and the prose paragraphs are numbered exactly
+    like a provider list would be.
+    """
+
+    FIXTURE = (
+        __import__("pathlib").Path(__file__).parent
+        / "fixtures" / "enforcement" / "DA-25-694A1.txt"
+    )
+    DOC = Document(
+        document_id="DA-25-694",
+        action="removal",
+        action_date=__import__("datetime").date(2025, 8, 6),
+        title="Robocall Mitigation Database Filers",
+        expected_rows=None,
+    )
+
+    def rows(self):
+        return parse_text(self.FIXTURE.read_text(encoding="utf-8"), self.DOC)
+
+    def test_every_appendix_entry_is_extracted(self):
+        rows = self.rows()
+        assert len(rows) == 137
+        assert all(r["rmd_id"] for r in rows)
+
+    def test_the_identifier_is_an_rmd_filing_id_not_an_frn(self):
+        # This is the assumption the synthetic fixtures got wrong: these orders
+        # carry no FRN at all.
+        rows = self.rows()
+        assert all(r["frn"] is None for r in rows)
+        assert rows[0]["rmd_id"] == "RMD0007721"
+
+    def test_names_are_captured_alongside_the_id(self):
+        by_id = {r["rmd_id"]: r["company"] for r in self.rows()}
+        assert by_id["RMD0007721"] == "Voltexeo"
+        assert by_id["RMD0009215"] == "One Eye LLC"
+        assert by_id["RMD0010490"] == "URTH ACCESS, LLC"
+
+    def test_entries_with_no_company_name_are_kept(self):
+        # The appendix ends with three bare IDs. Dropping them would understate
+        # the order.
+        unnamed = [r for r in self.rows() if not r["company"]]
+        assert {r["rmd_id"] for r in unnamed} == {
+            "RMD0013350", "RMD0013076", "RMD0008841",
+        }
+
+    def test_numbered_prose_paragraphs_are_not_mined_as_providers(self):
+        # "1. By this Order, the Enforcement Bureau..." has the exact shape of
+        # a numbered provider entry; only its grammar gives it away.
+        companies = [r["company"] or "" for r in self.rows()]
+        assert not any("Enforcement Bureau" in c for c in companies)
+        assert not any(c.startswith("By this Order") for c in companies)
+
+    def test_the_printed_footer_is_not_a_provider(self):
+        companies = [r["company"] or "" for r in self.rows()]
+        assert not any("docs.fcc.gov" in c for c in companies)
+        assert not any("Federal Communications Commission" in c for c in companies)
+
+    def test_a_name_keeping_its_capitals_survives_the_prose_filter(self):
+        assert "The Net Calls, LLC" in {r["company"] for r in self.rows()}
+
+    def test_the_order_resolves_a_provider_by_rmd_filing_id(self, warehouse):
+        from phonenum_osint.bulk.fcc_enforcement import store
+
+        store(warehouse, self.rows())
+        actions = warehouse.enforcement_actions(rmd_id="RMD0009215")
+        assert actions and actions[0]["match"] == "rmd_id"
+        assert actions[0]["company"] == "One Eye LLC"
+
+    def test_the_basis_cites_the_filing_id(self, warehouse):
+        from phonenum_osint.bulk.fcc_enforcement import store
+
+        store(warehouse, self.rows())
+        resolved = warehouse.resolve_provider(company_norm=None, frn=None) or {}
+        # Resolution by name is the available path when the provider is in no
+        # current table, which is what a removed provider looks like.
+        from phonenum_osint.bulk.columns import normalize_company
+
+        resolved = warehouse.resolve_provider(
+            company_norm=normalize_company("One Eye LLC")
+        )
+        assert resolved["provider_enforcement"] is True
+        assert "DA-25-694" in resolved["provider_enforcement_basis"]
+
+
+class TestTextIsPreferred:
+    def test_the_txt_url_is_derived_from_the_document_number(self):
+        from phonenum_osint.bulk.fcc_enforcement import text_url_for
+
+        assert text_url_for("DA-25-694") == (
+            "https://docs.fcc.gov/public/attachments/DA-25-694A1.txt"
+        )
+        assert text_url_for("doc-414073").endswith("DOC-414073A1.txt")
+
+    def test_a_txt_file_is_read_as_text(self, warehouse, tmp_path):
+        path = tmp_path / "DA-25-694.txt"
+        path.write_text(TestRealOrder.FIXTURE.read_text(encoding="utf-8"))
+        summary = load_file(warehouse, path, TestRealOrder.DOC)
+        assert summary["format"] == "text"
+        assert summary["rows"] == 137
+
+    def test_an_extensionless_file_is_sniffed(self, warehouse, tmp_path):
+        path = tmp_path / "DA-25-694"
+        path.write_text(TestRealOrder.FIXTURE.read_text(encoding="utf-8"))
+        assert load_file(warehouse, path, TestRealOrder.DOC)["format"] == "text"
+
+    def test_a_pdf_is_still_read_as_a_pdf(self, warehouse, tmp_path):
+        path = tmp_path / "DA-99-0001.pdf"
+        path.write_bytes(make_pdf([frn_table(12)]))
+        assert load_file(warehouse, path, DOC)["format"] == "pdf"
+
+    def test_an_empty_text_file_is_rejected(self):
+        with pytest.raises(BulkSchemaError, match="empty"):
+            parse_text("   \n", DOC)

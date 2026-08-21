@@ -23,7 +23,7 @@ import duckdb
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = Path.home() / ".phonenum-osint" / "telecom.duckdb"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS fcc_complaints (
 -- page and the verbatim line it came from: a claim in a case file has to trace
 -- back to a spot in the document.
 CREATE TABLE IF NOT EXISTS fcc_enforcement (
-    frn VARCHAR, company VARCHAR, company_norm VARCHAR,
+    rmd_id VARCHAR, frn VARCHAR, company VARCHAR, company_norm VARCHAR,
     action VARCHAR, action_date DATE,
     document_id VARCHAR, document_title VARCHAR, source_url VARCHAR,
     page INTEGER, source_line VARCHAR, loaded_at TIMESTAMP
@@ -121,7 +121,8 @@ CREATE TABLE IF NOT EXISTS rmd_presence (
 );
 
 CREATE TABLE IF NOT EXISTS rmd_provider_identity (
-    frn VARCHAR, business_name VARCHAR, business_name_norm VARCHAR,
+    frn VARCHAR, filing_id VARCHAR,
+    business_name VARCHAR, business_name_norm VARCHAR,
     first_seen TIMESTAMP, last_seen TIMESTAMP
 );
 
@@ -177,6 +178,7 @@ _INDEXES: dict[str, tuple[str, ...]] = {
         "CREATE INDEX IF NOT EXISTS idx_cmp_adv ON fcc_complaints (advertiser_number)",
     ),
     "fcc_enforcement": (
+        "CREATE INDEX IF NOT EXISTS idx_enf_rmd ON fcc_enforcement (rmd_id)",
         "CREATE INDEX IF NOT EXISTS idx_enf_frn ON fcc_enforcement (frn)",
         "CREATE INDEX IF NOT EXISTS idx_enf_norm ON fcc_enforcement (company_norm)",
         "CREATE INDEX IF NOT EXISTS idx_enf_doc ON fcc_enforcement (document_id)",
@@ -699,8 +701,11 @@ class Warehouse:
         is attributable to a document, and it does not depend on having
         observed two exports. Disappearance is the fallback.
         """
+        effective_frn = frn or resolved.get("provider_frn")
         actions = self.enforcement_actions(
-            frn=frn or resolved.get("provider_frn"), company_norm=company_norm
+            rmd_id=resolved.get("provider_rmd_id"),
+            frn=effective_frn,
+            company_norm=company_norm,
         )
         if actions:
             return {**resolved, **_enforcement_from_actions(actions)}
@@ -733,11 +738,18 @@ class Warehouse:
         self, *, frn: str | None, company_norm: str | None
     ) -> dict[str, Any] | None:
         """A provider named in an order, or one that has left the RMD."""
-        actions = self.enforcement_actions(frn=frn, company_norm=company_norm)
+        # A removed provider is in no current table, so its filing ID has to
+        # come from retained identity -- which is exactly the case the removal
+        # orders describe.
+        rmd_id = self.filing_id_for_frn(frn) if frn else None
+        actions = self.enforcement_actions(
+            rmd_id=rmd_id, frn=frn, company_norm=company_norm
+        )
         if actions:
             return {
                 "provider_entity": actions[0]["company"],
                 "provider_frn": actions[0]["frn"] or frn,
+                "provider_rmd_id": actions[0]["rmd_id"],
                 "provider_resolution": "fcc_enforcement",
                 **_enforcement_from_actions(actions),
             }
@@ -834,35 +846,58 @@ class Warehouse:
     # --- FCC enforcement actions (published orders) ---
 
     def enforcement_actions(
-        self, *, frn: str | None = None, company_norm: str | None = None
+        self,
+        *,
+        rmd_id: str | None = None,
+        frn: str | None = None,
+        company_norm: str | None = None,
     ) -> list[dict[str, Any]]:
         """Published FCC actions naming this provider, newest first.
 
-        An FRN match is exact. A name match is the same weak bridge that limits
-        OCN resolution, so the caller is told which one produced each row and
-        can weigh them differently -- naming the wrong company in an
-        enforcement finding is worse than reporting none.
+        Tried strongest first. The RMD filing ID is what the removal orders
+        actually list and joins straight to rmd_filings; the FRN is equally
+        exact where a document carries one; a company name is the same weak
+        bridge that limits OCN resolution. Each row says which matched, because
+        naming the wrong company in an enforcement finding is worse than
+        naming none.
         """
         if not self.has_data("fcc_enforcement"):
             return []
         matches: list[dict[str, Any]] = []
-        if frn:
+        seen: set[str] = set()
+
+        for column, value, label in (
+            ("rmd_id", rmd_id, "rmd_id"),
+            ("frn", frn, "frn"),
+            ("company_norm", company_norm, "company_name"),
+        ):
+            if not value:
+                continue
             for row in self.query(
-                "SELECT * FROM fcc_enforcement WHERE frn = ? "
-                "ORDER BY action_date DESC NULLS LAST",
-                [frn],
+                f"SELECT * FROM fcc_enforcement WHERE {column} = ? "
+                f"ORDER BY action_date DESC NULLS LAST",
+                [value],
             ):
-                matches.append({**row, "match": "frn"})
-        if company_norm:
-            seen = {r["document_id"] for r in matches}
-            for row in self.query(
-                "SELECT * FROM fcc_enforcement WHERE company_norm = ? AND frn IS NULL "
-                "ORDER BY action_date DESC NULLS LAST",
-                [company_norm],
-            ):
-                if row["document_id"] not in seen:
-                    matches.append({**row, "match": "company_name"})
+                if row["document_id"] in seen:
+                    continue
+                seen.add(row["document_id"])
+                matches.append({**row, "match": label})
         return matches
+
+    def filing_id_for_frn(self, frn: str) -> str | None:
+        """The provider's RMD filing ID, so an order keyed by it can be found."""
+        for table in ("rmd_filings", "rmd_provider_identity"):
+            if not self.has_data(table):
+                continue
+            column = "filing_id" if table == "rmd_filings" else "filing_id"
+            rows = self.query(
+                f"SELECT {column} AS filing_id FROM {table} "
+                f"WHERE frn = ? AND {column} IS NOT NULL LIMIT 1",
+                [frn],
+            )
+            if rows:
+                return rows[0]["filing_id"]
+        return None
 
     def enforcement_documents(self) -> list[dict[str, Any]]:
         """Which notices have been imported, and how much came out of each."""
@@ -891,8 +926,8 @@ class Warehouse:
         so a sync run can report removals as they are detected.
         """
         rows = self.query(
-            "SELECT frn, business_name, business_name_norm FROM rmd_filings "
-            "WHERE frn IS NOT NULL"
+            "SELECT frn, filing_id, business_name, business_name_norm "
+            "FROM rmd_filings WHERE frn IS NOT NULL"
         )
         if not rows:
             logger.info("No RMD filings loaded; nothing to snapshot")
@@ -933,22 +968,23 @@ class Warehouse:
             self.con.executemany(
                 """
                 UPDATE rmd_provider_identity
-                   SET business_name = ?, business_name_norm = ?, last_seen = ?
+                   SET filing_id = ?, business_name = ?,
+                       business_name_norm = ?, last_seen = ?
                  WHERE frn = ?
                 """,
-                [(r["business_name"], r["business_name_norm"], stamp, r["frn"])
-                 for r in rows],
+                [(r["filing_id"], r["business_name"], r["business_name_norm"],
+                  stamp, r["frn"]) for r in rows],
             )
             self.con.executemany(
                 """
                 INSERT INTO rmd_provider_identity
-                SELECT ?, ?, ?, ?, ?
+                SELECT ?, ?, ?, ?, ?, ?
                  WHERE NOT EXISTS (
                     SELECT 1 FROM rmd_provider_identity WHERE frn = ?
                  )
                 """,
-                [(r["frn"], r["business_name"], r["business_name_norm"], stamp, stamp,
-                  r["frn"]) for r in rows],
+                [(r["frn"], r["filing_id"], r["business_name"],
+                  r["business_name_norm"], stamp, stamp, r["frn"]) for r in rows],
             )
             self.con.execute("COMMIT")
         except Exception:
@@ -1278,10 +1314,12 @@ def _enforcement_from_actions(actions: list[dict[str, Any]]) -> dict[str, Any]:
     newest = actions[0]
     described = _ACTION_WORDS.get(newest["action"], _ACTION_WORDS["other"])
     when = f" on {newest['action_date']}" if newest.get("action_date") else ""
-    match = (
-        "matched by FRN"
-        if newest.get("match") == "frn"
-        else "matched by company name, which is not an exact identifier"
+    match = {
+        "rmd_id": f"matched by RMD filing ID {newest['rmd_id']}",
+        "frn": "matched by FRN",
+    }.get(
+        newest.get("match"),
+        "matched by company name, which is not an exact identifier",
     )
     extra = (
         f"; {len(actions) - 1} further action(s) on record" if len(actions) > 1 else ""

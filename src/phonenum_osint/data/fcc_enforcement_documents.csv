@@ -1,15 +1,17 @@
-# FCC enforcement notices worth importing, and where to find them.
+# FCC enforcement notices worth importing.
 #
-# The FCC publishes these as PDF appendices to Enforcement Bureau public
-# notices. There is no API and no stable bulk feed, so this manifest is a
-# reviewed list rather than something discovered automatically.
+# Every FCC document is published as plain text alongside the PDF, at an
+# address derived from its number:
 #
-# `url` is left blank deliberately. The direct attachment link for a notice is
-# not derivable from its document number, and a wrong URL here would silently
-# import the wrong document. Open the page in `notes`, copy the PDF link into
-# `url`, and `sync --source fcc_enforcement` will fetch it -- or just download
-# the file and run `phonenum-osint import-enforcement <file.pdf>`, which needs
-# no URL at all.
+#     https://docs.fcc.gov/public/attachments/<DOCUMENT_ID>A1.txt
+#
+# So `url` is normally blank and derived at fetch time -- fill it in only for a
+# document that does not follow the pattern. Text is preferred over the PDF:
+# there is no layout to reconstruct, no column geometry to guess, and no
+# pdfplumber dependency.
+#
+# `sync --source fcc_enforcement` fetches these; `import-enforcement <file>`
+# takes a downloaded copy and needs no network at all.
 #
 # action:        removal | cease_and_desist | blocking_order | other
 # expected_rows: the count the notice itself states, when it states one. Used
@@ -17,6 +19,9 @@
 #                understood, and that fails loudly instead of importing a
 #                short list that reads as "few providers were sanctioned".
 document_id,action,action_date,title,url,expected_rows,notes
+DA-25-694,removal,2025-08-06,Robocall Mitigation Database Filers - RMD certifications removed,,,https://www.fcc.gov/document/fcc-removes-non-compliant-providers-robocall-database
+DA-25-737,removal,,Robocall Mitigation Database removals,,,https://docs.fcc.gov/public/attachments/DA-25-737A1.txt
+DOC-414073,other,,FCC Enforcement Bureau action,,,https://docs.fcc.gov/public/attachments/DOC-414073A1.txt
+DA-24-1081,cease_and_desist,2024-10-18,Providers notified of rules permitting blocking of robocalls from Identidad Advertising Development LLC,,,https://www.fcc.gov/document/fcc-warns-providers-about-illegal-robocalls-identidad
 DA-24-1082,removal,,FCC Removes 1203 Providers from the Robocall Mitigation Database,,1203,https://www.fcc.gov/document/fcc-removes-additional-providers-robocall-mitigation-database
 DA-23-1047,blocking_order,,FCC Orders Blocking of All Traffic from 185 Companies,,185,https://www.fcc.gov/document/fcc-orders-blocking-all-traffic-185-companies
-CND-INDEX,cease_and_desist,,Robocall Facilitators Must Cease and Desist,,,https://www.fcc.gov/robocall-facilitators-must-cease-and-desist

@@ -1,0 +1,187 @@
+Federal Communications Commission DA 25-694
+Before the
+Federal Communications Commission
+Washington, D.C. 20554
+In the Matter of )
+)
+)
+Robocall Mitigation Database Filers ) EB-TCD-24-00036891
+ORDER
+Adopted: August 6, 2025 Released: August 6, 2025
+By the Acting Chief, Enforcement Bureau:
+I. INTRODUCTION
+1. By this Order, the Enforcement Bureau (Bureau) of the Federal
+Communications
+Commission (Commission or FCC) removes the Robocall Mitigation Database (RMD)
+certifications of
+the companies (each, a Company; collectively, the Companies) identified in Appendix
+A. Each
+Company’s RMD certification is deficient because: (a) a robocall mitigation plan
+was not provided or the
+plan lacks information required to be submitted by February 26, 2024; and (b) the
+certification lacks
+information required by that same date. On December 10, 2024, the Bureau issued an
+Order affording the
+Companies a final opportunity to cure the deficiencies in their RMD certifications
+and notify the Bureau
+that the deficiencies have been cured; or to file a response with sufficient
+explanation for why the Bureau
+should not remove the Company’s certification from the RMD.1 The Companies failed
+to do either.
+Removal of a Company’s certification from the RMD requires all intermediate
+providers and voice
+service providers to cease accepting all calls directly from the Company.2 The
+Companies identified
+in Appendix A shall not re-file an RMD certification without the prior approval of
+the FCC’s Wireline
+Competition
+[... prose omitted from fixture ...]
+
+RMD0007721 Voltexeo
+RMD0007827 Nettalk Voice Inc
+RMD0008017 MS TEL Corp.
+RMD0008063 Guentha Teknical
+RMD0008172 Zealous Services LLC
+RMD0008303 inbound inc
+RMD0008390 Arctele Communications, Inc.
+RMD0008420 Nuance Communications, Inc
+RMD0008435 Onetree LLC
+RMD0008459 Vultik INC
+RMD0008467 Next Communications, Inc.
+RMD0008473 Nexus IT Consultants LLC
+RMD0009030 gbcbusinessgroup
+RMD0009072 Dravis Technologies LLC
+RMD0009087 KNOBLOCH COMMUNICATIONS
+RMD0009215 One Eye LLC
+RMD0009252 Trunk Tel LLCC
+RMD0009360 knoblochcommunications
+RMD0009369 PrestigeDRVoIP.Com Inc
+RMD0009377 Peer Voip Services
+RMD0009436 mancomtec LLC
+RMD0009475 Technology Brokers Intl Corp
+RMD0009490 Family Communication Inc.
+RMD0009506 AKV TECHNOLOGIES LLC
+RMD0009650 commventures llc
+RMD0009677 Contravoip LLC
+RMD0009681 SMARTBIZSOLS INC
+RMD0009706 Xpertelecom Corporation
+RMD0009729 Huffman Telcom Corp
+RMD0009754 Voipvip.net LLC
+RMD0009761 The Net Calls, LLC
+RMD0009779 Blue Diamond Communications Inc
+RMD0009795 DIGICONNECT LLC
+RMD0009824 Innovative Tech LLC
+RMD0009869 Jumpsolinc
+https://docs.fcc.gov/public/attachments/DA-25-694A1.txt 8/21/26, 4:57 AM
+Page 7 of 9
+RMD0009874 SKISIP LIMITED
+RMD0009965 Voip Voice Telecom Inc
+RMD0009996 AKS Infotech
+RMD0010490 URTH ACCESS, LLC
+RMD0010687 SYNDEO NETWORKS, INC
+RMD0010821 MY BUSINESS VOIP
+RMD0010876 Onlinecer Solutions LLC
+RMD0011007 Dial Vista
+RMD0011088 Legrand Telecom
+RMD0011165 CallWin LLC
+RMD0011256 VOXPACE LLC
+RMD0011309 Voice Fetch
+RMD0011310 DIGITAL PURVEY LLC
+RMD0011325 Swift Telco LLC
+RMD0011352 Astro Telco LLC
+RMD0011371 Zone-tel
+7
+Federal Communications Commission DA 25-694
+RMD0011390 VacVoip ,llc
+RMD0011422 Telecom Business Network
+RMD0011466 Predator Studio LLC
+RMD0011555 Agnes Sophisticated Hair LLC
+RMD0011736 TERRA VOIP
+RMD0011749 Platinum Voice Services
+RMD0011828 VOIP CITI
+RMD0011853 BMS Tele LLC
+RMD0011872 Joonto, Inc.
+RMD0011890 Transcom Consulting LLC
+RMD0011995 Voice Radial
+RMD0012042 Innovation Tel
+RMD0012062 perfect call
+RMD0012068 Vos Logic
+RMD0012106 Dtel Network LLC
+RMD0012154 FILASCO AMERICA LLC
+RMD0012250 VAULT SYSTEMS LLC
+RMD0012266 Solid Double LLC
+RMD0012301 Techlinkhub LLC
+RMD0012331 INTELLIVISION TECH
+RMD0012434 Linphones LLC
+RMD0012450 TEL X NETWORKS
+RMD0012486 Atlas Direct Marketing LLC
+RMD0012511 WHITE OMEN IT CONSULTING, Inc.
+RMD0012541 Konnect1
+RMD0012542 Voip Torque
+RMD0012561 Tellus 247
+RMD0012579 Chatmantics Inc
+RMD0012595 Bray Telecom LLC
+RMD0012627 Blue Storm Network
+RMD0012640 Elmiris LLC
+RMD0012668 ITD Telecom LLC
+RMD0012679 Ringless Portal
+RMD0012879 FROSMO UK LIMITED LLC
+RMD0012887 Interstellus LLC
+RMD0012942 Sipdesk
+RMD0012953 alianznetwork
+RMD0012958 Neil Wisozk
+https://docs.fcc.gov/public/attachments/DA-25-694A1.txt 8/21/26, 4:57 AM
+Page 8 of 9
+RMD0012993 50 Stars IT Technologies
+RMD0013015 Wyoming Fiber Phone Inc
+RMD0013071 directvoicellc
+RMD0013094 Sigma Solutions Inc.
+RMD0013344 Mobee Apps, LLC
+RMD0013358 taconictelcom
+RMD0013386 Crecer solutions
+RMD0013400 Zeb Telecom
+RMD0013512 Zebtelcom
+RMD0013523 MAGICTEL LLC
+RMD0013563 VOICEZONE COMMUNICATION
+RMD0013565 Ran infotech
+RMD0013581 Tanya David LLC
+8
+Federal Communications Commission DA 25-694
+RMD0013590 Xicomm LLC
+RMD0013600 Stacy Newsome LNCC
+RMD0013606 Global Services
+RMD0013632 Net Speak Pro LLC
+RMD0013633 AllSeeingConnect LLC
+RMD0013645 Purple Rose Ltd
+RMD0013706 Teocommunications
+RMD0013736 Pleedex LLC
+RMD0013798 SIP CONNECT
+RMD0013851 Encoderss
+RMD0014021 GET DEALS USA LLC
+RMD0014356 Advanced Financial Help
+RMD0014358 Expedited Financial Help
+RMD0014698 CABLE INTERNET BILL LLC
+RMD0014827 The Telecom Solution
+RMD0014945 ICOE, LLC
+RMD0014990 KAZTEL LLC
+RMD0015047 Peers Global Solutions, LLC
+RMD0015120 BROWN-FORMAN CORPORATION
+RMD0015183 Kaiser Telecom LLC
+RMD0015323 Unified Data Services
+RMD0015377 DEALSCO
+RMD0015380 AI TELECOM LLC
+RMD0015493 Alliant Financial
+RMD0015516 AMB COMMUNICATIONS LLC
+RMD0015520 Veriwave Telco, LLC
+RMD0015583 Confianza Technologies LLC
+RMD0015625 SIPNVOIP
+RMD0015627 Voip Studio
+RMD0015660 Jay Voice LLC
+RMD0015953 Sims Real Estate
+RMD0009483 AUM LLC
+RMD0013350
+RMD0013076
+RMD0008841
+9
+https://docs.fcc.gov/public/attachments/DA-25-694A1.txt 8/21/26, 4:57 AM
+Page 9 of 9

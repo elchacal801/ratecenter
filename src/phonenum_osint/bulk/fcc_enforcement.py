@@ -51,6 +51,10 @@ ACTIONS = ("removal", "cease_and_desist", "blocking_order", "other")
 
 # An FCC Registration Number is exactly ten digits.
 _FRN = re.compile(r"(?<!\d)(\d{10})(?!\d)")
+# An RMD filing ID: "RMD0007721". This, not the FRN, is what the removal orders
+# actually list, and it joins straight to rmd_filings.filing_id -- an exact key,
+# where a company name is only ever a guess.
+_RMD_ID = re.compile(r"(?<![A-Za-z0-9])(RMD\d{6,8})(?![0-9])", re.I)
 # "12. Some Provider LLC" or "12) Some Provider LLC"
 _NUMBERED = re.compile(r"^\s*\d{1,4}\s*[.)]\s+(?P<name>\S.*)$")
 # "12 Some Provider LLC" -- an unruled table whose index column is separated by
@@ -73,6 +77,9 @@ _BOILERPLATE = re.compile(
     r"federal\s+communications\s+commission|"
     r"(?:da|fcc)\s*\d{2}-\d+|"
     r"page\s+\d+(?:\s+of\s+\d+)?|\d+|"
+    # The footer a browser adds when printing the .txt or PDF to paper:
+    # "https://docs.fcc.gov/public/attachments/DA-25-694A1.txt 8/21/26, 4:57 AM"
+    r"https?://\S+.*|"
     r"[-–—_\s.]*"
     r")\s*$",
     re.I,
@@ -82,6 +89,19 @@ _BOILERPLATE = re.compile(
 # fragments without needing to know the document's layout.
 _MIN_NAME = 3
 _MAX_NAME = 120
+_MAX_NAME_WORDS = 12
+
+# FCC orders number their *paragraphs*, so "1. By this Order, the Enforcement
+# Bureau..." is indistinguishable from "1. Some Provider LLC" by shape alone.
+# What separates them is grammar: prose leans on lowercase function words and a
+# company name does not. A name that keeps its capitals ("The Net Calls, LLC")
+# is unaffected, and one that genuinely contains a couple ("Voice of the People
+# LLC") stays under the threshold.
+_FUNCTION_WORDS = re.compile(
+    r"\b(?:the|this|that|these|those|of|and|to|for|with|by|from|which|shall|"
+    r"must|has|have|had|is|are|was|were|been|its|their|our|not|any|each|such)\b"
+)
+_MAX_FUNCTION_WORDS = 2
 
 # Below this, extraction is assumed to have failed rather than to have found a
 # genuinely tiny appendix. Overridable per document in the manifest.
@@ -108,6 +128,26 @@ class Document:
         return DEFAULT_MIN_ROWS
 
 
+@dataclass(frozen=True)
+class _Candidate:
+    """One extracted row, before it is deduplicated and stored."""
+
+    rmd_id: str | None
+    frn: str | None
+    company: str | None
+    source_line: str
+
+
+def _identifiers(text: str) -> tuple[str | None, str | None]:
+    """(rmd_id, frn) found anywhere in a line or joined table row."""
+    rmd = _RMD_ID.search(text)
+    frn = _FRN.search(text)
+    return (
+        rmd.group(1).upper() if rmd else None,
+        normalize_frn(frn.group(1)) if frn else None,
+    )
+
+
 def _require_pdfplumber():
     try:
         import pdfplumber
@@ -125,6 +165,7 @@ def _clean_name(raw: str | None) -> str | None:
     if not raw:
         return None
     name = re.sub(r"\s+", " ", str(raw)).strip()
+    name = _RMD_ID.sub("", name).strip()
     # Drop a trailing FRN and any leading list number that came along with it.
     # A trailing period is left alone: it is usually part of the name ("Inc.",
     # "Co."), and a case file should show the provider as the document wrote it.
@@ -140,14 +181,20 @@ def _clean_name(raw: str | None) -> str | None:
     # and no real carrier name is shorter than that.
     if len(re.findall(r"[A-Za-z]", name)) < 2:
         return None
+    if len(name.split()) > _MAX_NAME_WORDS:
+        return None
+    if len(_FUNCTION_WORDS.findall(name)) > _MAX_FUNCTION_WORDS:
+        logger.debug("Rejecting prose-shaped candidate: %r", name[:60])
+        return None
     return name
 
 
-def _dedupe_key(frn: str | None, name: str) -> str:
+def _dedupe_key(candidate: "_Candidate") -> str:
     """Identity for merging the two extractors' views of the same provider.
 
-    The FRN when there is one, the normalized name otherwise -- and nothing
-    more. An earlier version also stripped a leading number here, to reconcile
+    The RMD filing ID first: it is what the removal orders actually list, and
+    it joins straight to rmd_filings. Then the FRN, then the normalized name
+    -- and nothing more. An earlier version also stripped a leading number here, to reconcile
     a table's index column with the way line extraction reads it into the name.
     That collapsed every company whose name begins with a number onto one key:
     "301 Communications" and "302 Communications" became the same provider.
@@ -155,25 +202,29 @@ def _dedupe_key(frn: str | None, name: str) -> str:
     distinguishes it from a name (see `_has_index_column`), so both extractors
     already agree by the time they get here.
     """
-    return f"frn:{frn}" if frn else f"name:{normalize_company(name)}"
+    if candidate.rmd_id:
+        return f"rmd:{candidate.rmd_id}"
+    if candidate.frn:
+        return f"frn:{candidate.frn}"
+    return f"name:{normalize_company(candidate.company)}"
 
 
-def _rows_from_table(table: list[list[str | None]]) -> list[tuple[str | None, str]]:
-    """(frn, name) pairs from one ruled table, ignoring its header row."""
-    found: list[tuple[str | None, str]] = []
+def _rows_from_table(table: list[list[str | None]]) -> list[_Candidate]:
+    """Candidates from one ruled table, ignoring its header row."""
+    found: list[_Candidate] = []
     for cells in table:
         joined = " ".join(c for c in cells if c)
         if not joined.strip() or _BOILERPLATE.match(joined.strip()):
             continue
-        frn_match = _FRN.search(joined)
-        frn = normalize_frn(frn_match.group(1)) if frn_match else None
+        rmd_id, frn = _identifiers(joined)
         # The name is the longest cell that survives cleaning: column order
         # varies between documents, so position cannot be relied on.
-        candidates = [_clean_name(c) for c in cells if c]
-        names = [c for c in candidates if c]
-        if not names:
+        names = [n for n in (_clean_name(c) for c in cells if c) if n]
+        if not names and not rmd_id:
             continue
-        found.append((frn, max(names, key=len)))
+        found.append(_Candidate(
+            rmd_id, frn, max(names, key=len) if names else None, "table row",
+        ))
     return found
 
 
@@ -202,17 +253,17 @@ def _has_index_column(lines: list[str]) -> bool:
     return consecutive >= _INDEX_MONOTONIC * (len(numbers) - 1)
 
 
-def _rows_from_lines(text: str) -> list[tuple[str | None, str, str]]:
-    """(frn, name, source_line) from free text: numbered lists and columns."""
+def _rows_from_lines(text: str) -> list[_Candidate]:
+    """Candidates from free text: identifier rows, numbered lists, columns."""
     lines = [
         line for line in text.splitlines()
         if line.strip() and not _BOILERPLATE.match(line)
     ]
     indexed = _has_index_column(lines)
-    found: list[tuple[str | None, str, str]] = []
+    found: list[_Candidate] = []
 
     for line in lines:
-        frn_match = _FRN.search(line)
+        rmd_id, frn = _identifiers(line)
         numbered = _NUMBERED.match(line)
         bare = _LEADING_NUMBER.match(line) if indexed else None
 
@@ -220,16 +271,18 @@ def _rows_from_lines(text: str) -> list[tuple[str | None, str, str]]:
             raw = numbered.group("name")
         elif bare:
             raw = bare.group("rest")
-        elif frn_match:
+        elif rmd_id or frn:
             raw = line
         else:
             continue
 
         name = _clean_name(raw)
-        if not name:
+        # An identifier with no name is still a real entry: the DA 25-694
+        # appendix ends with several. Recording the ID with a null company is
+        # right; dropping the row would understate the order.
+        if not name and not rmd_id:
             continue
-        frn = normalize_frn(frn_match.group(1)) if frn_match else None
-        found.append((frn, name, line.strip()))
+        found.append(_Candidate(rmd_id, frn, name, line.strip()))
     return found
 
 
@@ -260,37 +313,17 @@ def parse_pdf(content: bytes, document: Document) -> list[dict]:
             # Ruled-table extraction first: it keeps the index column separate
             # from the name, so where both extractors see a row, its version is
             # the cleaner one and wins the dedupe below.
-            candidates: list[tuple[str | None, str, str]] = []
+            candidates: list[_Candidate] = []
             try:
                 for table in page.extract_tables() or []:
-                    candidates.extend(
-                        (frn, name, "table row") for frn, name in _rows_from_table(table)
-                    )
+                    candidates.extend(_rows_from_table(table))
             except Exception:
                 logger.warning(
                     "%s: table extraction failed on page %d, falling back to lines",
                     document.document_id, page_number,
                 )
             candidates.extend(_rows_from_lines(text))
-
-            for frn, name, source in candidates:
-                key = _dedupe_key(frn, name)
-                if key in seen:
-                    continue
-                seen.add(key)
-                rows.append({
-                    "frn": frn,
-                    "company": name,
-                    "company_norm": normalize_company(name),
-                    "action": document.action,
-                    "action_date": document.action_date,
-                    "document_id": document.document_id,
-                    "document_title": document.title,
-                    "source_url": document.url,
-                    "page": page_number,
-                    "source_line": source[:300],
-                    "loaded_at": now,
-                })
+            rows.extend(_accept(candidates, document, page_number, now, seen))
 
     if pages_with_text == 0:
         raise BulkSchemaError(
@@ -298,15 +331,69 @@ def parse_pdf(content: bytes, document: Document) -> list[dict]:
             f"{document.document_id}: no extractable text. This is a scanned "
             "image; run it through OCR before importing.",
         )
+    _check_yield(rows, document, pages=len(pdf.pages))
+    return rows
+
+
+def _accept(
+    candidates: list[_Candidate],
+    document: Document,
+    page_number: int,
+    now: datetime,
+    seen: set[str],
+) -> list[dict]:
+    """Turn candidates into stored rows, dropping ones already recorded."""
+    rows: list[dict] = []
+    for candidate in candidates:
+        key = _dedupe_key(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({
+            "rmd_id": candidate.rmd_id,
+            "frn": candidate.frn,
+            "company": candidate.company,
+            "company_norm": (
+                normalize_company(candidate.company) if candidate.company else None
+            ),
+            "action": document.action,
+            "action_date": document.action_date,
+            "document_id": document.document_id,
+            "document_title": document.title,
+            "source_url": document.url,
+            "page": page_number,
+            "source_line": candidate.source_line[:300],
+            "loaded_at": now,
+        })
+    return rows
+
+
+def parse_text(text: str, document: Document) -> list[dict]:
+    """Extract provider rows from the plain-text rendering of a notice.
+
+    Every FCC document is published as .txt alongside the PDF, at a URL derived
+    from its number. That is the format to prefer: no layout to reconstruct, no
+    column geometry to guess, and no pdfplumber dependency. The text carries no
+    page breaks, so rows are attributed to page 0.
+    """
+    if not text.strip():
+        raise BulkSchemaError(NAME, f"{document.document_id}: file is empty")
+    now = datetime.now(UTC).replace(tzinfo=None)
+    rows = _accept(_rows_from_lines(text), document, 0, now, set())
+    _check_yield(rows, document, pages=1)
+    return rows
+
+
+def _check_yield(rows: list[dict], document: Document, *, pages: int) -> None:
+    """Refuse a suspiciously thin extraction; flag a suspiciously fat one."""
     if len(rows) < document.min_rows:
         raise BulkSchemaError(
             NAME,
             f"{document.document_id}: extracted only {len(rows)} provider(s) from "
-            f"{len(pdf.pages)} page(s), below the {document.min_rows} expected. The "
-            "layout is probably not one of the two this reads; inspect the "
-            "document rather than trusting a short list.",
+            f"{pages} page(s), below the {document.min_rows} expected. The layout "
+            "is probably not one this reads; inspect the document rather than "
+            "trusting a short list.",
         )
-
     if document.expected_rows and len(rows) > document.expected_rows * 1.25:
         # Not fatal -- a notice can undercount its own appendix -- but a large
         # overshoot usually means one provider was extracted twice.
@@ -315,17 +402,16 @@ def parse_pdf(content: bytes, document: Document) -> list[dict]:
             "duplicate rows before relying on the count",
             NAME, document.document_id, len(rows), document.expected_rows,
         )
-
-    with_frn = sum(1 for r in rows if r["frn"])
+    identified = sum(1 for r in rows if r["rmd_id"] or r["frn"])
     logger.info(
-        "%s: %s yielded %d provider(s), %d with an FRN",
-        NAME, document.document_id, len(rows), with_frn,
+        "%s: %s yielded %d provider(s), %d with an exact identifier",
+        NAME, document.document_id, len(rows), identified,
     )
-    return rows
 
 
 COLUMNS = [
-    "frn", "company", "company_norm", "action", "action_date", "document_id",
+    "rmd_id", "frn", "company", "company_norm",
+    "action", "action_date", "document_id",
     "document_title", "source_url", "page", "source_line", "loaded_at",
 ]
 
@@ -347,17 +433,46 @@ def store(wh, rows: list[dict]) -> int:
     )
 
 
+TEXT_URL = "https://docs.fcc.gov/public/attachments/{document_id}A1.txt"
+
+
+def text_url_for(document_id: str) -> str:
+    """The plain-text rendering of a notice, derived from its number.
+
+    Every FCC document is published as .txt alongside the PDF at a predictable
+    address, so the URL does not have to be recorded per document -- which is
+    what made an earlier version leave the manifest's url column blank.
+    """
+    return TEXT_URL.format(document_id=document_id.strip().upper())
+
+
+def parse_document(content: bytes, document: Document, *, is_text: bool) -> list[dict]:
+    """Parse a notice from either rendering. Text is preferred where available."""
+    if is_text:
+        return parse_text(content.decode("utf-8", errors="replace"), document)
+    return parse_pdf(content, document)
+
+
 def load_file(wh, path: Path, document: Document) -> dict:
-    """Import one downloaded notice. The path that needs no network access."""
+    """Import one downloaded notice. The path that needs no network access.
+
+    A .txt file is read as text and a .pdf as a PDF; anything else is sniffed,
+    because a notice saved without an extension is still worth importing.
+    """
     path = Path(path).expanduser()
     if not path.exists():
         raise BulkSchemaError(NAME, f"file not found: {path}")
-    rows = parse_pdf(path.read_bytes(), document)
+    content = path.read_bytes()
+    is_text = path.suffix.lower() == ".txt" or (
+        path.suffix.lower() != ".pdf" and not content.startswith(b"%PDF")
+    )
+    rows = parse_document(content, document, is_text=is_text)
     count = store(wh, rows)
     return {
         "document_id": document.document_id,
         "rows": count,
-        "with_frn": sum(1 for r in rows if r["frn"]),
+        "identified": sum(1 for r in rows if r["rmd_id"] or r["frn"]),
+        "format": "text" if is_text else "pdf",
         "action": document.action,
         "action_date": document.action_date,
     }
@@ -428,18 +543,17 @@ async def fetch_payload(client, url: str) -> Payload:
     """
     from phonenum_osint.bulk import download
 
-    documents = [d for d in read_manifest() if d.url]
+    documents = read_manifest()
     if not documents:
-        raise BulkSchemaError(
-            NAME,
-            "no manifest entry has a URL. Download the notices and use "
-            "`phonenum-osint import-enforcement` instead.",
-        )
+        raise BulkSchemaError(NAME, "the enforcement manifest is empty")
     parts: list[bytes] = []
     downloaded = 0
     for doc in documents:
+        # The .txt rendering unless the manifest overrides it: text needs no
+        # layout reconstruction, so it is both more reliable and cheaper.
+        target = doc.url or text_url_for(doc.document_id)
         try:
-            content = await download(client, doc.url, NAME)
+            content = await download(client, target, NAME)
         except Exception as exc:
             logger.warning("%s: %s failed to download (%s)", NAME, doc.document_id, exc)
             continue
@@ -461,7 +575,9 @@ def load(wh, payload: Payload, *, dry_run: bool = False) -> LoadResult:
         document = by_id.get(document_id.decode(errors="replace").strip())
         if document is None or not content:
             continue
-        rows = parse_pdf(content, document)
+        rows = parse_document(
+            content, document, is_text=not content.lstrip().startswith(b"%PDF")
+        )
         total += len(rows) if dry_run else store(wh, rows)
     if total == 0:
         raise BulkSchemaError(NAME, "no enforcement rows extracted from any document")

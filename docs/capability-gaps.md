@@ -140,10 +140,29 @@ reading the code:
   the same provider. An index is now identified by stepping up in ones, which
   no real set of numeric company names does.
 
-What is still missing is a URL for each notice. The direct attachment link is
-not derivable from a document number, and guessing would silently import the
-wrong document, so the shipped manifest carries the landing page in `notes` and
-leaves `url` blank for an analyst to fill in.
+Two corrections after reading real documents rather than reasoning about them:
+
+- **The URL *is* derivable.** Every FCC document publishes a plain-text
+  rendering at `docs.fcc.gov/public/attachments/<DOCUMENT_ID>A1.txt`. The
+  manifest leaves `url` blank and derives it, and text is preferred over the
+  PDF everywhere -- no layout to reconstruct, no `pdfplumber` dependency.
+- **The identifier is an RMD filing ID, not an FRN.** DA 25-694's appendix is
+  `RMD0007721 Voltexeo`, and carries no FRN at all. That ID joins directly to
+  `rmd_filings.filing_id`, so it is an exact key rather than a name bridge --
+  better than what the earlier design assumed it would get. Matching is tried
+  RMD ID, then FRN, then company name, and each row records which hit.
+
+Validated against DA 25-694 (committed as a fixture): 137 of 137 appendix
+entries extracted, including three that carry an ID and no company name, with
+no false positives. That document also exposed a failure mode synthetic
+fixtures could not: FCC orders number their *paragraphs*, so
+"1. By this Order, the Enforcement Bureau..." has the same shape as a numbered
+provider entry. Grammar separates them -- prose leans on lowercase function
+words, a company name does not.
+
+Independent confirmation the whole approach is sound: every provider named in
+DA 25-694's Appendix A is absent from the current RMD export, which is exactly
+what the order says should have happened.
 
 ## 5. Complaint corpora — closed this session
 

@@ -493,7 +493,9 @@ def import_coords(
 
 @app.command("import-enforcement")
 def import_enforcement(
-    files: list[Path] = typer.Argument(..., help="FCC notice PDF(s) to import"),
+    files: list[Path] = typer.Argument(
+        ..., help="FCC notice file(s) to import (.txt preferred, .pdf works)"
+    ),
     document_id: Optional[str] = typer.Option(
         None, "--document-id", help="FCC document number (default: the file stem)"
     ),
@@ -513,7 +515,12 @@ def import_enforcement(
     db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
-    """Import FCC enforcement notices from downloaded PDFs.
+    """Import FCC enforcement notices from downloaded files.
+
+    Prefer the .txt rendering: every FCC document publishes one alongside the
+    PDF, and text needs no layout reconstruction and no pdfplumber. The URL is
+    derivable from the document number --
+    docs.fcc.gov/public/attachments/<DOC>A1.txt.
 
     The orders that remove a provider from the Robocall Mitigation Database are
     published only as PDF appendices to public notices. Importing them gives
@@ -541,7 +548,8 @@ def import_enforcement(
     table.add_column("Action")
     table.add_column("Date")
     table.add_column("Providers", justify="right")
-    table.add_column("With FRN", justify="right")
+    table.add_column("Identified", justify="right")
+    table.add_column("Format")
 
     failures: list[str] = []
     with Warehouse(resolved_db) as wh:
@@ -570,7 +578,8 @@ def import_enforcement(
                 summary["action"],
                 str(summary["action_date"]) if summary["action_date"] else "-",
                 f"{summary['rows']:,}",
-                f"{summary['with_frn']:,}",
+                f"{summary['identified']:,}",
+                summary["format"],
             )
 
     console.print(table)

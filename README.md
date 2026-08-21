@@ -159,15 +159,22 @@ Storage is negligible — one row per listed FRN per export, about 11k rows a mo
 
 `rmd-changes` detects a removal by watching a provider disappear, which works from your first snapshot forward and says nothing about the past. The orders themselves go back years — they are just published as PDF appendices to Enforcement Bureau public notices.
 
+**Prefer the `.txt`.** Every FCC document publishes a plain-text rendering alongside the PDF, at an address derived from its number — `docs.fcc.gov/public/attachments/<DOC>A1.txt`. No layout to reconstruct, no column geometry to guess, and no `pdfplumber` needed.
+
 ```bash
-# Download a notice, then:
-phonenum-osint import-enforcement DA-24-1082.pdf
+# Fetch what the manifest lists (derives each .txt URL)
+phonenum-osint sync --source fcc_enforcement
+
+# Or import a downloaded copy — no network at all
+phonenum-osint import-enforcement DA-25-694.txt
 phonenum-osint import-enforcement notice.pdf --action blocking_order --date 2023-05-08 --expect 185
 ```
 
-A file named after its FCC document number picks up that notice's action, date, and stated provider count from the shipped manifest (`data/fcc_enforcement_documents.csv`) automatically. Anything else needs the flags.
+A file named after its FCC document number picks up that notice's action, date, and stated provider count from the shipped manifest (`data/fcc_enforcement_documents.csv`) automatically. Anything else needs the flags. `.txt` is read as text, `.pdf` as a PDF, and a file with neither extension is sniffed.
 
-**These documents are not a dataset** — they are prose with a table bolted on, and the table's shape varies. Two extractors run over every page and merge: ruled-table extraction, and line extraction for numbered lists and whitespace-aligned columns. Verified against synthetic notices in six layouts at 1,203 rows each (ruled/unruled × index/no index × FRN/names-only), extracting all 1,203 with no boilerplate leakage in every one.
+**The identifier is an RMD filing ID, not an FRN.** The removal orders list `RMD0009215`, which joins straight to `rmd_filings.filing_id` — an exact key. Matching is tried strongest first: RMD filing ID, then FRN, then company name, and the record says which one hit.
+
+**These documents are not a dataset** — they are prose with a table bolted on, and the shape varies. Two extractors run over every page and merge: ruled-table extraction, and line extraction covering identifier rows, numbered lists, and whitespace-aligned columns. Verified two ways: against the real DA 25-694 removal order (137 of 137 appendix entries, no false positives), and against synthetic notices in six layouts at 1,203 rows each (ruled/unruled × index/no index × FRN/names-only), extracting all 1,203 clean in every one.
 
 Everything downstream assumes extraction is noisy:
 
@@ -175,6 +182,8 @@ Everything downstream assumes extraction is noisy:
 - **A short extraction is a hard failure, not a short list.** Below the count the notice states — or below 5 with no stated count — it raises. A silently empty appendix would read as "no providers were sanctioned", which is the opposite of the truth. A scanned PDF with no text layer says so and tells you to OCR it.
 - **Boilerplate is rejected by an explicit deny-list**, matched against whole lines, so `Appendix Telecom Holdings LLC` survives while `APPENDIX A` does not.
 - **An index column is identified by counting up in steps of one**, which is what keeps `360 Communications LLC` and `8x8 Inc.` intact.
+- **Numbered prose is rejected by its grammar.** FCC orders number their *paragraphs*, so `1. By this Order, the Enforcement Bureau...` has the exact shape of `1. Some Provider LLC`. A candidate leaning on lowercase function words is prose; `The Net Calls, LLC` keeps its capitals and survives.
+- **An entry with an identifier but no company name is kept.** DA 25-694's appendix ends with three bare RMD IDs; dropping them would understate the order.
 
 A published order outranks an inferred disappearance in `provider_enforcement`: it is dated, attributable to a document and page, and needs no second snapshot. The basis records how the provider was matched — **by FRN (exact), or by company name (not an exact identifier)** — so you can weigh a name match yourself.
 
