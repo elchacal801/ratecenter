@@ -1,0 +1,22 @@
+# FCC enforcement notices worth importing, and where to find them.
+#
+# The FCC publishes these as PDF appendices to Enforcement Bureau public
+# notices. There is no API and no stable bulk feed, so this manifest is a
+# reviewed list rather than something discovered automatically.
+#
+# `url` is left blank deliberately. The direct attachment link for a notice is
+# not derivable from its document number, and a wrong URL here would silently
+# import the wrong document. Open the page in `notes`, copy the PDF link into
+# `url`, and `sync --source fcc_enforcement` will fetch it -- or just download
+# the file and run `phonenum-osint import-enforcement <file.pdf>`, which needs
+# no URL at all.
+#
+# action:        removal | cease_and_desist | blocking_order | other
+# expected_rows: the count the notice itself states, when it states one. Used
+#                as a floor: extracting far fewer means the layout was not
+#                understood, and that fails loudly instead of importing a
+#                short list that reads as "few providers were sanctioned".
+document_id,action,action_date,title,url,expected_rows,notes
+DA-24-1082,removal,,FCC Removes 1203 Providers from the Robocall Mitigation Database,,1203,https://www.fcc.gov/document/fcc-removes-additional-providers-robocall-mitigation-database
+DA-23-1047,blocking_order,,FCC Orders Blocking of All Traffic from 185 Companies,,185,https://www.fcc.gov/document/fcc-orders-blocking-all-traffic-185-companies
+CND-INDEX,cease_and_desist,,Robocall Facilitators Must Cease and Desist,,,https://www.fcc.gov/robocall-facilitators-must-cease-and-desist

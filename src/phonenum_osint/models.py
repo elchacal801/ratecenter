@@ -81,6 +81,10 @@ class PhoneEnrichment(BaseModel):
     provider_enforcement_basis: str | None = None
     provider_rmd_removed_at: datetime | None = None
     provider_rmd_first_seen: datetime | None = None
+    # Published FCC orders naming this provider, each traceable to a document
+    # and a page. Populated from the enforcement PDFs; empty when the only
+    # evidence is a disappearance between RMD exports.
+    provider_enforcement_actions: list[dict] = []
     provider_call_role: str | None = None
     # "frn" (direct join, reliable) | "ocn_name" (name bridge) | None
     provider_resolution: str | None = None

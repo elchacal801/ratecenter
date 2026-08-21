@@ -23,7 +23,7 @@ import duckdb
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = Path.home() / ".phonenum-osint" / "telecom.duckdb"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -92,6 +92,17 @@ CREATE TABLE IF NOT EXISTS fcc_complaints (
     advertiser_number VARCHAR, advertiser_npa VARCHAR, advertiser_nxx VARCHAR,
     advertiser_block VARCHAR,
     consumer_state VARCHAR, consumer_zip VARCHAR, loaded_at TIMESTAMP
+);
+
+-- FCC enforcement actions read out of the PDF appendices that publish them.
+-- Extraction from prose documents is inherently noisy, so every row keeps the
+-- page and the verbatim line it came from: a claim in a case file has to trace
+-- back to a spot in the document.
+CREATE TABLE IF NOT EXISTS fcc_enforcement (
+    frn VARCHAR, company VARCHAR, company_norm VARCHAR,
+    action VARCHAR, action_date DATE,
+    document_id VARCHAR, document_title VARCHAR, source_url VARCHAR,
+    page INTEGER, source_line VARCHAR, loaded_at TIMESTAMP
 );
 
 -- RMD history. Providers removed from the Robocall Mitigation Database simply
@@ -164,6 +175,11 @@ _INDEXES: dict[str, tuple[str, ...]] = {
         "CREATE INDEX IF NOT EXISTS idx_cmp_block ON fcc_complaints "
         "(caller_npa, caller_nxx, caller_block)",
         "CREATE INDEX IF NOT EXISTS idx_cmp_adv ON fcc_complaints (advertiser_number)",
+    ),
+    "fcc_enforcement": (
+        "CREATE INDEX IF NOT EXISTS idx_enf_frn ON fcc_enforcement (frn)",
+        "CREATE INDEX IF NOT EXISTS idx_enf_norm ON fcc_enforcement (company_norm)",
+        "CREATE INDEX IF NOT EXISTS idx_enf_doc ON fcc_enforcement (document_id)",
     ),
     "rmd_presence": (
         "CREATE INDEX IF NOT EXISTS idx_presence_frn ON rmd_presence (frn)",
@@ -317,7 +333,13 @@ class Warehouse:
         return self._swap_in(table, self._stage_rows(table, columns, rows))
 
     def append_rows_for_source(
-        self, table: str, columns: list[str], rows: Iterable[tuple], *, source: str
+        self,
+        table: str,
+        columns: list[str],
+        rows: Iterable[tuple],
+        *,
+        source: str,
+        source_column: str = "source",
     ) -> int:
         """Insert rows, replacing whatever the same `source` loaded before.
 
@@ -332,7 +354,9 @@ class Warehouse:
             count = int(self.con.execute(f"SELECT count(*) FROM {staging}").fetchone()[0])
             self.con.execute("BEGIN TRANSACTION")
             try:
-                self.con.execute(f"DELETE FROM {table} WHERE source = ?", [source])
+                self.con.execute(
+                    f"DELETE FROM {table} WHERE {source_column} = ?", [source]
+                )
                 self.con.execute(
                     f"INSERT INTO {table} ({', '.join(columns)}) "
                     f"SELECT {', '.join(columns)} FROM {staging}"
@@ -669,7 +693,18 @@ class Warehouse:
     def _attach_enforcement(
         self, resolved: dict[str, Any], *, frn=None, company_norm=None
     ) -> dict[str, Any]:
-        """Mark a currently-filed provider as not removed, when we can tell."""
+        """Attach what is known about enforcement against this provider.
+
+        A published order outranks an inferred disappearance: it is dated, it
+        is attributable to a document, and it does not depend on having
+        observed two exports. Disappearance is the fallback.
+        """
+        actions = self.enforcement_actions(
+            frn=frn or resolved.get("provider_frn"), company_norm=company_norm
+        )
+        if actions:
+            return {**resolved, **_enforcement_from_actions(actions)}
+
         status = self.rmd_provider_status(
             frn=frn or resolved.get("provider_frn"), company_norm=company_norm
         )
@@ -697,7 +732,16 @@ class Warehouse:
     def _resolve_from_history(
         self, *, frn: str | None, company_norm: str | None
     ) -> dict[str, Any] | None:
-        """A provider that used to be in the RMD and no longer is."""
+        """A provider named in an order, or one that has left the RMD."""
+        actions = self.enforcement_actions(frn=frn, company_norm=company_norm)
+        if actions:
+            return {
+                "provider_entity": actions[0]["company"],
+                "provider_frn": actions[0]["frn"] or frn,
+                "provider_resolution": "fcc_enforcement",
+                **_enforcement_from_actions(actions),
+            }
+
         status = self.rmd_provider_status(frn=frn, company_norm=company_norm)
         if status is None or status["present"]:
             return None
@@ -786,6 +830,51 @@ class Warehouse:
             [company_norm, company_norm],
         )
         return _provider_record(rows[0]) if rows else None
+
+    # --- FCC enforcement actions (published orders) ---
+
+    def enforcement_actions(
+        self, *, frn: str | None = None, company_norm: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Published FCC actions naming this provider, newest first.
+
+        An FRN match is exact. A name match is the same weak bridge that limits
+        OCN resolution, so the caller is told which one produced each row and
+        can weigh them differently -- naming the wrong company in an
+        enforcement finding is worse than reporting none.
+        """
+        if not self.has_data("fcc_enforcement"):
+            return []
+        matches: list[dict[str, Any]] = []
+        if frn:
+            for row in self.query(
+                "SELECT * FROM fcc_enforcement WHERE frn = ? "
+                "ORDER BY action_date DESC NULLS LAST",
+                [frn],
+            ):
+                matches.append({**row, "match": "frn"})
+        if company_norm:
+            seen = {r["document_id"] for r in matches}
+            for row in self.query(
+                "SELECT * FROM fcc_enforcement WHERE company_norm = ? AND frn IS NULL "
+                "ORDER BY action_date DESC NULLS LAST",
+                [company_norm],
+            ):
+                if row["document_id"] not in seen:
+                    matches.append({**row, "match": "company_name"})
+        return matches
+
+    def enforcement_documents(self) -> list[dict[str, Any]]:
+        """Which notices have been imported, and how much came out of each."""
+        if not self.has_data("fcc_enforcement"):
+            return []
+        return self.query(
+            "SELECT document_id, any_value(document_title) AS title, "
+            "any_value(action) AS action, any_value(action_date) AS action_date, "
+            "count(*) AS providers, count(frn) AS with_frn "
+            "FROM fcc_enforcement GROUP BY document_id "
+            "ORDER BY any_value(action_date) DESC NULLS LAST"
+        )
 
     # --- RMD history (enforcement by disappearance) ---
 
@@ -1169,6 +1258,53 @@ class Warehouse:
 def _day(value: Any) -> str:
     """Date part of a snapshot timestamp, for a human-readable basis string."""
     return str(value)[:10]
+
+
+_ACTION_WORDS = {
+    "removal": "removed from the Robocall Mitigation Database",
+    "cease_and_desist": "issued a cease-and-desist",
+    "blocking_order": "subject to a call-blocking order",
+    "other": "named in an enforcement action",
+}
+
+
+def _enforcement_from_actions(actions: list[dict[str, Any]]) -> dict[str, Any]:
+    """Turn matched orders into the provider_enforcement fields.
+
+    The basis names the document, the date, and how the provider was matched.
+    An FRN match is exact; a name match is the weak bridge, and saying so is
+    what lets an analyst decide whether to rely on it.
+    """
+    newest = actions[0]
+    described = _ACTION_WORDS.get(newest["action"], _ACTION_WORDS["other"])
+    when = f" on {newest['action_date']}" if newest.get("action_date") else ""
+    match = (
+        "matched by FRN"
+        if newest.get("match") == "frn"
+        else "matched by company name, which is not an exact identifier"
+    )
+    extra = (
+        f"; {len(actions) - 1} further action(s) on record" if len(actions) > 1 else ""
+    )
+    return {
+        "provider_enforcement": True,
+        "provider_enforcement_basis": (
+            f"{described}{when} per FCC {newest['document_id']} "
+            f"(page {newest['page']}), {match}{extra}"
+        ),
+        "provider_enforcement_actions": [
+            {
+                "action": a["action"],
+                "date": str(a["action_date"]) if a.get("action_date") else None,
+                "document_id": a["document_id"],
+                "document_title": a.get("document_title"),
+                "source_url": a.get("source_url"),
+                "page": a.get("page"),
+                "matched_by": a.get("match"),
+            }
+            for a in actions
+        ],
+    }
 
 
 def _removal_basis(status: dict[str, Any]) -> str:

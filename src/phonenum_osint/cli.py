@@ -39,6 +39,12 @@ from phonenum_osint.verify import load_candidates, project_cost, select_by_band,
 from phonenum_osint.warehouse import Warehouse
 from phonenum_osint.bulk import DATASETS
 from phonenum_osint.bulk.rate_center_coords import load_from_file as load_coords
+from phonenum_osint.bulk.fcc_enforcement import (
+    ACTIONS,
+    Document as EnforcementDocument,
+    load_file,
+    read_manifest,
+)
 
 app = typer.Typer(name="phonenum-osint", help="Enrich US/CA phone numbers from open sources.")
 console = Console(stderr=True)
@@ -483,6 +489,111 @@ def import_coords(
     if failures:
         raise typer.Exit(1)
     console.print(f"\n[green]Coordinates stored in {resolved_db}[/]")
+
+
+@app.command("import-enforcement")
+def import_enforcement(
+    files: list[Path] = typer.Argument(..., help="FCC notice PDF(s) to import"),
+    document_id: Optional[str] = typer.Option(
+        None, "--document-id", help="FCC document number (default: the file stem)"
+    ),
+    action: str = typer.Option(
+        "removal",
+        "--action",
+        help="removal | cease_and_desist | blocking_order | other",
+    ),
+    action_date: Optional[str] = typer.Option(
+        None, "--date", help="Date of the order, YYYY-MM-DD"
+    ),
+    expected_rows: Optional[int] = typer.Option(
+        None,
+        "--expect",
+        help="Provider count the notice states. Extraction below half of it fails.",
+    ),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Import FCC enforcement notices from downloaded PDFs.
+
+    The orders that remove a provider from the Robocall Mitigation Database are
+    published only as PDF appendices to public notices. Importing them gives
+    `provider_enforcement` a dated, attributable basis, and reaches back before
+    the warehouse started taking RMD snapshots.
+
+    Matching a document to its manifest entry is by document ID, so
+    `DA-24-1082.pdf` picks up that notice's action, date, and expected row
+    count automatically. Anything not in the manifest needs the flags.
+    """
+    _setup_logging(verbose)
+    cfg = get_config()
+    resolved_db = Path(db_path or cfg.warehouse.db_path).expanduser()
+
+    if action not in ACTIONS:
+        console.print(f"[red]--action must be one of: {', '.join(ACTIONS)}[/]")
+        raise typer.Exit(1)
+    if document_id and len(files) > 1:
+        console.print("[red]--document-id names a single file; import them one at a time[/]")
+        raise typer.Exit(1)
+
+    manifest = {d.document_id.upper(): d for d in read_manifest()}
+    table = Table(title="FCC enforcement notices imported")
+    table.add_column("Document", style="cyan")
+    table.add_column("Action")
+    table.add_column("Date")
+    table.add_column("Providers", justify="right")
+    table.add_column("With FRN", justify="right")
+
+    failures: list[str] = []
+    with Warehouse(resolved_db) as wh:
+        for path in files:
+            key = (document_id or path.stem).upper()
+            known = manifest.get(key)
+            if known:
+                console.print(f"  [dim]{path.name}: matched manifest entry {known.document_id}[/]")
+            document = known or EnforcementDocument(
+                document_id=document_id or path.stem,
+                action=action,
+                action_date=_parse_iso_date(action_date),
+                title=None,
+                url=None,
+                expected_rows=expected_rows,
+            )
+            try:
+                summary = load_file(wh, path, document)
+            except Exception as exc:
+                # A document whose layout is not understood must not take the
+                # others down with it.
+                failures.append(f"{path.name}: {exc}")
+                continue
+            table.add_row(
+                summary["document_id"],
+                summary["action"],
+                str(summary["action_date"]) if summary["action_date"] else "-",
+                f"{summary['rows']:,}",
+                f"{summary['with_frn']:,}",
+            )
+
+    console.print(table)
+    for failure in failures:
+        console.print(f"[red]{failure}[/]")
+    if failures:
+        raise typer.Exit(1)
+    console.print(
+        "\n[green]Imported.[/] Providers named in these notices now carry "
+        "provider_enforcement with the document and page that named them."
+    )
+
+
+def _parse_iso_date(raw: str | None):
+    from datetime import datetime as _dt
+
+    if not raw:
+        return None
+    try:
+        return _dt.strptime(raw.strip(), "%Y-%m-%d").date()
+    except ValueError:
+        console.print(f"[yellow]Could not parse --date {raw!r}; recording without one[/]")
+        return None
 
 
 @app.command("rmd-changes")

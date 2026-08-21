@@ -1,0 +1,363 @@
+"""Reading FCC enforcement notices out of their PDF appendices.
+
+The real documents cannot be committed and are not reachable from CI, so the
+fixtures here are built with reportlab in the shapes the notices actually take:
+a ruled table with an FRN column, a numbered list of names only, a multi-page
+appendix with repeating page furniture, and a scanned page with no text layer.
+
+The bias these tests encode: a wrong provider in an enforcement table is worse
+than a missing one, and a silently short extraction is worse than a loud
+failure. Boilerplate must be rejected, and a layout the parser does not
+understand must raise rather than import three rows.
+"""
+
+import io
+
+import pytest
+from reportlab.lib.pagesizes import LETTER
+from reportlab.pdfgen import canvas
+
+from phonenum_osint.bulk import fcc_enforcement
+from phonenum_osint.bulk.fcc_enforcement import Document, load_file, parse_pdf, read_manifest
+from phonenum_osint.exceptions import BulkSchemaError
+
+DOC = Document(
+    document_id="DA-99-0001",
+    action="removal",
+    action_date=None,
+    title="Test Public Notice",
+    expected_rows=None,
+)
+
+
+def make_pdf(pages: list[list[str]]) -> bytes:
+    """A text PDF, one list of lines per page."""
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=LETTER)
+    for lines in pages:
+        y = 720
+        for line in lines:
+            pdf.drawString(72, y, line)
+            y -= 14
+        pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def image_only_pdf() -> bytes:
+    """A page with marks but no text layer, like a scanned filing."""
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=LETTER)
+    pdf.rect(72, 600, 400, 100, fill=1)
+    pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()
+
+
+def numbered_appendix(count: int, start: int = 1) -> list[str]:
+    return [f"{i}. Provider Number {i} LLC" for i in range(start, start + count)]
+
+
+def frn_table(count: int) -> list[str]:
+    return [f"{i}. Carrier {i} Inc.    00259{i:05d}" for i in range(1, count + 1)]
+
+
+def names(rows) -> set[str]:
+    return {r["company"] for r in rows}
+
+
+class TestNumberedList:
+    """Appendix A of a removal notice is usually a numbered list of names."""
+
+    def test_extracts_every_entry(self):
+        rows = parse_pdf(make_pdf([numbered_appendix(20)]), DOC)
+        assert len(rows) == 20
+        assert "Provider Number 7 LLC" in names(rows)
+
+    def test_the_list_number_is_not_part_of_the_name(self):
+        rows = parse_pdf(make_pdf([numbered_appendix(20)]), DOC)
+        assert not any(r["company"].startswith(("1.", "2.", "3.")) for r in rows)
+
+    def test_parenthesised_numbering_also_works(self):
+        lines = [f"{i}) Provider {i} LLC" for i in range(1, 12)]
+        assert len(parse_pdf(make_pdf([lines]), DOC)) == 11
+
+
+class TestFrnColumn:
+    """Some notices carry the FRN, which is the only exact identifier."""
+
+    def test_frn_is_captured_and_zero_padded(self):
+        rows = parse_pdf(make_pdf([frn_table(12)]), DOC)
+        assert all(r["frn"] and len(r["frn"]) == 10 for r in rows)
+
+    def test_the_frn_is_stripped_out_of_the_company_name(self):
+        rows = parse_pdf(make_pdf([frn_table(12)]), DOC)
+        assert not any("0025900003" in r["company"] for r in rows)
+
+    def test_a_trailing_period_is_part_of_the_name_not_a_separator(self):
+        # "Inc." must survive: a case file should show the provider as the
+        # document wrote it.
+        assert "Carrier 3 Inc." in names(parse_pdf(make_pdf([frn_table(12)]), DOC))
+
+    def test_a_nine_or_eleven_digit_number_is_not_an_frn(self):
+        lines = [f"{i}. Provider {i} LLC   12345678901" for i in range(1, 9)]
+        lines += [f"{i}. Other {i} LLC   123456789" for i in range(9, 15)]
+        rows = parse_pdf(make_pdf([lines]), DOC)
+        assert all(r["frn"] is None for r in rows)
+
+
+class TestBoilerplateRejection:
+    """Page furniture must never become a provider."""
+
+    def test_headers_and_footers_are_dropped(self):
+        page = [
+            "Federal Communications Commission",
+            "DA 24-1082",
+            "APPENDIX A",
+            "Provider Name",
+            "FRN",
+            *numbered_appendix(15),
+            "Page 3 of 12",
+            "---------",
+        ]
+        rows = parse_pdf(make_pdf([page]), DOC)
+        assert len(rows) == 15
+        lowered = {n.lower() for n in names(rows)}
+        assert not lowered & {"appendix a", "provider name", "frn", "page 3 of 12"}
+
+    def test_a_company_whose_name_contains_a_boilerplate_word_survives(self):
+        # The deny-list matches whole lines, not substrings, so this is kept.
+        page = numbered_appendix(12) + ["13. Appendix Telecom Holdings LLC"]
+        assert "Appendix Telecom Holdings LLC" in names(parse_pdf(make_pdf([page]), DOC))
+
+    def test_dot_leader_contents_lines_are_trimmed(self):
+        page = [f"{i}. Provider {i} LLC ................ {i + 3}" for i in range(1, 14)]
+        rows = parse_pdf(make_pdf([page]), DOC)
+        assert "Provider 5 LLC" in names(rows)
+
+
+class TestMultiPage:
+    def test_pages_are_concatenated_and_page_numbers_recorded(self):
+        pages = [
+            ["APPENDIX A", *numbered_appendix(10, start=1), "Page 1 of 2"],
+            ["APPENDIX A", *numbered_appendix(10, start=11), "Page 2 of 2"],
+        ]
+        rows = parse_pdf(make_pdf(pages), DOC)
+        assert len(rows) == 20
+        assert {r["page"] for r in rows} == {1, 2}
+
+    def test_a_repeated_entry_is_recorded_once(self):
+        pages = [numbered_appendix(12), numbered_appendix(12)]
+        assert len(parse_pdf(make_pdf(pages), DOC)) == 12
+
+    def test_every_row_traces_back_to_its_line(self):
+        rows = parse_pdf(make_pdf([numbered_appendix(12)]), DOC)
+        assert all(r["source_line"] for r in rows)
+
+
+class TestFailsLoudly:
+    """A silently short extraction would read as 'few providers sanctioned'."""
+
+    def test_a_scanned_page_raises_rather_than_returning_nothing(self):
+        with pytest.raises(BulkSchemaError, match="scanned image"):
+            parse_pdf(image_only_pdf(), DOC)
+
+    def test_prose_with_no_appendix_raises(self):
+        prose = [
+            "The Enforcement Bureau today announced action against several",
+            "providers of voice services operating in the United States.",
+        ]
+        with pytest.raises(BulkSchemaError, match="extracted only"):
+            parse_pdf(make_pdf([prose]), DOC)
+
+    def test_extraction_far_below_the_stated_count_raises(self):
+        counted = Document(
+            document_id="DA-99-0002", action="removal", action_date=None,
+            expected_rows=1203,
+        )
+        with pytest.raises(BulkSchemaError, match="below the"):
+            parse_pdf(make_pdf([numbered_appendix(40)]), counted)
+
+    def test_a_count_within_tolerance_is_accepted(self):
+        counted = Document(
+            document_id="DA-99-0003", action="removal", action_date=None,
+            expected_rows=20,
+        )
+        assert len(parse_pdf(make_pdf([numbered_appendix(18)]), counted)) == 18
+
+    def test_an_unreadable_file_raises(self):
+        with pytest.raises(BulkSchemaError, match="unreadable PDF"):
+            parse_pdf(b"this is not a PDF", DOC)
+
+
+class TestManifest:
+    def test_the_shipped_manifest_parses(self):
+        documents = read_manifest()
+        assert documents
+        assert all(d.action in fcc_enforcement.ACTIONS for d in documents)
+
+    def test_every_shipped_entry_has_a_notes_link_to_find_the_pdf(self):
+        # url is intentionally blank -- a guessed attachment link would import
+        # the wrong document silently -- so notes must say where to get it.
+        for doc in read_manifest():
+            assert doc.notes and doc.notes.startswith("http")
+
+    def test_a_stated_count_becomes_a_floor(self):
+        by_id = {d.document_id: d for d in read_manifest()}
+        assert by_id["DA-24-1082"].min_rows > 100
+
+    def test_an_unknown_action_falls_back_to_other(self, tmp_path):
+        path = tmp_path / "m.csv"
+        path.write_text(
+            "document_id,action,action_date,title,url,expected_rows,notes\n"
+            "X-1,not_a_real_action,,,,,\n"
+        )
+        assert read_manifest(path)[0].action == "other"
+
+
+class TestWarehouse:
+    def test_import_stores_rows_and_resolves_by_frn(self, warehouse, tmp_path):
+        path = tmp_path / "DA-99-0001.pdf"
+        path.write_bytes(make_pdf([frn_table(12)]))
+        summary = load_file(warehouse, path, DOC)
+        assert summary["rows"] == 12 and summary["with_frn"] == 12
+
+        actions = warehouse.enforcement_actions(frn="0025900001")
+        assert actions and actions[0]["match"] == "frn"
+
+    def test_reimporting_a_document_does_not_double_count(self, warehouse, tmp_path):
+        path = tmp_path / "DA-99-0001.pdf"
+        path.write_bytes(make_pdf([frn_table(12)]))
+        load_file(warehouse, path, DOC)
+        load_file(warehouse, path, DOC)
+        assert warehouse.table_count("fcc_enforcement") == 12
+
+    def test_a_name_only_match_is_labelled_as_the_weaker_bridge(self, warehouse, tmp_path):
+        path = tmp_path / "DA-99-0001.pdf"
+        path.write_bytes(make_pdf([numbered_appendix(12)]))
+        load_file(warehouse, path, DOC)
+
+        from phonenum_osint.bulk.columns import normalize_company
+
+        actions = warehouse.enforcement_actions(
+            company_norm=normalize_company("Provider Number 4 LLC")
+        )
+        assert actions and actions[0]["match"] == "company_name"
+
+    def test_documents_are_summarized(self, warehouse, tmp_path):
+        path = tmp_path / "DA-99-0001.pdf"
+        path.write_bytes(make_pdf([frn_table(12)]))
+        load_file(warehouse, path, DOC)
+        summary = warehouse.enforcement_documents()
+        assert summary[0]["providers"] == 12 and summary[0]["with_frn"] == 12
+
+
+class TestEnforcementSignal:
+    """A published order is dated and attributable; a disappearance is not."""
+
+    def _import(self, warehouse, tmp_path, frn="0025900001"):
+        path = tmp_path / "DA-99-0001.pdf"
+        path.write_bytes(make_pdf([frn_table(12)]))
+        load_file(warehouse, path, Document(
+            document_id="DA-99-0001", action="removal",
+            action_date=__import__("datetime").date(2024, 9, 3),
+            title="Test Public Notice", expected_rows=None,
+        ))
+        return frn
+
+    def test_an_order_resolves_a_provider_absent_from_every_other_table(
+        self, warehouse, tmp_path
+    ):
+        frn = self._import(warehouse, tmp_path)
+        resolved = warehouse.resolve_provider(frn=frn)
+        assert resolved is not None
+        assert resolved["provider_enforcement"] is True
+        assert resolved["provider_resolution"] == "fcc_enforcement"
+
+    def test_the_basis_names_the_document_the_date_and_the_match(
+        self, warehouse, tmp_path
+    ):
+        frn = self._import(warehouse, tmp_path)
+        basis = warehouse.resolve_provider(frn=frn)["provider_enforcement_basis"]
+        assert "DA-99-0001" in basis
+        assert "2024-09-03" in basis
+        assert "matched by FRN" in basis
+        assert "page 1" in basis
+
+    def test_actions_are_listed_for_the_case_file(self, warehouse, tmp_path):
+        frn = self._import(warehouse, tmp_path)
+        actions = warehouse.resolve_provider(frn=frn)["provider_enforcement_actions"]
+        assert actions[0]["document_id"] == "DA-99-0001"
+        assert actions[0]["matched_by"] == "frn"
+
+    def test_an_order_outranks_an_inferred_disappearance(self, warehouse, tmp_path):
+        # Disappearance needs two exports and cannot be dated to an order; a
+        # published notice can, so it must win.
+        frn = self._import(warehouse, tmp_path)
+        resolved = warehouse.resolve_provider(frn=frn)
+        assert "Robocall Mitigation Database" in resolved["provider_enforcement_basis"]
+        assert "per FCC DA-99-0001" in resolved["provider_enforcement_basis"]
+
+    def test_an_unnamed_provider_is_unaffected(self, warehouse, tmp_path):
+        self._import(warehouse, tmp_path)
+        assert warehouse.resolve_provider(frn="0009999999") is None
+
+    def test_the_signal_scores(self, warehouse, tmp_path):
+        from datetime import UTC, datetime
+
+        from phonenum_osint.models import PhoneEnrichment
+        from phonenum_osint.scoring import score_fraud
+
+        frn = self._import(warehouse, tmp_path)
+        resolved = warehouse.resolve_provider(frn=frn)
+        record = PhoneEnrichment(
+            e164="+12128675309", npa="212", nxx="867", block="5",
+            fetched_at=datetime.now(UTC),
+            **{k: v for k, v in resolved.items() if k != "provider_resolution"},
+        )
+        result = score_fraud(record)
+        assert "provider_enforcement" in {c.signal for c in result.contributions}
+
+
+class TestNumericLeadingNames:
+    """Companies whose names start with a number must survive an index column.
+
+    The index and the first word of "301 Communications LLC" look identical on
+    a line. Only the fact that an index counts upwards tells them apart, and
+    getting this wrong either truncates every such name or -- worse -- merges
+    all of them into one provider.
+    """
+
+    def test_an_index_is_stripped_but_the_name_keeps_its_number(self):
+        lines = [f"{i} {300 + i} Communications LLC" for i in range(1, 20)]
+        rows = parse_pdf(make_pdf([lines]), DOC)
+        found = names(rows)
+        assert "301 Communications LLC" in found
+        assert "319 Communications LLC" in found
+
+    def test_distinct_numeric_names_are_not_merged(self):
+        lines = [f"{i} {300 + i} Communications LLC" for i in range(1, 20)]
+        assert len(parse_pdf(make_pdf([lines]), DOC)) == 19
+
+    def test_without_an_index_the_leading_number_is_part_of_the_name(self):
+        # Numeric company names as they actually occur: not a run stepping by
+        # one, which is the only thing an index does.
+        real = ["360 Communications LLC", "8x8 Inc.", "911 Datamaster Inc.",
+                "123Net LLC", "20/20 Communications", "1-800-RECONEX Inc.",
+                "365 Data Centers", "24-7 Intouch Inc."]
+        lines = [f"{n}  00259{i:05d}" for i, n in enumerate(real, start=1)]
+        found = names(parse_pdf(make_pdf([lines]), DOC))
+        assert "360 Communications LLC" in found
+        assert "911 Datamaster Inc." in found
+        assert len(found) == len(real)
+
+    def test_prose_beginning_with_numbers_is_not_mined(self):
+        prose = [
+            "47 CFR 64.6305 requires each provider to certify compliance.",
+            "12 months after the effective date the Bureau will review.",
+            "3 providers responded to the Bureau's inquiry this quarter.",
+        ]
+        # Leading numbers that do not count upwards are not an index, so none
+        # of these lines is a table row.
+        with pytest.raises(BulkSchemaError, match="extracted only"):
+            parse_pdf(make_pdf([prose]), DOC)

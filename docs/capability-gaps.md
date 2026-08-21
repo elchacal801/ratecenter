@@ -116,10 +116,34 @@ Verified against the real 11,345-filing export: 40 simulated removals detected
 exactly, no false positives, still-listed providers correctly `False`. Storage
 is one row per listed FRN per export, ~11k rows a month.
 
-Scraping the PDF appendices would still add history from before the first
-snapshot, and would distinguish an FCC order from a voluntary exit. That
-remains open, and is now an enrichment of a working signal rather than the only
-way to get one.
+**The appendices themselves are now read too** (`import-enforcement`), which
+adds what disappearance cannot: actions from before the first snapshot, and
+attribution to a dated document rather than an inference. A published order
+outranks a disappearance in `provider_enforcement`.
+
+Extraction from prose documents is noisy, so the design assumes it. Two
+extractors merge per page (ruled tables; lines, for numbered lists and
+whitespace columns), every row keeps its page and source line, boilerplate is
+rejected by whole-line deny-list, and an extraction below the count the notice
+states is a hard failure rather than a short list — a silently empty appendix
+would read as "no providers were sanctioned".
+
+Two subtleties worth recording, both found by testing at scale rather than by
+reading the code:
+
+- Running both extractors doubled every row on ruled tables, because line
+  extraction reads the index column into the name and table extraction does
+  not. Deduplication is by FRN where present, and the index is stripped during
+  extraction instead.
+- Stripping a leading number to reconcile them collapsed every company whose
+  name begins with one: "301 Communications" and "302 Communications" became
+  the same provider. An index is now identified by stepping up in ones, which
+  no real set of numeric company names does.
+
+What is still missing is a URL for each notice. The direct attachment link is
+not derivable from a document number, and guessing would silently import the
+wrong document, so the shipped manifest carries the landing page in `notes` and
+leaves `url` blank for an analyst to fill in.
 
 ## 5. Complaint corpora — closed this session
 

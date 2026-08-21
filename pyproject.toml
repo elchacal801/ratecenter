@@ -37,11 +37,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Reading the FCC enforcement PDFs. Optional because it is the only feature
+# that needs it, and most of the tool never touches a PDF.
+pdf = [
+    "pdfplumber>=0.11",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
     "respx>=0.21",
     "ruff>=0.4",
+    "pdfplumber>=0.11",
+    # Builds the synthetic notices the PDF parser is tested against.
+    "reportlab>=4.0",
 ]
 
 [project.urls]

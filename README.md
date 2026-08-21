@@ -155,6 +155,31 @@ This is what fills `provider_enforcement`, the highest-weighted fraud signal (3.
 
 Storage is negligible — one row per listed FRN per export, about 11k rows a month.
 
+### `import-enforcement` — FCC orders from their PDF appendices
+
+`rmd-changes` detects a removal by watching a provider disappear, which works from your first snapshot forward and says nothing about the past. The orders themselves go back years — they are just published as PDF appendices to Enforcement Bureau public notices.
+
+```bash
+# Download a notice, then:
+phonenum-osint import-enforcement DA-24-1082.pdf
+phonenum-osint import-enforcement notice.pdf --action blocking_order --date 2023-05-08 --expect 185
+```
+
+A file named after its FCC document number picks up that notice's action, date, and stated provider count from the shipped manifest (`data/fcc_enforcement_documents.csv`) automatically. Anything else needs the flags.
+
+**These documents are not a dataset** — they are prose with a table bolted on, and the table's shape varies. Two extractors run over every page and merge: ruled-table extraction, and line extraction for numbered lists and whitespace-aligned columns. Verified against synthetic notices in six layouts at 1,203 rows each (ruled/unruled × index/no index × FRN/names-only), extracting all 1,203 with no boilerplate leakage in every one.
+
+Everything downstream assumes extraction is noisy:
+
+- **Every row keeps its page and the verbatim line it came from**, so a finding traces to a spot in the document.
+- **A short extraction is a hard failure, not a short list.** Below the count the notice states — or below 5 with no stated count — it raises. A silently empty appendix would read as "no providers were sanctioned", which is the opposite of the truth. A scanned PDF with no text layer says so and tells you to OCR it.
+- **Boilerplate is rejected by an explicit deny-list**, matched against whole lines, so `Appendix Telecom Holdings LLC` survives while `APPENDIX A` does not.
+- **An index column is identified by counting up in steps of one**, which is what keeps `360 Communications LLC` and `8x8 Inc.` intact.
+
+A published order outranks an inferred disappearance in `provider_enforcement`: it is dated, attributable to a document and page, and needs no second snapshot. The basis records how the provider was matched — **by FRN (exact), or by company name (not an exact identifier)** — so you can weigh a name match yourself.
+
+Needs the PDF extra: `pip install 'phonenum-osint[pdf]'`.
+
 ### `import-coords` — Rate-centre coordinates
 
 Neither NANPA bulk file carries coordinates, so a warehouse-served prefix has a rate-centre *name* and nothing to measure a distance against. Without them the geographic-inconsistency signal — a candidate claiming Denver whose number sits in a New York rate centre — reports itself as an uncollected input rather than as clean.
