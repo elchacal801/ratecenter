@@ -127,6 +127,38 @@ class FtcConfig(BaseModel):
         return bool(self.api_key)
 
 
+class AnthropicConfig(BaseModel):
+    """Reading published documents that are prose rather than tables.
+
+    Used only by enforcement discovery, only when asked for by flag, and only
+    ever on public government documents. No subject identifier is sent to it:
+    the appendix extractor is deterministic and stays that way, and what a
+    model is asked to do is classify a document and read a recipient out of a
+    sentence.
+
+    The model default is the current flagship rather than the cheapest option,
+    because a wrong provider in an enforcement table is worse than a slow one.
+    Both the model and the effort level are here to be changed.
+    """
+
+    api_key: str | None = None
+    model: str = "claude-opus-5"
+    # These documents are short and the questions are narrow, so the depth that
+    # matters for hard reasoning buys little here. Raise it if extraction on an
+    # unusual layout starts disagreeing with the document.
+    effort: str = "low"
+    max_tokens: int = 4096
+    # Published rates, USD per million tokens, so a run can report its cost
+    # rather than leaving it unmeasured. Update when pricing changes.
+    input_cost_per_mtok: float = 5.00
+    output_cost_per_mtok: float = 25.00
+
+    def is_available(self) -> bool:
+        import os
+
+        return bool(self.api_key or os.environ.get("ANTHROPIC_API_KEY"))
+
+
 class SourcesConfig(BaseModel):
     twilio: TwilioConfig = Field(default_factory=TwilioConfig)
     telnyx: TelnyxConfig = Field(default_factory=TelnyxConfig)
@@ -134,6 +166,7 @@ class SourcesConfig(BaseModel):
     ipqs: IpqsConfig = Field(default_factory=IpqsConfig)
     numverify: NumverifyConfig = Field(default_factory=NumverifyConfig)
     ftc: FtcConfig = Field(default_factory=FtcConfig)
+    anthropic: AnthropicConfig = Field(default_factory=AnthropicConfig)
 
 
 class RateLimitsConfig(BaseModel):

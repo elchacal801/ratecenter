@@ -1,5 +1,7 @@
 """End-to-end sync tests. Every download is mocked — nothing touches the network."""
 
+import pathlib
+
 import httpx
 import pytest
 import respx
@@ -276,3 +278,88 @@ class TestFailureIsolation:
         assert outcomes[0].status == "failed"
         assert "ocn" in outcomes[0].error
         assert warehouse.table_count("blocks") == 0
+
+
+def mock_manifest_documents(router):
+    """Serve the two documents the shipped manifest lists, from the fixtures."""
+    from phonenum_osint.bulk.fcc_enforcement import read_manifest, text_url_for
+
+    fixtures = pathlib.Path(__file__).parent / "fixtures" / "enforcement"
+    for doc in read_manifest():
+        path = fixtures / f"{doc.document_id}A1.txt"
+        router.get(text_url_for(doc.document_id)).mock(
+            return_value=httpx.Response(200, text=path.read_text(encoding="utf-8"))
+        )
+
+
+class TestEnforcementDiscoveryInSync:
+    """`sync --source fcc_enforcement` also looks for newly released documents.
+
+    The walk is free -- fetch plus a keyword pass -- so it belongs in the sync
+    that reads orders. Classification is not run here: it costs money, and
+    money is spent only when asked for by `discover-enforcement --classify llm`.
+    """
+
+    @respx.mock
+    async def test_a_new_document_mentioning_robocalls_is_read(self, warehouse):
+        from phonenum_osint.bulk import fcc_enforcement_discovery as disc
+
+        mock_all(respx.mock)
+        mock_manifest_documents(respx.mock)
+        # A walk resumes from the last number it recorded rather than starting
+        # at 1 every month, so the state has to be there for it to resume from.
+        warehouse.record_enforcement_document({
+            "document_id": "DA-26-499", "prefix": "DA", "year": 2026, "number": 499,
+            "url": "u", "matched_keywords": None, "classification": "unclassified",
+            "action": None, "action_date": None, "confidence": None, "reasoning": None,
+            "basis": "keywords", "recipients_found": 0, "rows_imported": 0,
+            "status": "not_relevant", "found_at": None,
+        })
+        order = (
+            "Federal Communications Commission DA 26-500\n"
+            "ORDER  Released: June 2, 2026\n"
+            "The Enforcement Bureau removes the providers listed in Appendix A from "
+            "the Robocall Mitigation Database under section 64.6305.\n"
+            "APPENDIX A\n"
+            "RMD0090001 Alpha Voice LLC\nRMD0090002 Beta Telecom Inc\n"
+            "RMD0090003 Gamma Networks\nRMD0090004 Delta Comms LLC\n"
+            "RMD0090005 Epsilon Voice\nRMD0090006 Zeta Telecom\n"
+        )
+        respx.mock.get(disc.text_url_for("DA-26-500")).mock(
+            return_value=httpx.Response(200, text=order)
+        )
+        respx.mock.get(url__startswith="https://docs.fcc.gov/").mock(
+            return_value=httpx.Response(200, content=b"<!DOCTYPE HTML><html></html>")
+        )
+        outcomes = await sync_datasets(
+            warehouse, ["fcc_enforcement"], discover=True
+        )
+        assert outcomes[0].status == "ok"
+        rows = warehouse.query(
+            "SELECT count(*) AS n FROM fcc_enforcement WHERE document_id = 'DA-26-500'"
+        )
+        assert rows[0]["n"] == 6
+        # And the walk remembers where it stopped, so the next run resumes.
+        assert warehouse.last_enforcement_document("DA", 2026) >= 500
+
+    @respx.mock
+    async def test_no_discover_walks_nothing(self, warehouse):
+        mock_all(respx.mock)
+        mock_manifest_documents(respx.mock)
+        walked = respx.mock.get(url__startswith="https://docs.fcc.gov/public/attachments/DA-26-")
+        await sync_datasets(warehouse, ["fcc_enforcement"], discover=False)
+        assert walked.call_count == 0
+
+    @respx.mock
+    async def test_a_failing_walk_does_not_cost_the_manifest_documents(self, warehouse):
+        # Discovery is an addition, not a dependency: if the walk breaks, the
+        # documents the manifest lists must still load.
+
+        mock_all(respx.mock)
+        mock_manifest_documents(respx.mock)
+        respx.mock.get(url__startswith="https://docs.fcc.gov/public/attachments/DA-26-").mock(
+            side_effect=httpx.ConnectError("walk is down")
+        )
+        outcomes = await sync_datasets(warehouse, ["fcc_enforcement"], discover=True)
+        assert outcomes[0].status == "ok"
+        assert warehouse.table_count("fcc_enforcement") > 0

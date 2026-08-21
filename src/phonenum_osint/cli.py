@@ -39,6 +39,9 @@ from phonenum_osint.verify import load_candidates, project_cost, select_by_band,
 from phonenum_osint.warehouse import Warehouse
 from phonenum_osint.bulk import DATASETS
 from phonenum_osint.bulk.rate_center_coords import load_from_file as load_coords
+from phonenum_osint.bulk import fcc_enforcement_discovery as discovery
+from phonenum_osint.llm import client_from_config as llm_client_from_config
+from phonenum_osint.http_client import create_client
 from phonenum_osint.bulk.fcc_enforcement import (
     ACTIONS,
     Document as EnforcementDocument,
@@ -340,6 +343,11 @@ def sync(
         "--from-file",
         help="Load a single named --source from this file instead of downloading it",
     ),
+    discover: bool = typer.Option(
+        True,
+        "--discover/--no-discover",
+        help="For fcc_enforcement: also walk for newly released documents",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Download NANPA/FCC bulk data into the local DuckDB warehouse.
@@ -393,6 +401,7 @@ def sync(
                 max_age_days=cfg.warehouse.max_age_days or DEFAULT_MAX_AGE_DAYS,
                 on_progress=on_progress,
                 from_file=from_file,
+                discover=discover,
             )
         )
         progress.update(task, completed=True, description="Sync complete")
@@ -504,6 +513,158 @@ def import_coords(
     if failures:
         raise typer.Exit(1)
     console.print(f"\n[green]Coordinates stored in {resolved_db}[/]")
+
+
+@app.command("discover-enforcement")
+def discover_enforcement(
+    year: Optional[int] = typer.Option(
+        None, "--year", help="Publication year to walk (default: the current one)"
+    ),
+    prefix: str = typer.Option(
+        "DA", "--prefix", help="Document series: DA (bureau) or FCC (Commission)"
+    ),
+    start: Optional[int] = typer.Option(
+        None, "--from", help="First document number (default: after the last one seen)"
+    ),
+    limit: Optional[int] = typer.Option(
+        None, "--limit", help="Stop after fetching this many documents"
+    ),
+    classify: str = typer.Option(
+        "keywords",
+        "--classify",
+        help="keywords (free, offline after fetch) or llm (opt-in, costs money)",
+    ),
+    do_import: bool = typer.Option(
+        False, "--import", help="Import what classification confirms as enforcement"
+    ),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Find FCC enforcement documents the manifest does not list yet.
+
+    There is no index to read: the FCC pages that list new releases answer
+    automated clients with 403. Documents themselves are served by number, so
+    this walks numbers upward from the last one already seen and keeps what
+    mentions robocalls.
+
+    `--classify keywords` is free and decides only whether a document is worth
+    a human's attention. `--classify llm` additionally asks a model what each
+    candidate is and reads recipients out of documents that name them in prose;
+    it needs an API key, costs money, and is never applied to an appendix --
+    those are extracted deterministically against an exact key.
+
+    Nothing about a subject is sent anywhere. The input is a published
+    government document.
+    """
+    _setup_logging(verbose)
+    cfg = get_config()
+    resolved_db = Path(db_path) if db_path else cfg.warehouse.db_path
+
+    if classify not in ("keywords", "llm"):
+        console.print(f"[red]--classify must be 'keywords' or 'llm', not {classify!r}[/]")
+        raise typer.Exit(2)
+
+    llm = None
+    if classify == "llm":
+        llm = llm_client_from_config(cfg)
+        if not llm.is_available():
+            console.print(
+                "[red]--classify llm needs an API key: set ANTHROPIC_API_KEY or "
+                "[sources.anthropic] api_key in config.toml[/]"
+            )
+            raise typer.Exit(2)
+
+    resolved_year = year or datetime.now(UTC).year
+
+    async def run() -> dict:
+        found: list = []
+        with Warehouse(resolved_db) as wh:
+            first = start
+            if first is None:
+                last_seen = wh.last_enforcement_document(prefix, resolved_year)
+                first = last_seen + 1 if last_seen else 1
+            console.print(
+                f"Walking {prefix}-{resolved_year % 100:02d} document numbers from "
+                f"{first}, classification: {classify}"
+            )
+            async with create_client() as client:
+                found = await discovery.walk(
+                    client, prefix=prefix, year=resolved_year, start=first, limit=limit
+                )
+                relevant = [c for c in found if c.is_relevant]
+                imported = 0
+                for candidate in relevant:
+                    if llm is not None:
+                        try:
+                            await discovery.classify(candidate, llm, client)
+                        except Exception as exc:
+                            console.print(
+                                f"  [yellow]{candidate.document_id}: classification "
+                                f"failed ({exc})[/]"
+                            )
+                            discovery.record(wh, candidate, status="classification_failed")
+                            continue
+                    rows = 0
+                    if do_import and candidate.classification == "enforcement":
+                        try:
+                            rows = discovery.import_candidate(wh, candidate)
+                            imported += rows
+                        except Exception as exc:
+                            console.print(
+                                f"  [yellow]{candidate.document_id}: import failed ({exc})[/]"
+                            )
+                            discovery.record(wh, candidate, status="import_failed")
+                            continue
+                    discovery.record(
+                        wh, candidate, rows_imported=rows,
+                        status="imported" if rows else "seen",
+                    )
+                # Every document that was fetched is recorded, so the next walk
+                # starts past it rather than paying for it again.
+                for candidate in found:
+                    if candidate not in relevant:
+                        discovery.record(wh, candidate, status="not_relevant")
+        return {"found": found, "imported": imported}
+
+    result = asyncio.run(run())
+    found = result["found"]
+    relevant = [c for c in found if c.is_relevant]
+
+    table = Table(title="Enforcement documents discovered")
+    table.add_column("Document", style="cyan")
+    table.add_column("Matched")
+    table.add_column("Class")
+    table.add_column("Action")
+    table.add_column("Named", justify="right")
+    for candidate in relevant:
+        table.add_row(
+            candidate.document_id,
+            ", ".join(candidate.matched_keywords[:2]) or "-",
+            candidate.classification,
+            candidate.action or "-",
+            str(len(candidate.recipients)),
+        )
+    if relevant:
+        console.print(table)
+    console.print()
+    console.print(
+        f"{len(found)} document(s) released, {len(relevant)} about robocalls, "
+        f"{result['imported']:,} row(s) imported."
+    )
+    if llm is not None:
+        cost = llm.usage.cost(
+            cfg.sources.anthropic.input_cost_per_mtok,
+            cfg.sources.anthropic.output_cost_per_mtok,
+        )
+        console.print(
+            f"Model: {llm.usage.calls} call(s), {llm.usage.input_tokens:,} in / "
+            f"{llm.usage.output_tokens:,} out, about ${cost:.2f}."
+        )
+    if relevant and not do_import:
+        console.print(
+            "[dim]Nothing was imported. Re-run with --import to load what "
+            "classification confirms.[/]"
+        )
 
 
 @app.command("import-enforcement")

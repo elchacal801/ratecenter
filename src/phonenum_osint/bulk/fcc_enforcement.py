@@ -659,8 +659,18 @@ async def resolve_url(client) -> str:
     return "manifest://fcc_enforcement_documents.csv"
 
 
-async def fetch_payload(client, url: str) -> Payload:
-    """Download every manifest document that has a URL.
+ACCEPTS_CONTEXT = True
+
+
+async def fetch_payload(client, url: str, *, warehouse=None, discover: bool = False) -> Payload:
+    """Download every manifest document, and anything new worth reading.
+
+    With a warehouse and `discover=True`, the document numbers released since
+    the last walk are checked first, and any that mention robocalls join the
+    manifest documents in this payload. Classification is not run here: that
+    costs money and belongs behind `discover-enforcement --classify llm`. What
+    happens here is free -- a walk and a keyword pass -- and what it finds is
+    extracted by the same deterministic extractor as everything else.
 
     Documents are concatenated with a header naming each one, so the payload
     stays a single hashable blob and `load` can attribute rows correctly.
@@ -670,8 +680,42 @@ async def fetch_payload(client, url: str) -> Payload:
     documents = read_manifest()
     if not documents:
         raise BulkSchemaError(NAME, "the enforcement manifest is empty")
+
+    discovered: list = []
+    if discover and warehouse is not None:
+        from phonenum_osint.bulk import fcc_enforcement_discovery as discovery
+
+        year = datetime.now(UTC).year
+        last = warehouse.last_enforcement_document("DA", year)
+        try:
+            found = await discovery.walk(
+                client, prefix="DA", year=year, start=last + 1 if last else 1,
+            )
+        except Exception as exc:
+            # Discovery failing must not cost the manifest documents.
+            logger.warning("%s: discovery walk failed (%s), continuing", NAME, exc)
+            found = []
+        for candidate in found:
+            discovery.record(
+                warehouse, candidate,
+                status="seen" if candidate.is_relevant else "not_relevant",
+            )
+            if candidate.is_relevant:
+                discovered.append(candidate)
+        if discovered:
+            logger.info(
+                "%s: %d newly released document(s) mention robocalls: %s",
+                NAME, len(discovered),
+                ", ".join(c.document_id for c in discovered[:5]),
+            )
+
     parts: list[bytes] = []
     downloaded = 0
+    for candidate in discovered:
+        parts.append(
+            candidate.document_id.encode() + b"\n" + candidate.text.encode("utf-8")
+        )
+        downloaded += len(candidate.text)
     for doc in documents:
         # The .txt rendering unless the manifest overrides it: text needs no
         # layout reconstruction, so it is both more reliable and cheaper.
@@ -696,7 +740,23 @@ def load(wh, payload: Payload, *, dry_run: bool = False) -> LoadResult:
     total = 0
     for part in payload.content.split(_SEPARATOR):
         document_id, _, content = part.partition(b"\n")
-        document = by_id.get(document_id.decode(errors="replace").strip())
+        doc_id = document_id.decode(errors="replace").strip()
+        document = by_id.get(doc_id)
+        if document is None and doc_id:
+            # Not in the manifest: this is a document the walk found. What is
+            # known about it lives in the discovery record rather than in the
+            # shipped file. Without a classification the kind of action is
+            # genuinely unknown, and "other" says that rather than guessing
+            # "removal" from the fact that it mentions robocalls.
+            found = wh.discovered_document(doc_id) if hasattr(wh, "discovered_document") else None
+            if found is not None:
+                document = Document(
+                    document_id=doc_id,
+                    action=found.get("action") or "other",
+                    action_date=found.get("action_date"),
+                    title=None,
+                    url=found.get("url"),
+                )
         if document is None or not content:
             continue
         rows = parse_document(

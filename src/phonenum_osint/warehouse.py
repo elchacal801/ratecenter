@@ -143,6 +143,18 @@ CREATE TABLE IF NOT EXISTS rate_center_coords (
     latitude DOUBLE, longitude DOUBLE, source VARCHAR, loaded_at TIMESTAMP
 );
 
+-- Documents the enforcement walk has looked at, so a later run starts where
+-- the last one stopped and so a decision about a document is auditable rather
+-- than repeated. One row per document number actually released.
+CREATE TABLE IF NOT EXISTS enforcement_documents (
+    document_id VARCHAR, prefix VARCHAR, year INTEGER, number INTEGER,
+    url VARCHAR, matched_keywords VARCHAR,
+    classification VARCHAR, action VARCHAR, action_date DATE,
+    confidence DOUBLE, reasoning VARCHAR, basis VARCHAR,
+    recipients_found INTEGER, rows_imported INTEGER,
+    status VARCHAR, found_at TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS sync_log (
     source VARCHAR, url VARCHAR, fetched_at TIMESTAMP,
     row_count BIGINT, content_hash VARCHAR, bytes BIGINT, duration_ms BIGINT,
@@ -1130,6 +1142,71 @@ class Warehouse:
             "checked_at": latest["snapshot_at"],
             "snapshots": self.rmd_snapshot_count(),
         }
+
+    # --- enforcement document discovery ---
+
+    def record_enforcement_document(self, row: dict) -> None:
+        """Record what a walk found, replacing any earlier verdict on it.
+
+        Re-recorded rather than appended, so re-running a walk with
+        classification turned on upgrades the row instead of leaving two
+        disagreeing verdicts about one document.
+        """
+        self.con.execute(
+            "DELETE FROM enforcement_documents WHERE document_id = ?",
+            [row["document_id"]],
+        )
+        self.con.execute(
+            "INSERT INTO enforcement_documents (document_id, prefix, year, number, "
+            "url, matched_keywords, classification, action, action_date, confidence, "
+            "reasoning, basis, recipients_found, rows_imported, status, found_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [
+                row["document_id"], row.get("prefix"), row.get("year"), row.get("number"),
+                row.get("url"), row.get("matched_keywords"), row.get("classification"),
+                row.get("action"), row.get("action_date"), row.get("confidence"),
+                row.get("reasoning"), row.get("basis"), row.get("recipients_found", 0),
+                row.get("rows_imported", 0), row.get("status", "seen"), row.get("found_at"),
+            ],
+        )
+
+    def last_enforcement_document(self, prefix: str, year: int) -> int:
+        """The highest document number already walked for this prefix and year.
+
+        Zero when none has been, so a first walk starts at the beginning and a
+        later one resumes rather than re-fetching what it already read.
+        """
+        rows = self.query(
+            "SELECT max(number) AS n FROM enforcement_documents "
+            "WHERE prefix = ? AND year = ?",
+            [prefix, year],
+        )
+        return int(rows[0]["n"]) if rows and rows[0]["n"] is not None else 0
+
+    def discovered_document(self, document_id: str) -> dict | None:
+        """What the walk decided about one document, if it has seen it."""
+        rows = self.query(
+            "SELECT * FROM enforcement_documents WHERE document_id = ?", [document_id]
+        )
+        return rows[0] if rows else None
+
+    def discovered_documents(
+        self, *, classification: str | None = None, limit: int = 100
+    ) -> list[dict]:
+        """What the walk has looked at, newest first.
+
+        Distinct from `enforcement_documents()`, which reports the notices
+        whose providers have been imported: this is the walk's own record of
+        which document numbers were fetched and what was decided about them.
+        """
+        sql = "SELECT * FROM enforcement_documents"
+        params: list = []
+        if classification:
+            sql += " WHERE classification = ?"
+            params.append(classification)
+        sql += " ORDER BY year DESC, number DESC LIMIT ?"
+        params.append(limit)
+        return self.query(sql, params)
 
     # --- LocalCallingGuide prefix data ---
 

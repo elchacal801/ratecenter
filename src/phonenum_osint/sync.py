@@ -73,6 +73,7 @@ async def sync_datasets(
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
     on_progress: Callable[[str], None] | None = None,
     from_file: Path | None = None,
+    discover: bool = True,
 ) -> list[SyncOutcome]:
     """Fetch and load each dataset.
 
@@ -135,7 +136,16 @@ async def sync_datasets(
                     url = await module.resolve_url(client)
 
                     progress(f"{name}: downloading")
-                    payload = await module.fetch_payload(client, url)
+                    # A dataset that reads published documents needs to know
+                    # what has already been read, so it is handed the warehouse
+                    # and whether discovery was asked for. Everything else keeps
+                    # the two-argument protocol it has always had.
+                    if getattr(module, "ACCEPTS_CONTEXT", False):
+                        payload = await module.fetch_payload(
+                            client, url, warehouse=wh, discover=discover
+                        )
+                    else:
+                        payload = await module.fetch_payload(client, url)
                 digest = payload.content_hash
 
                 if not force and not dry_run and digest == wh.last_content_hash(name):
