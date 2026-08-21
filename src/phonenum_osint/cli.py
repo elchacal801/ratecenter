@@ -536,7 +536,7 @@ def import_enforcement(
     the warehouse started taking RMD snapshots.
 
     Matching a document to its manifest entry is by document ID, so
-    `DA-24-1082.txt` picks up that notice's action, date, and expected row
+    `DA-25-737A1.txt` picks up that notice's action, date, and expected row
     count automatically. Anything not in the manifest needs the flags.
 
     Run with no arguments to load the shipped cease-and-desist recipient list,

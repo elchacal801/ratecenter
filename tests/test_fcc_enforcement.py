@@ -236,8 +236,23 @@ class TestManifest:
         assert str(by_id["DA-25-694"].action_date) == "2025-08-06"
 
     def test_a_stated_count_becomes_a_floor(self):
+        stated = Document(
+            document_id="DA-00-0000", action="removal", action_date=None,
+            expected_rows=1203,
+        )
+        assert stated.min_rows > 100
+
+    def test_the_second_real_order_is_in_the_manifest(self):
         by_id = {d.document_id: d for d in read_manifest()}
-        assert by_id["DA-24-1082"].min_rows > 100
+        assert by_id["DA-25-737"].action == "removal"
+        assert str(by_id["DA-25-737"].action_date) == "2025-08-25"
+
+    def test_documents_with_no_provider_list_are_not_shipped(self):
+        # Two were satellite licensing notices, one a press release, one a
+        # notice naming a single provider in prose. Each was fetched and read
+        # before being dropped; the file records why.
+        shipped = {d.document_id for d in read_manifest()}
+        assert not shipped & {"DA-24-1082", "DA-23-1047", "DOC-414073", "DA-24-1081"}
 
     def test_an_unknown_action_falls_back_to_other(self, tmp_path):
         path = tmp_path / "m.csv"
