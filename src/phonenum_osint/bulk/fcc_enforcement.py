@@ -99,9 +99,36 @@ _MAX_NAME_WORDS = 12
 # LLC") stays under the threshold.
 _FUNCTION_WORDS = re.compile(
     r"\b(?:the|this|that|these|those|of|and|to|for|with|by|from|which|shall|"
-    r"must|has|have|had|is|are|was|were|been|its|their|our|not|any|each|such)\b"
+    r"must|has|have|had|is|are|was|were|been|its|their|our|not|any|each|such)\b",
+    re.I,
 )
 _MAX_FUNCTION_WORDS = 2
+
+# The rest of what a body paragraph or a footnote looks like. Grammar alone let
+# nine lines through on the two real orders -- "Id.", "See 47 CFR § 64.6305(g).",
+# "Under the amended rule, voice service providers, gateway providers, and
+# non-gateway" -- because a capitalised first word is not a lowercase function
+# word and a citation has no function words at all.
+#
+# These apply only to a candidate carrying neither an RMD filing ID nor an FRN.
+# A row with an exact key is an appendix entry whatever its grammar, and
+# second-guessing it would lose real providers.
+_CITATION_ONLY = re.compile(r"^(?:id|ibid)\.?$", re.I)
+_CITATION_OPENER = re.compile(
+    r"^(?:see\s+also|but\s+see|see|accord|compare|cf\.|e\.g\.|i\.e\.)\b", re.I
+)
+_CITATION_MARKER = re.compile(
+    r"(?:\bsupra\b|\binfra\b|\bparas?\.|\bnotes?\s+\d|§|\bC\.?\s?F\.?\s?R\.?\b|"
+    r"\bU\.?\s?S\.?\s?C\.?\b|\bFCC\s+Rcd\b|\bslip\s+op\b)",
+    re.I,
+)
+# Two sentences on one line: "...obligations.  Section 64.6305". No company
+# name carries a sentence boundary.
+_SENTENCE_BREAK = re.compile(r"[.!?]\s+[A-Z]")
+# A comma-heavy long line is a sentence or a citation string. A company name
+# reaches one comma ("Kall8, Inc."); it does not reach two at this length.
+_PROSE_COMMAS = 2
+_PROSE_WORDS = 8
 
 # Below this, extraction is assumed to have failed rather than to have found a
 # genuinely tiny appendix. Overridable per document in the manifest.
@@ -160,8 +187,34 @@ def _require_pdfplumber():
     return pdfplumber
 
 
-def _clean_name(raw: str | None) -> str | None:
-    """Trim a candidate provider name, or reject it."""
+def _is_prose(name: str) -> str | None:
+    """Why this line is body text rather than a provider, or None if it is not.
+
+    Returns the reason so the rejection can be logged: a dropped row has to be
+    accountable, and "which line, and on what grounds" is what makes it so.
+    """
+    if _CITATION_ONLY.match(name):
+        return "citation"
+    if _CITATION_OPENER.match(name):
+        return "citation opener"
+    if _CITATION_MARKER.search(name):
+        return "citation marker"
+    if _SENTENCE_BREAK.search(name):
+        return "sentence boundary"
+    if name.count(",") >= _PROSE_COMMAS and len(name.split()) >= _PROSE_WORDS:
+        return "comma-heavy prose"
+    return None
+
+
+def _clean_name(raw: str | None, *, has_identifier: bool = False) -> str | None:
+    """Trim a candidate provider name, or reject it.
+
+    `has_identifier` says the row carries an RMD filing ID or an FRN. Those
+    rows keep their name as the document wrote it: the grammar tests exist to
+    tell prose from a name when there is no key to settle it, and applying
+    them to a keyed row only discards the name of a provider already known to
+    be in the appendix.
+    """
     if not raw:
         return None
     name = re.sub(r"\s+", " ", str(raw)).strip()
@@ -183,8 +236,13 @@ def _clean_name(raw: str | None) -> str | None:
         return None
     if len(name.split()) > _MAX_NAME_WORDS:
         return None
+    if has_identifier:
+        return name
     if len(_FUNCTION_WORDS.findall(name)) > _MAX_FUNCTION_WORDS:
-        logger.debug("Rejecting prose-shaped candidate: %r", name[:60])
+        logger.info("%s: rejected prose-shaped candidate: %r", NAME, name[:80])
+        return None
+    if reason := _is_prose(name):
+        logger.info("%s: rejected %s, not a provider: %r", NAME, reason, name[:80])
         return None
     return name
 
@@ -219,7 +277,11 @@ def _rows_from_table(table: list[list[str | None]]) -> list[_Candidate]:
         rmd_id, frn = _identifiers(joined)
         # The name is the longest cell that survives cleaning: column order
         # varies between documents, so position cannot be relied on.
-        names = [n for n in (_clean_name(c) for c in cells if c) if n]
+        names = [
+            n for n in
+            (_clean_name(c, has_identifier=bool(rmd_id or frn)) for c in cells if c)
+            if n
+        ]
         if not names and not rmd_id:
             continue
         found.append(_Candidate(
@@ -276,7 +338,7 @@ def _rows_from_lines(text: str) -> list[_Candidate]:
         else:
             continue
 
-        name = _clean_name(raw)
+        name = _clean_name(raw, has_identifier=bool(rmd_id or frn))
         # An identifier with no name is still a real entry: the DA 25-694
         # appendix ends with several. Recording the ID with a null company is
         # right; dropping the row would understate the order.

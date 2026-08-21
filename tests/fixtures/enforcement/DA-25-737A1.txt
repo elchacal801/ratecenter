@@ -1,0 +1,3078 @@
+                        Federal Communications Commission            DA 25-737 
+
+                                  Before the 
+                        Federal Communications Commission 
+                             Washington, D.C. 20554 
+ 
+ 
+In the Matter of                        )     
+                                        )     
+                                        )     
+Robocall Mitigation Database Filers     )          EB-TCD-25-000385901 
+                                         
+ 
+                                   ORDER 
+                                        
+ 
+Adopted: August 25, 2025                                Released: August 25, 2025 
+ 
+By the Acting Chief, Enforcement Bureau: 
+ 
+I.    INTRODUCTION 
+      1.    By this Order, the Enforcement Bureau (Bureau) of the Federal Communications 
+Commission (Commission or FCC) removes the Robocall Mitigation Database (RMD) certifications of 
+the companies (each, a Company; collectively, the Companies) identified in Appendix A.  Each 
+Company’s RMD certification is deficient because:  (a) a robocall mitigation plan was not provided or the 
+plan lacks information required to be submitted by February 26, 2024; and (b) the certification lacks 
+information required by that same date.  On December 10, 2024, the Bureau issued an Order affording the 
+Companies a final opportunity to cure the deficiencies in their RMD certifications and notify the Bureau 
+that the deficiencies have been cured; or to file a response with sufficient explanation for why the Bureau 
+should not remove the Company’s certification from the RMD.2  The Companies failed to do either.  
+Removal of a Company’s certification from the RMD requires all intermediate providers and voice 
+service providers to cease accepting all calls directly from the Company.3  The Companies identified 
+in Appendix A shall not re-file an RMD certification without the prior approval of the FCC’s Wireline 
+Competition Bureau (WCB) and the Bureau.   
+II.   BACKGROUND 
+      2.    The FCC established the RMD in 2020 to promote transparency and effective robocall 
+mitigation.4  On March 16, 2023, the Commission adopted amendments to section 64.6305 of its rules in 
+the Sixth Caller ID Authentication Order that enhanced the information requirements for RMD 
+certifications and expanded the obligation to submit a robocall mitigation plan for new and existing 
+filers.5  On May 18, 2023, the Commission adopted additional amendments to section 64.6305 in the 
+Seventh Call Blocking Order that required all providers to include a commitment to respond fully to 
+                         
+1 The investigation began under EB-TCD-24-00036891 and was subsequently assigned File No. EB-TCD-25-
+00038590.  Any future correspondence with the Commission concerning this matter should reflect the new case 
+number.  
+2 See 2,411 Robocall Mitigation Database Filers, 39 FCC Rcd 13318, 13318, para. 1 (EB 2024) (Show Cause 
+Order). 
+3 See 47 CFR § 64.6305(g).  
+4 Call Authentication Trust Anchor, WC Docket No. 17-97, Second Report and Order, 36 FCC Rcd 1859, 1902, 
+para. 82 (2020) (Second Caller ID Authentication Order).  
+5 See Call Authentication Trust Anchor, WC Docket No. 17-97, Sixth Report and Order and Further Notice of 
+Proposed Rulemaking, 38 FCC Rcd 2573, 2592-2601, paras. 36-52 (2023) (Sixth Caller ID Authentication Order). 
+ 
+
+                        Federal Communications Commission            DA 25-737 
+
+traceback requests within 24 hours in their RMD certifications.6  Both of these rule amendments took 
+effect on February 26, 2024, and required all existing filers to update their RMD certifications to provide 
+the newly-required information and updated robocall mitigation plans by that same date.7   
+      3.    Under the amended rule, voice service providers, gateway providers, and non-gateway 
+intermediate providers8 must submit several pieces of information in their RMD certifications.  First, a 
+provider must certify that all calls that it originates on its network are subject to a robocall mitigation 
+program, that any prior certification has not been removed by Commission action and it has not been 
+prohibited from filing in the RMD, and whether it has fully, partially, or not implemented 
+STIR/SHAKEN on the Internet Protocol portions of its network.9  Second, the provider must upload a 
+robocall mitigation plan that describes the specific reasonable steps the provider has taken to avoid 
+originating, carrying, or processing illegal robocall traffic as part of its robocall mitigation program based 
+on the role(s) it serves in the call chain,10 including:  (a) a description of the affirmative, effective 
+measures it is taking to prevent new and renewing customers from originating illegal robocalls (if it is a 
+voice service provider); (b) a description of any call analytic system(s) that it utilizes, including those 
+operated by a third-party vendor; and (c) a description of the procedures it is using to know its upstream 
+providers.11  Third, the provider must provide its business name, address, and other identifying 
+information, including contact information for a person responsible for addressing robocall mitigation-
+related issues, and its principals, affiliates, subsidiaries, and parent companies.12  Fourth, the provider 
+must include certain other information, including:  (a) the role it is playing in the call chain; (b) detailed 
+information supporting any claimed STIR/SHAKEN implementation extension or exemption; (c) a 
+statement whether it or any affiliated entity has been subject to a Commission or other law enforcement 
+agency action or investigation in the prior two years due to suspected involvement with illegal robocalling 
+or spoofing, or due to a deficiency in its RMD certification; and (d) the provider’s commitment to respond 
+fully to traceback requests within 24 hours.13   
+
+
+                         
+6 Advanced Methods to Target and Eliminate Unlawful Robocalls, Call Authentication Trust Anchor, CG Docket 
+No. 17-59, WC Docket No. 17-97, Seventh Report and Order in CG Docket 17-59 and WC Docket 17-97, Eighth 
+Further Notice of Proposed Rulemaking in CG Docket 17-59, and Third Notice of Inquiry in CG Docket 17-59, 38 
+FCC Rcd 5404, 5422, para. 52 (2023) (Seventh Report and Order). 
+7 See Wireline Competition Bureau Announces Robocall Mitigation Database Filing Deadlines and Instructions and 
+Additional Compliance Dates, WC Docket No. 17-97, Public Notice, 39 FCC Rcd 383, 383-87 (WCB 2024) (RMD 
+Public Notice); Advanced Methods to Target and Eliminate Unlawful Robocalls, Call Authentication Trust Anchor, 
+89 Fed. Reg. 4833, 4833 (Jan. 25, 2024) (establishing February 26, 2024 as the effective date for the amendments to 
+section 64.6305) (Seventh Report and Order Effective Date).   
+8 The Sixth Caller ID Authentication Order amended section 64.6305 to require non-gateway intermediate providers 
+to file certifications in the RMD for the first time.  See 47 CFR § 64.6305(f); Sixth Caller ID Authentication Order, 
+38 FCC Rcd at 2593, para. 38; RMD Public Notice, 39 FCC Rcd at 384.   
+9 47 CFR §§ 64.6305(d)(1), (e)(1), (f)(1); Sixth Caller ID Authentication Order, 38 FCC Rcd at 2595, 2597, paras. 
+42, 46; RMD Public Notice, 39 FCC Rcd at 385.   
+10 See Sixth Caller ID Authentication Order, 38 FCC Rcd at 2593, para. 39; RMD Public Notice, 39 FCC Rcd at 
+385, 388. 
+11 47 CFR §§ 64.6305(d)(2)(ii), (e)(2)(ii), (f)(2)(ii); Sixth Caller ID Authentication Order, supra note 5,  at 2593-95, 
+paras. 40-41; RMD Public Notice, 39 FCC Rcd at 386-87.  
+12 47 CFR §§ 64.6305(d)(4), (e)(4), (f)(4); Sixth Caller ID Authentication Order, supra note 5, at 2595-96, 2597, 
+2599, paras. 42-43, 46, 48; RMD Public Notice, 39 FCC Rcd at 385-86. 
+13 47 CFR §§ 64.6305(d)(2)(i), (iii), (iv), 64.6305(e)(2)(i), (iii), (iv), 64.6305(f)(2)(i), (iii), (iv); Sixth Caller ID 
+Authentication Order, supra note 5, at 2596-99, paras. 43-47; RMD Public Notice, supra note 7, at 385-86. 
+                                      2 
+
+                        Federal Communications Commission            DA 25-737 
+
+      4.    The Bureau may remove a certification from the RMD that is deficient.14  To do so, the 
+Commission first contacts the provider, notifying it that its certification is deficient, explaining the nature 
+of the deficiency, and giving the provider an opportunity to cure the deficiency.15  If the provider fails to 
+cure the deficiency, the Bureau will release an order finding that a provider’s certification is deficient 
+based on the available evidence and direct the provider to cure the deficiency in its certification within 14 
+days, and notify the Bureau that the deficiency has been cured, or explain why the Bureau should not 
+remove the Company’s certification from the RMD.16  If the provider fails to cure the deficiency or 
+provide a sufficient explanation why its certification is not deficient within that 14-day period, the Bureau 
+will release an order removing the provider’s certification from the RMD.17 
+      5.    Following the February 26, 2024 effective date of the amended RMD requirements,18 
+WCB conducted a review of certifications in the RMD and identified providers that failed to update their 
+RMD certifications (including their robocall mitigation plans) with the required information by the 
+deadline.19  WCB notified each Company on March 29, 2024, that its certification was noncompliant with 
+section 64.6305 because the Company had failed to submit an updated RMD certification and updated 
+robocall mitigation plan by the February 26, 2024 deadline.20  WCB’s notification informed each 
+Company that it “must submit an updated certification and updated robocall mitigation plan in the 
+Robocall Mitigation Database by Monday, April 29, 2024.”21  After this second deadline, the Companies 
+still had not updated their RMD certifications and robocall mitigation plans with the required information; 
+as a result, WCB referred each Company to the Bureau to initiate removal proceedings.  
+      6.    On December 10, 2024, the Bureau released the Show Cause Order, which required the 
+2,411 providers listed in Appendix A to that Order (including all of the Companies) to cure their 
+deficiencies and notify the Bureau of the same, or inform the Bureau why they should not be removed 
+from the RMD within 14 days of publication of a summary of the Show Cause Order in the Federal 
+Register.22  On December 17, 2024, the summary of the Show Cause Order was published in the Federal 
+Register.23  Accordingly, the deadline to comply with the Show Cause Order was December 31, 2024.24  
+The Bureau and WCB received responses from some of the companies listed in the Show Cause Order.  
+On August 6, the Bureau released an Order removing 185 providers listed in the Show Cause Order from 
+
+                         
+14 47 CFR § 0.111(a)(28)(i); see Second Caller ID Authentication Order, supra note 4, at 1902-1903, para. 83 (voice 
+service provider certifications); Advanced Methods to Target and Eliminate Unlawful Robocalls, Call 
+Authentication Trust Anchor, CG Docket No. 17-59, WC Docket No. 17-97, Sixth Report and Order in CG Docket 
+No. 17-59, Fifth Report and Order in WC Docket No. 17-97, Order on Reconsideration in WC Docket No. 17-97, 
+Order, Seventh Further Notice of Proposed Rulemaking in CG Docket No. 17-59, and Fifth Further Notice of 
+Proposed Rulemaking in WC Docket No. 17-97, 37 FCC Rcd 6865, 6882, para. 40 (2022) (addressing gateway 
+provider certifications); Sixth Caller ID Authentication Order, supra note 5, at 2602-2603, paras. 56-57 (addressing 
+non-gateway intermediate provider certifications).   
+15 Sixth Caller ID Authentication Order, supra note 5, at 2604, para. 60. 
+16 Id.  
+17 Id. 
+18 See Seventh Report and Order Effective Date, supra note 7, at 4833 (establishing February 26, 2024, as the 
+effective date for the amendments to section 64.6305). 
+19 Id.  
+20 Email from Robocall Mitigation Database Team (Mar. 29, 2024) (on file in EB-TCD-24-00036891).   
+21 Id.  
+22 See Show Cause Order, supra note 2, 13318, 13321, paras. 1, 8. 
+23 In the Matter of 2,411 Robocall Mitigation Database Filers, 89 Fed. Reg. 102144 (Dec. 17, 2024).  
+24 See id. 
+                                      3 
+
+                        Federal Communications Commission            DA 25-737 
+
+the RMD based on their deficient certifications.25  As of August 22, 2025, the providers listed in 
+Appendix A to this Order are still missing the required information in their certifications.  
+III.  DISCUSSION 
+      7.    The Bureau finds that the Companies listed in Appendix A have deficient RMD 
+certifications because they failed to update their certifications with the required information.  Despite 
+receiving an email notification from WCB informing the Company that its RMD certification was 
+noncompliant, and an order from the Bureau to cure the deficiency or explain why the Company should 
+not be removed,26 each Company listed in Appendix A failed to take remedial measures.  Therefore, the 
+Companies’ RMD filings are deficient and warrant removal.   
+      8.    We remove the certifications of the Companies identified in Appendix A from the RMD 
+as of the release date of this Order.  All intermediate providers and voice service providers must cease 
+accepting traffic directly from the Companies within two business days of the release date of this 
+Order.27  The Companies shall not refile in the RMD unless and until both WCB and the Bureau consent. 
+IV.   ORDERING CLAUSES 
+      9.    Accordingly, IT IS ORDERED that, pursuant to sections 4(i), 4(j), 227(e), 227b, 251(e), 
+and 403 of the Communications Act of 1934, as amended, 47 U.S.C. §§ 154(i), 154(j), 227(e), 227b, 
+251(e), and 403, and sections 0.111, 0.311, 1.1, and 64.6305 of the Commission’s rules, 47 CFR §§ 
+0.111, 0.311, 1.1, and 64.6305, this Order is ADOPTED.   
+      10.   IT IS FURTHER ORDERED that the Companies listed in Appendix A are 
+IMMEDIATELY REMOVED from the Robocall Mitigation Database as of the release date of this 
+Order. 
+      11.   IT IS FURTHER ORDERED that within two business days of the release of this order 
+all intermediate providers and voice service providers MUST CEASE ACCEPTING TRAFFIC 
+DIRECTLY FROM THE COMPANIES LISTED IN APPENDIX A. 
+      12.   IT IS FURTHER ORDERED that pursuant to section 1.102(b) of the Commission’s 
+rules, 47 CFR § 1.102(b), this Order SHALL BE EFFECTIVE upon release.  
+      13.   IT IS FURTHER ORDERED that each Company listed in Appendix A shall not refile 
+in the Robocall Mitigation Database unless and until both the Wireline Competition Bureau and the 
+Enforcement Bureau consent.  
+      14.   IT IS FURTHER ORDERED that copies of this Order shall be sent by email to the 
+robocall mitigation contact (as certified in the RMD) for each Company listed in Appendix A. 
+       
+       
+       
+       
+       
+
+                         
+25 See Robocall Mitigation Database Filers, EB-TCD-24-00036891, Order, DA 25-694, 2025 WL 2253753 at *1 
+(EB Aug. 6, 2025); id. at *4, App. A (listing the 185 removed providers).  The Order also noted that the 185 
+providers “have transmitted suspected illegal robocalls as either an originating or gateway provider” and that, in 
+addition, many “have failed to respond to traceback requests.”  Id. at *2, para. 7. 
+26 See supra note 20; Show Cause Order, supra note 2, at 13322, 13323, para. 13 & App. A. 
+27 See 47 CFR § 64.6305(g); Sixth Caller ID Authentication Order, supra note 5, at 2603, para. 58; Global UC Inc, 
+Removal Order, 37 FCC Rcd 13376, 13379, para. 8 (EB 2022). 
+                                      4 
+
+Federal Communications Commission            DA 25-737 
+
+            FEDERAL COMMUNICATIONS COMMISSION 
+                    
+                    
+                    
+       
+            Patrick Webre 
+            Acting Chief  
+            Enforcement Bureau 
+ 
+
+
+              5 
+
+
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0002887                Call One, Inc. 
+
+
+RMD0002890                Tampa VoIP LLC 
+
+
+RMD0002939                Sharp Media Group, LLC 
+
+
+RMD0002948                Strongcord Infrastructure Systems Management, LLC 
+
+
+RMD0003186                Community Cable & Broadband, Inc. 
+
+
+RMD0003296                Cloud4 Inc 
+
+
+RMD0003298                iLOKA Inc. dba NewCloud Networks 
+
+
+RMD0003305                Belhaven Cable TV 
+
+
+RMD0003349                Ambient Telephonics, LLC 
+
+
+RMD0003357                Wildix, Inc. 
+
+
+RMD0003484                DFJB,LLC 
+
+
+RMD0003545                DCP Services,Inc 
+
+
+RMD0003569                Netcom VOIP Solutions, LLC 
+
+
+RMD0003636                CND Acquisition Corp 
+
+
+                                      7 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0003641                Missouri Telecom, Inc. 
+
+
+RMD0003770                Voixhub LLC 
+
+
+RMD0003855                TeleMessage 
+
+
+RMD0003893                Chatmoss Cablevision, Inc. 
+
+
+RMD0003953                Vertex Telecom, Inc 
+
+
+RMD0003961                Truly Technologies, Inc 
+
+
+RMD0004013                community cable and broadband l l c 
+
+
+RMD0004029                Bel Air Internet 
+
+
+RMD0004108                Anuvu Operations LLC 
+
+
+RMD0004339                Trailwave Fiber, Inc. 
+
+
+RMD0004395                NewCore Wireless 
+
+
+RMD0004416                KGT LLC 
+
+
+RMD0004437                Klozer INC 
+
+
+RMD0004461                SKYNET TELECOM, LLC 
+
+
+                                      8 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0004469                Multiphone Latin America, Inc 
+
+
+RMD0004474                Harris Broadband LP 
+
+
+RMD0004521                Innovare, LLC 
+
+
+RMD0004526                LYCOM COMMUNICATIONS INC. 
+
+
+RMD0004546                Boomsourcing, LLC 
+
+
+RMD0004576                Cloud Call Center PBX Solutions, LLC 
+
+
+RMD0004612                Tech Friends, Inc. 
+
+
+RMD0004617                Agility Communications Group. LLC 
+
+
+RMD0004629                Long Distance Access Inc. 
+
+
+RMD0004645                Nexel Technologies Corporation 
+
+
+RMD0004647                Llamada Real Inc. 
+
+
+RMD0004651                Ragz Internet Inc. 
+
+
+RMD0004672                Teksync Technologies, Inc. 
+
+
+RMD0004676                Vergx LLC 
+
+
+                                      9 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0004682                Horizon Cable TV, Inc. 
+
+
+RMD0004703                Broad Sky Networks LLC 
+
+
+RMD0004708                Sandwich Isles Communications, Inc. 
+
+
+RMD0004713                Tenny Journal Communications, Inc. 
+
+
+RMD0004717                Optical Telecommunications Inc. 
+
+
+RMD0004730                Alto Networks LLC 
+
+
+RMD0004752                SECURE UICC 
+
+
+RMD0004762                VC Dreams USA, LLC DBA Strategic IT Partners 
+
+
+RMD0004763                Lone Pine Communications 
+
+
+RMD0004782                Multiple Investors LLC 
+
+
+RMD0004784                Discount CLEC Services Corporation 
+
+
+RMD0004817                Principle Telecom LLC dba Fluent Voice Networks 
+
+
+RMD0004845                Telcom Savvy, LLC 
+
+
+RMD0004847                Total Technologies, LLC 
+
+
+                                      10 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0004875                Double Eagle Communication Corp 
+
+
+RMD0004882                Zeribs Telecom LLC 
+
+
+RMD0004948                Sun Star Telecom Corp. 
+
+
+RMD0004975                International Telnet, Inc. 
+
+
+RMD0004998                Fenero io Inc 
+
+
+RMD0005012                Quonix Solutions, LLC 
+
+
+RMD0005028                DEMOPOLIS CATV CO. 
+
+
+RMD0005048                0026223164 
+
+
+RMD0005051                Setson LLC 
+
+
+RMD0005053                Aero North Communications, Inc. 
+
+
+RMD0005094                Optus Networks Pty Limited 
+
+
+RMD0005115                onyx us telecom llc 
+
+
+RMD0005164                lecsvoip llc 
+
+
+RMD0005177                Kaminski Engineering and Management 
+
+
+                                      11 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0005180                Gen-Tech Support, LLC 
+
+
+RMD0005217                JLA Communications, Inc   dba Corporate Answer 
+
+
+RMD0005223                Data Cube Systems, Inc 
+
+
+RMD0005279                Monster Broadband 
+
+
+RMD0005280                Innova Fast Group LLC 
+
+
+RMD0005311                LowerCostCalls 
+
+
+RMD0005329                MichTel LLC 
+
+
+RMD0005330                Load2Go 
+
+
+RMD0005336                SupportCloud 
+
+
+RMD0005340                Government Marketplace LLC 
+
+
+RMD0005349                SureTel LLC 
+
+
+RMD0005399                IPPBX LLC 
+
+
+RMD0005401                SPSA LLC 
+
+
+RMD0005402                ASL Services Holdings, LLC 
+
+
+                                      12 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0005405                Mediamatic Inc 
+
+
+RMD0005408                Public Telephone Company 
+
+
+RMD0005416                BluegrassNet 
+
+
+RMD0005424                Zoe Communications Inc. 
+
+
+RMD0005436                Pig Voice 
+
+
+RMD0005439                FINANCIAL AND MANAGEMENT CORP. OF USA 
+
+
+RMD0005475                Skycom Healthcare 
+
+
+RMD0005477                360TechLLC dba Brewtech 
+
+
+RMD0005479                Integration Technologies 
+
+
+RMD0005496                Integritek Holdings LLC 
+
+
+RMD0005497                Besttier LLC 
+
+
+RMD0005513                Taler 
+
+
+RMD0005518                KW Corporation Inc 
+
+
+RMD0005554                24/7 Networks, LLC 
+
+
+                                      13 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0005570                Teltech Systems, Inc. 
+
+
+RMD0005592                RoofX 
+
+
+RMD0005598                Palmer Diversified Ventures, Inc. 
+
+
+RMD0005602                UT&T LLC 
+
+
+RMD0005608                Island IT Solutions, LLC 
+
+
+RMD0005615                Netacom 
+
+
+RMD0005634                Key Carrier Management Services LLC 
+
+
+RMD0005644                CloudNet Management LLC 
+
+
+RMD0005656                Jack Bradford Consulting 
+
+
+RMD0005673                Reachme.com Inc 
+
+
+RMD0005680                Blaze Management, LLC 
+
+
+RMD0005685                PARISH COMMUNICATIONS 
+
+
+RMD0005688                Pollyvoice, LLC 
+
+
+RMD0005700                ITLogix, LLC 
+
+
+                                      14 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0005701                Leap Network Inc 
+
+
+RMD0005710                UniVision Incorporated 
+
+
+RMD0005713                Full Suite Communications LP 
+
+
+RMD0005718                BlueTel 
+
+
+RMD0005731                Teltrex 
+
+
+RMD0005734                North Florida Communications 
+
+
+RMD0005738                Tru Mobility, Inc. 
+
+
+RMD0005745                TELXP 
+
+
+RMD0005757                Foxtel PBX 
+
+
+RMD0005759                TSI 
+
+
+RMD0005760                Surpport Services Group 
+
+
+RMD0005763                Seiontec Systems, LLC 
+
+
+RMD0005778                Allegiant Networks, LLC 
+
+
+                                      15 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0005790                Global VoIP Inc 
+
+
+RMD0005792                TRUEWAY IT, LLC 
+
+
+RMD0005799                Call Universal Inc. 
+
+
+RMD0005809                SPARK I/T Services LLC 
+
+
+RMD0005818                Carrier Exchange, Inc. 
+
+
+RMD0005839                Acrosonic Corporation 
+
+
+RMD0005855                WAN Communications, Inc 
+
+
+RMD0005860                Invinovo inc. 
+
+
+RMD0005863                903 Broadband 
+
+
+RMD0005879                Network Advantage LLC 
+
+
+RMD0005885                America Internet & Communications 
+
+
+RMD0005890                CCTSG LLC 
+
+
+RMD0005912                Datahouse Technology, LLC 
+
+
+RMD0005915                ZipCrunch LLC 
+
+
+                                      16 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0005956                NETCOM Business IT Solutions 
+
+
+RMD0005965                Mindsprint 
+
+
+RMD0005974                48TELCOM, LLC 
+
+
+RMD0006000                Spectrum Business Technologies 
+
+
+RMD0006006                Jingler Networks LLC 
+
+
+RMD0006007                Disaster Networks 
+
+
+RMD0006009                TekCollect 
+
+
+RMD0006044                CrossTalk Solutions, LLC 
+
+
+RMD0006069                Zoom Telcom, LLC 
+
+
+RMD0006079                TalkCycle LLC 
+
+
+RMD0006106                Amerassist A/R 
+
+
+RMD0006134                inGen Industries 
+
+
+RMD0006140                Dedicated IT, LLC 
+
+
+RMD0006141                DiRAD Technologies, Inc. 
+
+
+                                      17 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0006142                CFX BUSINESS SOLUTIONS INC 
+
+
+RMD0006144                NETVOIX INC 
+
+
+RMD0006175                Premier Satellite 
+
+
+RMD0006183                Gipe Enterprises, Inc 
+
+
+RMD0006185                Good Sound Co 
+
+
+RMD0006194                Clearstream LLC 
+
+
+RMD0006238                TransAmerican Computer Consulting, LLC 
+
+
+RMD0006265                Boyd Systems 
+
+
+RMD0006267                MummaGraphics, Inc d/b/a Cool PBX Networks 
+
+
+RMD0006298                Xpro Networks LLC 
+
+
+RMD0006306                Local Access LLC 
+
+
+RMD0006313                Sunset HB 
+
+
+RMD0006322                Blitz Telecom Services LLC 
+
+
+RMD0006332                Caller-IP 
+
+
+                                      18 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0006335                OnSiteIn90 LLC 
+
+
+RMD0006337                Cable Systems LLC 
+
+
+RMD0006370                Columbia Industries Inc 
+
+
+RMD0006392                Opex Communications Inc 
+
+
+RMD0006397                Skywire Technologies & Consulting 
+
+
+RMD0006416                Phonicview inc 
+
+
+RMD0006422                Telegia Communications Inc. 
+
+
+RMD0006441                Telenet International, LLC. 
+
+
+RMD0006442                Segment Wireless LLC 
+
+
+RMD0006446                JuJu Bell LLC 
+
+
+RMD0006447                Zaplee 
+
+
+RMD0006451                Keep in Touch Systems, Inc. 
+
+
+RMD0006468                Beneffy Corp. 
+
+
+RMD0006471                Voip Ease, LLC 
+
+
+                                      19 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0006472                Tullahoma Utilities Board 
+
+
+RMD0006474                Ntiva, Inc 
+
+
+RMD0006475                Intelisys 
+
+
+RMD0006483                AmeriFirst 
+
+
+RMD0006484                Red Barn Technology Group 
+
+
+RMD0006488                KJONGSys LLC 
+
+
+RMD0006493                BSDTELECOM 
+
+
+RMD0006503                Vivial Mobile 
+
+
+RMD0006505                Solvast Corporation 
+
+
+RMD0006515                ISN Global Enterprises, Inc. dba CallTok 
+
+
+RMD0006520                netDirective Technologies, Inc. 
+
+
+RMD0006525                Priorpoint LLC 
+
+
+RMD0006537                Vogtmann Engineering Inc 
+
+
+RMD0006552                Technology Solutions of MI 
+
+
+                                      20 
+
+                        Federal Communications Commission            DA 25-737 
+
+RMD0006554                Infostructure Inc 
+
+
+RMD0006558                Virtual Voice Versatility, LLC 
+
+
+RMD0006563                Team ITS, LLC 
+
+
+RMD0006564                Business Telephone Innovation LLC. 
+
+
+RMD0006569                Varietel Communications, LLC DBA IT Unite Technologies 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      21 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      22 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      23 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      24 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      25 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      26 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                          Network 
+
+
+
+
+
+
+
+
+
+
+
+                                      27 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      28 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      29 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      30 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      31 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      32 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      33 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      34 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      35 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      36 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      37 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      38 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      39 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      40 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      41 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      42 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      43 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      44 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+                          Services 
+
+                          Consulting 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      45 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      46 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      47 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      48 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      49 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      50 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      51 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      52 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      53 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      54 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      55 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      56 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      57 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      58 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      59 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      60 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      61 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      62 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      63 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      64 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      65 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      66 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      67 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      68 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      69 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      70 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      71 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      72 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      73 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      74 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      75 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      76 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      77 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      78 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      79 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      80 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      81 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      82 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      83 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      84 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      85 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      86 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      87 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      88 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+                   
+
+
+ Database Number                         Business Name 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      89 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      90 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                      91 
+
+                        Federal Communications Commission            DA 25-737 
+
+
+
+                                     
+
+
+                                      92 

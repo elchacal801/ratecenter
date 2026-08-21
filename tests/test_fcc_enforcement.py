@@ -36,6 +36,21 @@ DOC = Document(
 )
 
 
+def _appendix_around(line: str) -> str:
+    """One candidate line, in the shape a real appendix puts it in."""
+    head = """APPENDIX A
+Removed Providers
+RMD0007721              Voltexeo
+RMD0007827              Nettalk Voice Inc
+"""
+    tail = """
+RMD0008017              MS TEL Corp.
+RMD0008063              Guentha Teknical
+RMD0008172              Zealous Services LLC
+"""
+    return head + line + tail
+
+
 def make_pdf(pages: list[list[str]]) -> bytes:
     """A text PDF, one list of lines per page."""
     buffer = io.BytesIO()
@@ -347,6 +362,97 @@ class TestEnforcementSignal:
         )
         result = score_fraud(record)
         assert "provider_enforcement" in {c.signal for c in result.contributions}
+
+
+class TestProseAndCitations:
+    """Lines from the body of an order are not providers.
+
+    Every string here was extracted as a provider from a real document before
+    the filter existed: two from DA 25-694 and seven from DA 25-737. They have
+    no RMD ID and no FRN, so they could only ever have matched a provider by
+    company name -- which is exactly how a footnote becomes an enforcement
+    record against a real company.
+
+    A candidate carrying an identifier is never subject to this: an RMD filing
+    ID is an exact key, and second-guessing it on grammar would lose real rows.
+    """
+
+    PROSE = [
+        "3.    Under the amended rule, voice service providers, gateway providers, and non-gateway",
+        "9.    Additionally, we remind all providers of their RMD obligations.  Section 64.6305",
+        "4.  The investigation began under EB-TCD-24-00036891 and was subsequently assigned File",
+    ]
+    CITATIONS = [
+        "5.  See 47 CFR § 64.6305(g).",
+        "6.  Id.",
+        "7.  See id.",
+        "8.  Sixth Caller ID Authentication Order, supra note 5, at 2604, para. 60.",
+        "9.  See Show Cause Order, supra note 2, 13318, 13321, paras. 1, 8.",
+    ]
+
+    @pytest.mark.parametrize("line", PROSE + CITATIONS)
+    def test_it_is_not_extracted_as_a_provider(self, line):
+        rows = parse_text(_appendix_around(line), DOC)
+        companies = [r["company"] for r in rows if r["company"]]
+        assert not any(line.split(".", 1)[1].strip()[:20] in (c or "") for c in companies)
+
+    @pytest.mark.parametrize("line", PROSE + CITATIONS)
+    def test_the_rejection_is_logged_not_silent(self, line, caplog):
+        with caplog.at_level("INFO"):
+            parse_text(_appendix_around(line), DOC)
+        assert "rejected" in caplog.text.lower()
+
+    def test_a_real_provider_on_a_numbered_line_still_lands(self):
+        rows = parse_text(_appendix_around("7.  Voltexeo Communications LLC"), DOC)
+        assert "Voltexeo Communications LLC" in [r["company"] for r in rows]
+
+    def test_a_name_with_an_identifier_is_never_second_guessed(self):
+        # Grammar is not applied to a row that carries an exact key, however
+        # sentence-shaped the rest of the line looks.
+        rows = parse_text(
+            _appendix_around("RMD0009999  The Voice of the People and Company"), DOC
+        )
+        by_id = {r["rmd_id"]: r["company"] for r in rows}
+        assert by_id["RMD0009999"] == "The Voice of the People and Company"
+
+
+class TestSecondRealOrder:
+    """DA 25-737, the 25 August 2025 removal -- the largest real appendix.
+
+    Committed truncated to the first 200 entries; the published document
+    carries 1,190. It parsed without a code change, which is the evidence that
+    the extractor generalises past the one document it was built on.
+    """
+
+    FIXTURE = (
+        __import__("pathlib").Path(__file__).parent
+        / "fixtures" / "enforcement" / "DA-25-737A1.txt"
+    )
+    DOC = Document(
+        document_id="DA-25-737",
+        action="removal",
+        action_date=__import__("datetime").date(2025, 8, 25),
+        title="Robocall Mitigation Database removals",
+        expected_rows=None,
+    )
+
+    def rows(self):
+        return parse_text(self.FIXTURE.read_text(encoding="utf-8"), self.DOC)
+
+    def test_every_appendix_entry_is_extracted(self):
+        rows = self.rows()
+        assert len(rows) == 200
+        assert all(r["rmd_id"] for r in rows)
+
+    def test_no_footnote_or_paragraph_becomes_a_provider(self):
+        companies = [(r["company"] or "") for r in self.rows()]
+        assert not any(c.startswith(("See ", "Id.", "Under the amended")) for c in companies)
+        assert not any("supra" in c or "CFR" in c for c in companies)
+
+    def test_names_are_captured_alongside_the_id(self):
+        by_id = {r["rmd_id"]: r["company"] for r in self.rows()}
+        assert by_id["RMD0002887"] == "Call One, Inc."
+        assert by_id["RMD0002948"] == "Strongcord Infrastructure Systems Management, LLC"
 
 
 class TestNumericLeadingNames:
