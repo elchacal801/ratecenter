@@ -69,6 +69,7 @@ jobs:
       - name: Load rate-centre coordinates from the Census gazetteer
         env:
           PHONENUM_OSINT_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+        shell: bash
         run: |
           base=https://www2.census.gov/geo/docs/maps-data/data/gazetteer
           year=$(date -u +%Y)
@@ -81,8 +82,13 @@ jobs:
               break
             fi
           done
-          unzip -o place.zip && unzip -o cousubs.zip || true
-          phonenum-osint import-coords *_Gaz_place_national.txt *_Gaz_cousubs_national.txt
+          unzip -o place.zip
+          unzip -o cousubs.zip || echo "No county-subdivision file; places alone is fine"
+          # Only pass files that exist: an unexpanded glob would be a hard failure,
+          # and the places file on its own is already the bulk of the coverage.
+          shopt -s nullglob
+          files=(*_Gaz_place_national.txt *_Gaz_cousubs_national.txt)
+          phonenum-osint import-coords "${files[@]}"
 
       - name: Report what landed
         env:
