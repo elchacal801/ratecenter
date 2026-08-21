@@ -129,11 +129,9 @@ phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_nation
    improve the *name* bridge but not give FRNs.
 3. **FTC DNC daily bulk files are not ingested.** They would add complaint
    velocity at corpus scale rather than per-number through the API.
-4. **`sim_swap` results are stored but not scored.** SIM-swap recency is an
-   account-takeover signal and neither current scorer is the right home for it.
-5. **Enforcement notices before 2021** are not in the manifest. Add rows as you
+4. **Enforcement notices before 2021** are not in the manifest. Add rows as you
    find them; the `.txt` URL derives from the document number.
-6. **Four 2024 cease-and-desist notices name no recipient** in the FCC index
+5. **Four 2024 cease-and-desist notices name no recipient** in the FCC index
    link text and are deliberately absent from
    `data/fcc_cease_and_desist.csv` rather than guessed. The individual letters
    would name them.

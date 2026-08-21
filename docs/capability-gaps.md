@@ -266,8 +266,12 @@ rather than losing carrier and CNAM as collateral. Each record reports which
 packages actually returned data.
 
 `sim_swap` results are stored (`sim_swap_last_date`, `sim_swap_period`,
-`sim_swap_in_period`) but not yet scored — SIM-swap recency is an
-account-takeover signal and neither current scorer is the right home for it.
+`sim_swap_in_period`) and scored: `sim_swap_recent` is a fraud signal, true
+when the carrier reports a swap inside the queried window or within
+`scoring.sim_swap_recent_days`. It sits with fraud rather than with synthetic
+identity because a swap is an account-takeover tell — evidence of interference
+with a real line, not of a line built to look new. When the package returns
+nothing, the signal reports `missing_inputs` rather than a clean zero.
 
 Still unrequested: `sms_pumping_risk` (free for North American numbers) and
 `identity_match` (~$0.10, case-by-case).

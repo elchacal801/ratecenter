@@ -5,6 +5,46 @@ Enrich US/CA phone numbers with carrier, rate-center, fraud scoring, spam reputa
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
+## How it works
+
+Most authoritative US telecom data is a free bulk download. Pull it once into a local DuckDB warehouse and "what is this number" becomes a SQL join instead of a network call. Paid sources stop being a first pass and become selective verification of what the local joins already flagged.
+
+```mermaid
+flowchart LR
+    subgraph PUB["Public bulk data - free, no key, no disclosure"]
+        direction TB
+        N1["NANPA blocks<br/>1.4M thousands-blocks"]
+        N2["NANPA CO codes<br/>205K prefixes"]
+        F1["FCC RMD<br/>11.4K filings"]
+        F2["FCC Form 499<br/>20.7K filers"]
+        F3["FCC complaints<br/>1.8M rows"]
+        F4["FCC enforcement<br/>orders + C and D letters"]
+        L1["LocalCallingGuide<br/>231K prefixes<br/>LATA, coords, switch"]
+    end
+    PUB -->|"sync"| WH[("DuckDB warehouse<br/>~400 MB, on your machine")]
+    WH -->|"local joins only"| REC["Enriched record<br/>rate centre - LATA - coordinates<br/>block carrier - corporate entity<br/>enforcement - complaint density"]
+    REC --> SC["Two independent scores"]
+    REC -.->|"flagged subset only"| PAID["Opt-in network tiers<br/>Telnyx LRN ~$0.0015<br/>Twilio LTI ~$0.008"]
+    PAID -.->|"verified fields<br/>+ disclosure logged"| REC
+```
+
+Everything left of the dotted line runs offline. Crossing it transmits the subject's number, so it is gated behind `--allow-network` or naming the source explicitly, and every crossing is recorded per number in the output.
+
+### Working a list of numbers
+
+```mermaid
+flowchart TD
+    A["numbers.txt<br/>the whole list"] --> B["enrich<br/>free, offline, discloses nothing"]
+    B --> C["investigate / graph<br/>shared block, rate centre,<br/>carrier, LATA, corporate parent"]
+    B --> D["per-number bands<br/>fraud + synthetic identity<br/>each with its own coverage"]
+    C --> E["verify-sample<br/>select by band, project cost"]
+    D --> E
+    E --> F["paid dips on the flagged<br/>subset only"]
+```
+
+Run stage one over the entire list — it costs nothing and sends nothing. The set-level view is what a list buys you: eight numbers sitting in blocks held by one OCN that appears in a 2025 removal order is a finding no single lookup can see.
+
+
 ## Install
 
 ```bash
@@ -24,27 +64,37 @@ pip install -e ".[dev]"
 Nothing below needs an API key, and nothing below sends a number anywhere.
 
 ```bash
-# 1. Build the local warehouse (NANPA + FCC bulk data, ~30 min first run)
+# 1. Build the local warehouse (NANPA + FCC bulk files, a few minutes)
 phonenum-osint sync
 
-# 2. Load rate-centre coordinates, so the geographic signal can score
+# 2. Add LATA, the switch, and true rate-centre coordinates.
+#    ~16 minutes, deliberately slow, monthly at most.
+phonenum-osint sync --source lcg_prefixes
+
+# 3. Load the published enforcement orders and the cease-and-desist list
+phonenum-osint sync --source fcc_enforcement
+
+# 4. Confirm what is loaded and which sources are configured
+phonenum-osint config
+
+# 5. Score a number, or a list, entirely offline
+phonenum-osint enrich --number "218-552-5559"
+phonenum-osint enrich -i candidates.txt --claimed-location "Denver, CO"
+
+# 6. Correlate a set of targets against each other
+phonenum-osint investigate -i targets.txt -o report.json
+```
+
+Steps 1 to 3 are the whole setup, and on a measured run they produce a ~400 MB warehouse: 1.4M thousands-blocks, 205k prefixes, 11.4k RMD filings, 20.7k Form 499 filers, 1.8M complaints, 231k LCG prefixes, 1,363 enforcement rows. Everything after them is a local join.
+
+If the crawl in step 2 is not an option, the Census gazetteer is the fallback — it reaches 78.2% of prefixes where the crawl reaches 99.9% of the in-service ones, and the two can both be loaded:
+
+```bash
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_cousubs_national.zip
 unzip -o '2025_Gaz_*.zip'
 phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
-
-# 3. Confirm what is loaded and which sources are configured
-phonenum-osint config
-
-# 4. Score a number, or a list, entirely offline
-phonenum-osint enrich --number "218-552-5559"
-phonenum-osint enrich -i candidates.txt --claimed-location "Denver, CO"
-
-# 5. Correlate a set of targets against each other
-phonenum-osint investigate -i targets.txt -o report.json
 ```
-
-Steps 1 and 2 are the whole setup. Everything after them is a local join.
 
 ### Adding paid sources
 
@@ -108,11 +158,14 @@ Every run prints what it will disclose before it starts, and the per-number `dis
 Download the authoritative NANPA and FCC bulk files into a local DuckDB warehouse. Once synced, carrier and block lookups are local joins: instant, reproducible, and they disclose nothing to a third party.
 
 ```bash
-phonenum-osint sync                          # all four datasets
+phonenum-osint sync                          # the five government bulk files
 phonenum-osint sync --source fcc_rmd         # one dataset (repeatable, comma-tolerant)
 phonenum-osint sync --force                  # ignore freshness, re-download
 phonenum-osint sync --dry-run                # fetch, map columns, write nothing
+phonenum-osint sync --source fcc_rmd --from-file rmd.csv   # load a copy saved by hand
 ```
+
+`--from-file` exists because a publisher can refuse an automated client: the RMD welcome page answers httpx and curl alike with 403 whatever User-Agent they send. The export itself is fetched from the endpoint that serves it, and `--from-file` is the fallback for the next host that does this. It takes exactly one `--source`, and the path it read is recorded in `sync_log` the way a download URL would be.
 
 | Dataset | Source | Rows | Join key |
 |---|---|---|---|
@@ -121,19 +174,36 @@ phonenum-osint sync --dry-run                # fetch, map columns, write nothing
 | `fcc_rmd` | FCC Robocall Mitigation Database | ~11k | FRN |
 | `fcc_499` | FCC Form 499 filer database | ~21k | FRN (CORESID) |
 | `fcc_complaints` | FCC consumer complaints — unwanted calls | ~1.8M | number |
-| `lcg_prefixes` | LocalCallingGuide prefix data (opt-in crawl) | ~205k | NPA-NXX |
+| `lcg_prefixes` | LocalCallingGuide prefix data (opt-in crawl) | ~231k | NPA-NXX |
+| `fcc_enforcement` | Published FCC orders + cease-and-desist list (opt-in) | ~1.4k | RMD filing ID, FRN, name |
 
-`lcg_prefixes` is **not** in the default set and must be asked for by name (or with `--source all`):
+`lcg_prefixes` and `fcc_enforcement` are **not** in the default set and must be asked for by name (or with `--source all`). The crawl is hundreds of requests against a free community service; the enforcement loader reads published orders, where a layout it does not understand is a hard failure by design. Neither belongs in a routine refresh that happens by typing `sync`:
 
 ```bash
 phonenum-osint sync --source lcg_prefixes
 ```
 
-It is the only free source carrying **LATA** and **true rate-centre coordinates**, neither of which appears in any NANPA bulk file — so it closes both remaining gaps in the local data outright. It crawls by area code rather than by prefix, which is ~350 requests instead of ~205,000, and runs them one at a time with a delay, honouring robots.txt. LocalCallingGuide is a free service run for the community: **do not run this more often than monthly**, which is also more often than LERG data actually changes. The shipped GitHub Actions workflow schedules it monthly for exactly that reason.
+It is the only free source carrying **LATA** and **true rate-centre coordinates**, neither of which appears in any NANPA bulk file — so it closes both remaining gaps in the local data outright. It crawls by area code rather than by prefix, which is ~455 requests instead of ~205,000, and runs them one at a time with a delay, honouring robots.txt. LocalCallingGuide is a free service run for the community: **do not run this more often than monthly**, which is also more often than LERG data actually changes. The shipped GitHub Actions workflow schedules it monthly for exactly that reason.
 
 Once synced, `lata`, `switch_clli`, and `ilec_ocn` are served from the warehouse, and its prefix-keyed coordinates outrank anything `import-coords` loaded — a gazetteer only ever offers the coordinates of a place whose *name* matches, where LCG gives the rate centre's own.
 
 Datasets are skipped when the last successful sync is under 30 days old (`warehouse.max_age_days`) or when the downloaded content hash is unchanged. Each attempt is recorded in a `sync_log` table; `phonenum-osint config` shows per-dataset freshness.
+
+### Where `provider_enforcement` gets its basis
+
+Three independent routes reach the same signal, and the record always says which one answered.
+
+```mermaid
+flowchart TD
+    O["Published removal order<br/>appendix of RMD filing IDs<br/>DA 25-694: 137 - DA 25-737: 1,190"] -->|"exact key: filing_id"| PE
+    C["Cease-and-desist letters<br/>36 recipients, 2021-2024<br/>company name only"] -->|"normalized name"| PE
+    S1["RMD export, month N"] --> D{"diff"}
+    S2["RMD export, month N+1"] --> D
+    D -->|"FRN present, then absent"| PE["provider_enforcement"]
+    PE --> B["provider_enforcement_basis<br/>which route, which document,<br/>which date - the analyst concludes"]
+```
+
+A published order outranks a disappearance: it is dated, attributable, and reaches back before your first snapshot. A disappearance needs two exports before it can say anything at all, which is why the signal reports *uncollected* rather than clean until then.
 
 ### `rmd-changes` — Enforcement by disappearance
 
@@ -266,6 +336,17 @@ Fraud investigation and DPRK IT-worker detection want **opposite** signals from 
 
 - **`fraud_score`** — evidence of abuse: complaint count and velocity, subject concentration, block-level complaint density, declared enforcement exposure, foreign provider, and the spoofing indicator (seen as a Caller ID number but never as a callback number).
 - **`synthetic_identity_score`** — evidence of provisioning for deception: non-fixed VoIP line type, a rate centre inconsistent with the claimed residence, a recently assigned block, an OCN belonging to a known VoIP wholesaler, and absence signals (no CNAM, no business listing, no complaint history).
+
+
+```mermaid
+flowchart LR
+    R["one enriched record"] --> FR["fraud_score<br/>evidence of abuse"]
+    R --> SY["synthetic_identity_score<br/>evidence of deliberate cleanliness"]
+    FR --> FRS["complaint_velocity - complaint_count<br/>block_complaint_density - spoofing_indicator<br/>provider_enforcement - provider_foreign<br/>sim_swap_recent - subject_concentration<br/>sms_pumping_risk - line_unreachable"]
+    SY --> SYS["non_fixed_voip - recent_assignment - voip_wholesaler<br/>no_cnam - no_business_listing - no_complaint_history<br/>no_sim_history - geographic_inconsistency<br/>state_mismatch - line_inactive"]
+```
+
+Note the polarity: a long complaint history raises `fraud_score`, while *no* complaint history raises `synthetic_identity_score`. The same fact pushes opposite ways, which is why collapsing them into one number would make a purpose-built clean number look good.
 
 ```bash
 phonenum-osint enrich -i targets.txt --claimed-location "Denver, CO"
@@ -527,6 +608,18 @@ Or use a `.env` file — see [.env.example](.env.example) for the template.
   filled by the opt-in `lcg_prefixes` crawl, or approximated for coordinates
   by `import-coords`. Without either, both are reported as uncollected rather
   than guessed.
+- **`www.fcc.gov` refuses automated clients.** It answers httpx and curl alike
+  with 403 whatever User-Agent they send. Documents themselves are unaffected —
+  `docs.fcc.gov`, `apps.fcc.gov` and `opendata.fcc.gov` all serve normally, and
+  the RMD export is fetched from the endpoint that actually serves it. What is
+  affected is *discovery*: the index pages that list new enforcement orders and
+  new cease-and-desist letters live on the blocked host, so new documents are
+  added to the manifest by hand.
+- **`provider_enforcement` needs two RMD exports** before a disappearance can be
+  detected. Until then it reports uncollected, never clean; `config` prints the
+  snapshot count. Published orders fill the gap backwards.
+- **Scoring weights are uncalibrated.** They are starting points, not thresholds
+  validated against a labelled corpus.
 
 ## Development
 
