@@ -21,16 +21,52 @@ pip install -e ".[dev]"
 
 ## Quick Start
 
+Nothing below needs an API key, and nothing below sends a number anywhere.
+
 ```bash
-# Enrich a single number (free sources only, no API keys needed)
-phonenum-osint enrich --number "218-552-5559"
+# 1. Build the local warehouse (NANPA + FCC bulk data, ~30 min first run)
+phonenum-osint sync
 
-# Enrich from a file
-phonenum-osint enrich --input numbers.txt --output results.jsonl
+# 2. Load rate-centre coordinates, so the geographic signal can score
+curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip
+curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_cousubs_national.zip
+unzip -o '2025_Gaz_*.zip'
+phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
 
-# Check which sources are configured
+# 3. Confirm what is loaded and which sources are configured
 phonenum-osint config
+
+# 4. Score a number, or a list, entirely offline
+phonenum-osint enrich --number "218-552-5559"
+phonenum-osint enrich -i candidates.txt --claimed-location "Denver, CO"
+
+# 5. Correlate a set of targets against each other
+phonenum-osint investigate -i targets.txt -o report.json
 ```
+
+Steps 1 and 2 are the whole setup. Everything after them is a local join.
+
+### Adding paid sources
+
+Paid sources are **selective verification of what the local joins already flagged**, never a first pass. Add them in this order — each one buys a signal the previous tier cannot see:
+
+| Tier | Source | Cost | What it adds that nothing free can |
+|---|---|---|---|
+| 1 | `TELNYX_API_KEY` | ~$0.0015/number | The switch **actually serving** the number today, plus ported flag and current SPID. Porting away from the original block assignee is the one discrepancy the warehouse structurally cannot see. |
+| 2 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` | ~$0.008/number | Line Type Intelligence. **`non_fixed_voip` is the highest-weighted synthetic-identity signal (3.0)** and no free source reports line type — this is the single biggest lift for DPRK detection. |
+| 3 | (same Twilio key) | ~$0.01/number | Caller Name (CNAM), feeding the `no_cnam` signal. The free `freecnam` dip runs first and a hit skips the paid call. |
+| 4 | `IPQS_API_KEY`, `NUMVERIFY_API_KEY`, `FTC_DATA_GOV_API_KEY` | free tiers | Fraud score, VoIP/prepaid flags, basic validation, per-number DNC complaints. Largely redundant with tiers 1–3 and the warehouse, so lowest priority. |
+
+```bash
+export TELNYX_API_KEY=...
+export TWILIO_ACCOUNT_SID=...  TWILIO_AUTH_TOKEN=...
+export IPQS_API_KEY=...  NUMVERIFY_API_KEY=...  FTC_DATA_GOV_API_KEY=...
+phonenum-osint config          # confirms which keys resolved, never prints them
+```
+
+Keys can also live in `~/.phonenum-osint/config.toml` (see [Configuration](#configuration)). For Twilio, request entitlement for `line_status` and `sim_swap` separately — an un-approved account has the **whole** request rejected, not just the package, which is why a denied package is dropped and the lookup retried with the rest.
+
+Once keys are set, nothing changes until you ask for it: `enrich` is still offline by default. Use `--allow-network`, or run `verify-sample`, which selects by score band and prints the projected spend before it dips anything.
 
 ## Commands
 
