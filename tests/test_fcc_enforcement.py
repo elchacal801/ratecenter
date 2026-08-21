@@ -379,6 +379,35 @@ class TestEnforcementSignal:
         assert "provider_enforcement" in {c.signal for c in result.contributions}
 
 
+class TestSyncRegistration:
+    """`sync --source fcc_enforcement` has to name something.
+
+    The module implements the dataset protocol -- resolve_url, fetch_payload,
+    load, TABLE -- but was never registered, so the command the manifest and
+    the setup notes both tell an operator to run answered "unknown source".
+    """
+
+    def test_it_is_a_named_sync_source(self):
+        from phonenum_osint.bulk import DATASETS
+        from phonenum_osint.sync import resolve_sources
+
+        assert "fcc_enforcement" in DATASETS
+        assert resolve_sources(["fcc_enforcement"]) == ["fcc_enforcement"]
+
+    def test_a_bare_sync_does_not_read_orders(self):
+        # Reading published orders is a deliberate act: a layout this does not
+        # understand is a hard failure, and that does not belong in the
+        # routine refresh of the bulk files.
+        from phonenum_osint.bulk import DEFAULT_DATASETS
+
+        assert "fcc_enforcement" not in DEFAULT_DATASETS
+
+    def test_all_includes_it(self):
+        from phonenum_osint.sync import resolve_sources
+
+        assert "fcc_enforcement" in resolve_sources(["all"])
+
+
 class TestProseAndCitations:
     """Lines from the body of an order are not providers.
 

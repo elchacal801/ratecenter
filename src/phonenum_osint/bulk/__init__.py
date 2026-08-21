@@ -82,6 +82,7 @@ def extract_single_member(data: bytes, dataset: str) -> tuple[str, bytes]:
 from phonenum_osint.bulk import (  # noqa: E402
     fcc_499,
     fcc_complaints,
+    fcc_enforcement,
     fcc_rmd,
     lcg_prefixes,
     nanpa_blocks,
@@ -95,13 +96,22 @@ DATASETS = {
     fcc_499.NAME: fcc_499,
     fcc_complaints.NAME: fcc_complaints,
     lcg_prefixes.NAME: lcg_prefixes,
+    fcc_enforcement.NAME: fcc_enforcement,
 }
 
 # Datasets a bare `sync` runs. Everything here is a single bulk file from a
-# government publisher. `lcg_prefixes` is deliberately excluded: it is hundreds
-# of requests against a free community service, so it has to be asked for by
-# name (or with `--source all`) rather than happening to anyone who types sync.
-DEFAULT_DATASETS = tuple(n for n in DATASETS if n != lcg_prefixes.NAME)
+# government publisher.
+#
+# `lcg_prefixes` is deliberately excluded: it is hundreds of requests against a
+# free community service, so it has to be asked for by name (or with
+# `--source all`) rather than happening to anyone who types sync.
+#
+# `fcc_enforcement` is excluded for a different reason: it reads published
+# orders rather than a dataset, and a document whose layout is not understood
+# is a hard failure by design. That belongs in a deliberate run, not in the
+# routine refresh of the bulk files.
+_NOT_BY_DEFAULT = (lcg_prefixes.NAME, fcc_enforcement.NAME)
+DEFAULT_DATASETS = tuple(n for n in DATASETS if n not in _NOT_BY_DEFAULT)
 
 __all__ = [
     "DATASETS",
@@ -112,6 +122,7 @@ __all__ = [
     "extract_single_member",
     "fcc_499",
     "fcc_complaints",
+    "fcc_enforcement",
     "fcc_rmd",
     "lcg_prefixes",
     "nanpa_blocks",
