@@ -42,6 +42,7 @@ from phonenum_osint.bulk.rate_center_coords import load_from_file as load_coords
 from phonenum_osint.bulk.fcc_enforcement import (
     ACTIONS,
     Document as EnforcementDocument,
+    load_cease_and_desist,
     load_file,
     read_manifest,
 )
@@ -493,8 +494,14 @@ def import_coords(
 
 @app.command("import-enforcement")
 def import_enforcement(
-    files: list[Path] = typer.Argument(
-        ..., help="FCC notice file(s) to import (.txt preferred, .pdf works)"
+    files: Optional[list[Path]] = typer.Argument(
+        None, help="FCC notice file(s) to import (.txt preferred, .pdf works)"
+    ),
+    letters: Optional[bool] = typer.Option(
+        None,
+        "--letters/--no-letters",
+        help="Also load the shipped cease-and-desist recipient list. "
+        "On by default when no files are given.",
     ),
     document_id: Optional[str] = typer.Option(
         None, "--document-id", help="FCC document number (default: the file stem)"
@@ -528,8 +535,12 @@ def import_enforcement(
     the warehouse started taking RMD snapshots.
 
     Matching a document to its manifest entry is by document ID, so
-    `DA-24-1082.pdf` picks up that notice's action, date, and expected row
+    `DA-24-1082.txt` picks up that notice's action, date, and expected row
     count automatically. Anything not in the manifest needs the flags.
+
+    Run with no arguments to load the shipped cease-and-desist recipient list,
+    transcribed from the FCC's own index. Those letters carry no RMD filing ID
+    and no FRN, so they can only ever match on company name, and they say so.
     """
     _setup_logging(verbose)
     cfg = get_config()
@@ -540,6 +551,12 @@ def import_enforcement(
         raise typer.Exit(1)
     if document_id and len(files) > 1:
         console.print("[red]--document-id names a single file; import them one at a time[/]")
+        raise typer.Exit(1)
+
+    files = files or []
+    include_letters = letters if letters is not None else not files
+    if not files and not include_letters:
+        console.print("[red]Nothing to do: give a file, or allow --letters[/]")
         raise typer.Exit(1)
 
     manifest = {d.document_id.upper(): d for d in read_manifest()}
@@ -553,6 +570,20 @@ def import_enforcement(
 
     failures: list[str] = []
     with Warehouse(resolved_db) as wh:
+        if include_letters:
+            try:
+                summary = load_cease_and_desist(wh)
+                table.add_row(
+                    "cease-and-desist index",
+                    "cease_and_desist",
+                    f"{summary['notices']} notices",
+                    f"{summary['rows']:,}",
+                    "0",
+                    "curated",
+                )
+            except Exception as exc:
+                failures.append(f"cease-and-desist list: {exc}")
+
         for path in files:
             key = (document_id or path.stem).upper()
             known = manifest.get(key)

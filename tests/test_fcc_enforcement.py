@@ -302,6 +302,18 @@ class TestEnforcementSignal:
         assert "matched by FRN" in basis
         assert "page 1" in basis
 
+    def test_a_text_document_cites_no_page(self, warehouse):
+        # Page 0 means the text rendering, which has no page breaks.
+        from phonenum_osint.bulk.columns import normalize_company
+        from phonenum_osint.bulk.fcc_enforcement import store
+
+        store(warehouse, TestRealOrder().rows())
+        basis = warehouse.resolve_provider(
+            company_norm=normalize_company("One Eye LLC")
+        )["provider_enforcement_basis"]
+        assert "page 0" not in basis
+        assert "DA-25-694" in basis
+
     def test_actions_are_listed_for_the_case_file(self, warehouse, tmp_path):
         frn = self._import(warehouse, tmp_path)
         actions = warehouse.resolve_provider(frn=frn)["provider_enforcement_actions"]
@@ -499,3 +511,136 @@ class TestTextIsPreferred:
     def test_an_empty_text_file_is_rejected(self):
         with pytest.raises(BulkSchemaError, match="empty"):
             parse_text("   \n", DOC)
+
+
+class TestCeaseAndDesistList:
+    """The shipped transcription of the FCC's cease-and-desist index."""
+
+    def test_it_loads(self, warehouse):
+        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+
+        summary = load_cease_and_desist(warehouse)
+        assert summary["rows"] == 36
+        assert summary["notices"] == 15
+        assert summary["skipped"] == 0
+
+    def test_recipients_are_dated_and_attributed(self, warehouse):
+        from phonenum_osint.bulk.columns import normalize_company
+        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+
+        load_cease_and_desist(warehouse)
+        actions = warehouse.enforcement_actions(
+            company_norm=normalize_company("Avid Telecom")
+        )
+        assert actions
+        assert actions[0]["action"] == "cease_and_desist"
+        assert str(actions[0]["action_date"]) == "2023-06-07"
+        assert "fcc.gov" in actions[0]["source_url"]
+
+    def test_every_row_admits_it_matched_only_on_a_name(self, warehouse):
+        # These letters carry no RMD filing ID and no FRN, and the record must
+        # not imply otherwise.
+        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+
+        load_cease_and_desist(warehouse)
+        rows = warehouse.query("SELECT rmd_id, frn FROM fcc_enforcement")
+        assert all(r["rmd_id"] is None and r["frn"] is None for r in rows)
+
+    def test_reloading_replaces_rather_than_duplicates(self, warehouse):
+        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+
+        load_cease_and_desist(warehouse)
+        load_cease_and_desist(warehouse)
+        assert warehouse.table_count("fcc_enforcement") == 36
+
+    def test_unnamed_recipients_are_absent_not_guessed(self, warehouse):
+        # Four 2024 notices name no recipient in the index link text. Inventing
+        # one would put the wrong company in an enforcement table.
+        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+
+        load_cease_and_desist(warehouse)
+        dates = {
+            str(r["action_date"])
+            for r in warehouse.query("SELECT action_date FROM fcc_enforcement")
+        }
+        assert not dates & {"2024-05-20", "2024-04-17", "2024-04-04", "2024-02-06"}
+
+    def test_a_malformed_row_is_logged_not_silently_dropped(self, warehouse, tmp_path, caplog):
+        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+
+        path = tmp_path / "letters.csv"
+        path.write_text(
+            "document_id,action_date,company,campaign\n"
+            "CND-1,2023-01-01,Good Telecom LLC,x\n"
+            ",2023-01-01,No Document Id LLC,x\n"
+            "CND-2,2023-01-01,,x\n"
+        )
+        with caplog.at_level("WARNING"):
+            summary = load_cease_and_desist(warehouse, path)
+        assert summary["rows"] == 1 and summary["skipped"] == 2
+        assert "unusable cease-and-desist row" in caplog.text
+
+
+class TestEscalationTrail:
+    """Warned, then removed: the two sources corroborating each other.
+
+    Six providers that received a cease-and-desist letter between 2021 and 2023
+    appear in DA 25-694's 2025 removal appendix. That trail is only visible
+    because both records are in the same table.
+    """
+
+    WARNED_THEN_REMOVED = {
+        "Vultik": "RMD0008459",
+        "One Eye LLC": "RMD0009215",
+        "Urth Access": "RMD0010490",
+        "Solid Double": "RMD0012266",
+        "CallWin": "RMD0011165",
+    }
+
+    def _load_both(self, warehouse):
+        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist, store
+
+        load_cease_and_desist(warehouse)
+        store(warehouse, TestRealOrder().rows())
+
+    def test_the_removal_order_names_them_all(self, warehouse):
+        self._load_both(warehouse)
+        removed = {
+            r["rmd_id"]
+            for r in warehouse.query(
+                "SELECT rmd_id FROM fcc_enforcement WHERE action = 'removal'"
+            )
+        }
+        assert set(self.WARNED_THEN_REMOVED.values()) <= removed
+
+    def test_both_actions_come_back_for_one_provider(self, warehouse):
+        from phonenum_osint.bulk.columns import normalize_company
+
+        self._load_both(warehouse)
+        actions = warehouse.enforcement_actions(
+            rmd_id="RMD0009215", company_norm=normalize_company("One Eye LLC")
+        )
+        kinds = {a["action"] for a in actions}
+        assert kinds == {"removal", "cease_and_desist"}
+
+    def test_the_newest_action_drives_the_basis(self, warehouse):
+        from phonenum_osint.bulk.columns import normalize_company
+
+        self._load_both(warehouse)
+        resolved = warehouse.resolve_provider(
+            company_norm=normalize_company("One Eye LLC")
+        )
+        assert resolved["provider_enforcement"] is True
+        # 2025 removal, not the 2023 letter.
+        assert "DA-25-694" in resolved["provider_enforcement_basis"]
+        assert "further action(s) on record" in resolved["provider_enforcement_basis"]
+
+    def test_every_action_is_listed_for_the_case_file(self, warehouse):
+        from phonenum_osint.bulk.columns import normalize_company
+
+        self._load_both(warehouse)
+        actions = warehouse.resolve_provider(
+            company_norm=normalize_company("One Eye LLC")
+        )["provider_enforcement_actions"]
+        assert len(actions) == 2
+        assert {a["document_id"] for a in actions} == {"DA-25-694", "CND-2023-02-15"}

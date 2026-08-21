@@ -172,6 +172,26 @@ phonenum-osint import-enforcement notice.pdf --action blocking_order --date 2023
 
 A file named after its FCC document number picks up that notice's action, date, and stated provider count from the shipped manifest (`data/fcc_enforcement_documents.csv`) automatically. Anything else needs the flags. `.txt` is read as text, `.pdf` as a PDF, and a file with neither extension is sniffed.
 
+**Cease-and-desist letters ship with the tool.** Run `import-enforcement` with no arguments to load 36 recipients across 15 notices, 2021–2024, transcribed from the [FCC's own index](https://www.fcc.gov/robocall-facilitators-must-cease-and-desist):
+
+```bash
+phonenum-osint import-enforcement          # loads the letter list, no network
+```
+
+It is a reviewed transcription, not a scrape: that index is an HTML page whose link text names each recipient (`Vultik Letter`, `Avid Telecom Letter`), and mining company names out of headlines automatically would produce guesses. Four 2024 notices name no recipient in their link text and are **deliberately absent rather than invented**. These letters carry no RMD filing ID and no FRN, so they can only ever match on company name — and every row says so.
+
+Loading both sources puts a provider's whole history in one place. Five of the companies warned between 2021 and 2023 turn up in DA 25-694's 2025 removal appendix:
+
+| Provider | Cease and desist | Removed |
+|---|---|---|
+| Urth Access | 2022-11-10 | 2025-08-06 |
+| Vultik | 2023-01-11 | 2025-08-06 |
+| One Eye LLC | 2023-02-15 | 2025-08-06 |
+| Solid Double | 2023-12-20 | 2025-08-06 |
+| CallWin | 2023-12-20 | 2025-08-06 |
+
+`provider_enforcement_actions` returns the full list, newest first, each with its document and how it matched.
+
 **The identifier is an RMD filing ID, not an FRN.** The removal orders list `RMD0009215`, which joins straight to `rmd_filings.filing_id` — an exact key. Matching is tried strongest first: RMD filing ID, then FRN, then company name, and the record says which one hit.
 
 **These documents are not a dataset** — they are prose with a table bolted on, and the shape varies. Two extractors run over every page and merge: ruled-table extraction, and line extraction covering identifier rows, numbered lists, and whitespace-aligned columns. Verified two ways: against the real DA 25-694 removal order (137 of 137 appendix entries, no false positives), and against synthetic notices in six layouts at 1,203 rows each (ruled/unruled × index/no index × FRN/names-only), extracting all 1,203 clean in every one.

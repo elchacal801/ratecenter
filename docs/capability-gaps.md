@@ -160,9 +160,23 @@ fixtures could not: FCC orders number their *paragraphs*, so
 provider entry. Grammar separates them -- prose leans on lowercase function
 words, a company name does not.
 
-Independent confirmation the whole approach is sound: every provider named in
-DA 25-694's Appendix A is absent from the current RMD export, which is exactly
-what the order says should have happened.
+The cease-and-desist letters are shipped as a reviewed transcription
+(`data/fcc_cease_and_desist.csv`): 36 recipients across 15 notices, 2021-2024.
+The FCC's index of them is an HTML page whose link text names each recipient,
+and mining company names out of headlines automatically would produce guesses,
+so the names were copied by hand and the source page recorded. Four 2024
+notices name no recipient in their link text and are absent rather than
+invented. Those letters carry no RMD filing ID and no FRN, so they match on
+company name only, and every row reports that.
+
+Two independent confirmations the approach is sound:
+
+- Every provider named in DA 25-694's Appendix A is absent from the current RMD
+  export, which is exactly what the order says should have happened.
+- Five companies that received a cease-and-desist letter between 2021 and 2023
+  -- Urth Access, Vultik, One Eye, Solid Double, CallWin -- appear in that same
+  2025 removal appendix. Two sources compiled independently, agreeing on which
+  providers escalated.
 
 ## 5. Complaint corpora — closed this session
 

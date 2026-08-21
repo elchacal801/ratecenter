@@ -1324,11 +1324,14 @@ def _enforcement_from_actions(actions: list[dict[str, Any]]) -> dict[str, Any]:
     extra = (
         f"; {len(actions) - 1} further action(s) on record" if len(actions) > 1 else ""
     )
+    # Page 0 means the text rendering, which has no page breaks -- citing
+    # "page 0" in a case file would read as a parsing error.
+    where = f" (page {newest['page']})" if newest.get("page") else ""
     return {
         "provider_enforcement": True,
         "provider_enforcement_basis": (
-            f"{described}{when} per FCC {newest['document_id']} "
-            f"(page {newest['page']}), {match}{extra}"
+            f"{described}{when} per FCC {newest['document_id']}{where}, "
+            f"{match}{extra}"
         ),
         "provider_enforcement_actions": [
             {

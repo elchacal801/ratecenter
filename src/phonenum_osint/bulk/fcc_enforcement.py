@@ -478,6 +478,68 @@ def load_file(wh, path: Path, document: Document) -> dict:
     }
 
 
+LETTERS = Path(__file__).resolve().parent.parent / "data" / "fcc_cease_and_desist.csv"
+
+
+def load_cease_and_desist(wh, path: Path | None = None) -> dict:
+    """Import the shipped cease-and-desist recipient list.
+
+    The FCC's index of these letters is an HTML page whose link text names each
+    recipient ("Vultik Letter"). Mining company names out of that automatically
+    would produce guesses, so the list is a reviewed transcription instead, and
+    it is shipped rather than fetched.
+
+    These letters carry no RMD filing ID and no FRN, so every row here can only
+    ever match on company name. That is recorded honestly: `matched_by` comes
+    back as "company_name", not as an exact identifier.
+    """
+    import csv
+
+    source = path or LETTERS
+    if not source.exists():
+        raise BulkSchemaError(NAME, f"cease-and-desist list not found: {source}")
+
+    now = datetime.now(UTC).replace(tzinfo=None)
+    grouped: dict[str, list[dict]] = {}
+    skipped = 0
+
+    with source.open(newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(line for line in handle if not line.startswith("#")):
+            company = _clean_name(row.get("company"))
+            document_id = (row.get("document_id") or "").strip()
+            if not company or not document_id:
+                logger.warning("%s: unusable cease-and-desist row %r", NAME, row)
+                skipped += 1
+                continue
+            grouped.setdefault(document_id, []).append({
+                "rmd_id": None,
+                "frn": None,
+                "company": company,
+                "company_norm": normalize_company(company),
+                "action": "cease_and_desist",
+                "action_date": _parse_date(row.get("action_date")),
+                "document_id": document_id,
+                "document_title": (row.get("campaign") or "").strip() or None,
+                "source_url": CND_INDEX_URL,
+                "page": 0,
+                "source_line": f"{company} Letter",
+                "loaded_at": now,
+            })
+
+    if not grouped:
+        raise BulkSchemaError(NAME, "no usable rows in the cease-and-desist list")
+
+    total = sum(store(wh, rows) for rows in grouped.values())
+    logger.info(
+        "%s: %d cease-and-desist recipient(s) across %d notice(s)",
+        NAME, total, len(grouped),
+    )
+    return {"rows": total, "notices": len(grouped), "skipped": skipped}
+
+
+CND_INDEX_URL = "https://www.fcc.gov/robocall-facilitators-must-cease-and-desist"
+
+
 def read_manifest(path: Path | None = None) -> list[Document]:
     """Documents this build knows about. Analysts add rows as they find them."""
     import csv
@@ -579,6 +641,10 @@ def load(wh, payload: Payload, *, dry_run: bool = False) -> LoadResult:
             content, document, is_text=not content.lstrip().startswith(b"%PDF")
         )
         total += len(rows) if dry_run else store(wh, rows)
+    if not dry_run:
+        # The shipped letter list rides along: it is the only record of the
+        # cease-and-desist actions, and it needs no network.
+        total += load_cease_and_desist(wh)["rows"]
     if total == 0:
         raise BulkSchemaError(NAME, "no enforcement rows extracted from any document")
     return LoadResult(total, {c: "pdf" for c in COLUMNS}, [])
