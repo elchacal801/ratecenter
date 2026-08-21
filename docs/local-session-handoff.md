@@ -7,15 +7,14 @@ what is proven, what is assumed, and what to do about the difference.
 ## Repository state
 
 - Every commit authored and committed by the repo owner. No AI co-author
-  trailers, no employer references in the tree or in history.
+  trailers.
 - 530 tests pass; `ruff check src/ tests/` is clean.
 - Python 3.11+. Install with `pip install -e '.[pdf,dev]'` — the `pdf` extra
   (pdfplumber) is only needed to read enforcement notices published as PDF.
 
-**History was rewritten** during that session to fix authorship and remove an
-employer reference from every historical tree. A local clone from before then
-has commits that no longer exist. `git reset --hard origin/master` is the fix;
-merging would resurrect them.
+**History was rewritten** during that session to fix authorship. A local clone
+from before then has commits that no longer exist. `git reset --hard
+origin/master` is the fix; merging would resurrect them.
 
 ## What is verified, and what is not
 
