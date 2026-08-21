@@ -135,6 +135,26 @@ Once synced, `lata`, `switch_clli`, and `ilec_ocn` are served from the warehouse
 
 Datasets are skipped when the last successful sync is under 30 days old (`warehouse.max_age_days`) or when the downloaded content hash is unchanged. Each attempt is recorded in a `sync_log` table; `phonenum-osint config` shows per-dataset freshness.
 
+### `rmd-changes` — Enforcement by disappearance
+
+The FCC removes providers from the Robocall Mitigation Database by order, but publishes those orders as PDF appendices. The export itself has no government-action column — a removed provider simply stops appearing in it.
+
+So every `sync` of `fcc_rmd` records which FRNs were present. Comparing the two most recent exports surfaces removals with nothing scraped:
+
+```bash
+phonenum-osint sync --source fcc_rmd     # each run records who was listed
+phonenum-osint rmd-changes               # what moved since the previous export
+phonenum-osint rmd-changes -o changes.json
+```
+
+This is what fills `provider_enforcement`, the highest-weighted fraud signal (3.0). Three properties make it usable in a case file:
+
+- **One export proves nothing.** Until two have been observed the signal reports itself *uncollected*, never clean — `phonenum-osint config` shows the count. The value accrues from whenever you start; it says nothing about the past.
+- **A removed provider still resolves.** It is gone from `rmd_filings`, so entity resolution falls back to retained identity and returns `provider_resolution: "rmd_history"` with the name intact.
+- **The record states the observation, not a conclusion.** Removal follows an FCC order but can also be a re-filing, a merger, or an exit, so `provider_enforcement_basis` says exactly what was seen and leaves the inference to you.
+
+Storage is negligible — one row per listed FRN per export, about 11k rows a month.
+
 ### `import-coords` — Rate-centre coordinates
 
 Neither NANPA bulk file carries coordinates, so a warehouse-served prefix has a rate-centre *name* and nothing to measure a distance against. Without them the geographic-inconsistency signal — a candidate claiming Denver whose number sits in a New York rate centre — reports itself as an uncollected input rather than as clean.

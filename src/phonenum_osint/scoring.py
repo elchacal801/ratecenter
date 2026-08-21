@@ -366,16 +366,17 @@ def score_fraud(
     if record.provider_enforcement is None:
         scorer.miss(
             "provider_enforcement",
-            "the FCC Robocall Mitigation Database export carries no "
-            "government-action column; see docs for the enforcement sources that "
-            "would have to be scraped to fill this",
+            "fewer than two RMD exports observed, or the provider was never an "
+            "RMD filer; a disappearance cannot be detected from one export, so "
+            "keep syncing fcc_rmd and this fills itself in",
         )
     else:
         scorer.add(
             "provider_enforcement",
             record.provider_enforcement is True,
             record.provider_enforcement,
-            "provider declared a robocall-related government action",
+            record.provider_enforcement_basis
+            or "provider removed from the Robocall Mitigation Database",
         )
 
     if record.provider_foreign is None:

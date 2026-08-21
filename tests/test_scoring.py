@@ -93,10 +93,23 @@ class TestMissingInputsAreDistinctFromClean:
         assert "complaint_count" not in missing_signals(result)
         assert "complaint_count" not in signals(result)
 
-    def test_enforcement_is_missing_because_the_rmd_lacks_the_column(self):
+    def test_enforcement_is_missing_until_two_exports_have_been_observed(self):
+        # One RMD export cannot show a disappearance, so the signal reports
+        # itself uncollected rather than clean.
         result = score_fraud(make_record(provider_entity="Someone LLC"))
         note = next(m for m in result.missing_inputs if m.startswith("provider_enforcement"))
-        assert "government-action" in note
+        assert "two RMD exports" in note
+
+    def test_enforcement_scores_with_the_observation_that_produced_it(self):
+        result = score_fraud(
+            make_record(
+                provider_entity="Someone LLC",
+                provider_enforcement=True,
+                provider_enforcement_basis="absent from the export of 2026-08-01",
+            )
+        )
+        hit = next(c for c in result.contributions if c.signal == "provider_enforcement")
+        assert "absent from the export" in hit.note
 
     def test_score_normalizes_over_available_signals_only(self):
         """A sparse record must not read as low-risk just because it is sparse."""

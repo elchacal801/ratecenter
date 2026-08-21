@@ -177,6 +177,19 @@ def load(wh: Warehouse, payload: Payload, *, dry_run: bool = False) -> LoadResul
 
     exploded = wh.rebuild_rmd_frn()
     logger.info("%s: %d filings, %d FRN links", NAME, rows, exploded)
+
+    # Record who was in this export. A provider removed by the FCC simply stops
+    # appearing, and comparing consecutive exports is the only machine-readable
+    # way to see that -- the removal orders themselves are PDF appendices.
+    snapshot = wh.record_rmd_snapshot(
+        content_hash=payload.content_hash, source_as_of=None
+    )
+    if snapshot.get("removed"):
+        logger.warning(
+            "%s: %d provider(s) have disappeared since the previous export",
+            NAME, len(snapshot["removed"]),
+        )
+
     return LoadResult(rows, match.matched_headers, match.unmapped)
 
 

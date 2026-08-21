@@ -213,7 +213,22 @@ def _print_warehouse_status(db_path: Path, max_age_days: int) -> None:
                 "[yellow]stale[/]" if stale else "[green]fresh[/]",
             )
 
+        snapshots = wh.rmd_snapshot_count()
+
     console.print(table)
+    # The enforcement signal needs two observations before it can say anything,
+    # so the count is worth surfacing rather than leaving the analyst to wonder
+    # why provider_enforcement is always unmeasured.
+    if snapshots >= 2:
+        console.print(
+            f"  RMD exports observed: [green]{snapshots}[/] "
+            "— provider_enforcement is live (see 'rmd-changes')"
+        )
+    elif snapshots == 1:
+        console.print(
+            "  RMD exports observed: [yellow]1[/] — two are needed before a "
+            "provider's disappearance can be detected"
+        )
     console.print()
 
 
@@ -468,6 +483,90 @@ def import_coords(
     if failures:
         raise typer.Exit(1)
     console.print(f"\n[green]Coordinates stored in {resolved_db}[/]")
+
+
+@app.command("rmd-changes")
+def rmd_changes(
+    limit: int = typer.Option(50, "--limit", "-n", help="Rows to show per section"),
+    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Write JSON here"),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
+) -> None:
+    """Show which providers entered or left the Robocall Mitigation Database.
+
+    The FCC publishes removal orders as PDF appendices, but a removed provider
+    also just stops appearing in the RMD export. Every `sync` of `fcc_rmd`
+    records which FRNs were present, so comparing the two most recent exports
+    surfaces removals with nothing scraped.
+
+    A removal follows an FCC order but can also be a re-filing, a merger, or an
+    exit. This lists what was observed; the inference is yours.
+    """
+    _setup_logging(verbose)
+    cfg = get_config()
+    resolved_db = Path(db_path or cfg.warehouse.db_path).expanduser()
+
+    with Warehouse(resolved_db) as wh:
+        changes = wh.rmd_changes(limit=limit)
+
+    if not changes["comparable"]:
+        console.print(
+            f"[yellow]{changes['snapshots']} RMD export(s) observed.[/] Two are "
+            "needed before a disappearance can be detected."
+        )
+        console.print(
+            "[dim]Run `phonenum-osint sync --source fcc_rmd` periodically; the "
+            "signal fills itself in from the second export onward.[/]"
+        )
+        raise typer.Exit(0)
+
+    console.print(
+        f"[bold]RMD changes[/] between {str(changes['previous_at'])[:19]} "
+        f"({changes['previous_rows']:,} filings) and "
+        f"{str(changes['current_at'])[:19]} ({changes['current_rows']:,} filings)"
+    )
+    console.print(f"  {changes['snapshots']} export(s) observed in total\n")
+
+    if changes["removed"]:
+        table = Table(title=f"Removed ({len(changes['removed'])})", title_style="red")
+        table.add_column("Provider", style="cyan")
+        table.add_column("FRN")
+        table.add_column("First seen")
+        table.add_column("Last seen")
+        for row in changes["removed"]:
+            table.add_row(
+                (row["business_name"] or "?")[:48],
+                row["frn"] or "-",
+                str(row["first_seen"])[:10],
+                str(row["last_seen"])[:10],
+            )
+        console.print(table)
+    else:
+        console.print("[green]No providers removed between these two exports.[/]")
+
+    if changes["added"]:
+        table = Table(title=f"Added ({len(changes['added'])})")
+        table.add_column("Provider", style="cyan")
+        table.add_column("FRN")
+        for row in changes["added"]:
+            table.add_row((row["business_name"] or "?")[:48], row["frn"] or "-")
+        console.print(table)
+
+    if output:
+        payload = {
+            **{k: str(v) for k, v in changes.items() if k.endswith("_at")},
+            "snapshots": changes["snapshots"],
+            "removed": [
+                {k: str(v) if k.endswith("seen") else v for k, v in row.items()}
+                for row in changes["removed"]
+            ],
+            "added": [
+                {k: str(v) if k.endswith("seen") else v for k, v in row.items()}
+                for row in changes["added"]
+            ],
+        }
+        output.write_text(json.dumps(payload, indent=2))
+        console.print(f"\n[green]Written to {output}[/]")
 
 
 @app.command()

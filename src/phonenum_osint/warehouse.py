@@ -23,7 +23,7 @@ import duckdb
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = Path.home() / ".phonenum-osint" / "telecom.duckdb"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -94,6 +94,26 @@ CREATE TABLE IF NOT EXISTS fcc_complaints (
     consumer_state VARCHAR, consumer_zip VARCHAR, loaded_at TIMESTAMP
 );
 
+-- RMD history. Providers removed from the Robocall Mitigation Database simply
+-- disappear from the next export, and the FCC publishes removal orders only as
+-- PDF appendices. Retaining which FRNs were present at each observed export
+-- turns that disappearance into a detectable event with no scraping at all.
+-- Identity is kept separately because a removed provider is, by definition, no
+-- longer in rmd_filings to look its name up in.
+CREATE TABLE IF NOT EXISTS rmd_snapshots (
+    snapshot_at TIMESTAMP, content_hash VARCHAR,
+    row_count BIGINT, source_as_of DATE
+);
+
+CREATE TABLE IF NOT EXISTS rmd_presence (
+    frn VARCHAR, snapshot_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rmd_provider_identity (
+    frn VARCHAR, business_name VARCHAR, business_name_norm VARCHAR,
+    first_seen TIMESTAMP, last_seen TIMESTAMP
+);
+
 -- LocalCallingGuide prefix data: the only free source carrying LATA and true
 -- rate-centre coordinates, neither of which is in any NANPA bulk file.
 CREATE TABLE IF NOT EXISTS lcg_prefixes (
@@ -144,6 +164,15 @@ _INDEXES: dict[str, tuple[str, ...]] = {
         "CREATE INDEX IF NOT EXISTS idx_cmp_block ON fcc_complaints "
         "(caller_npa, caller_nxx, caller_block)",
         "CREATE INDEX IF NOT EXISTS idx_cmp_adv ON fcc_complaints (advertiser_number)",
+    ),
+    "rmd_presence": (
+        "CREATE INDEX IF NOT EXISTS idx_presence_frn ON rmd_presence (frn)",
+        "CREATE INDEX IF NOT EXISTS idx_presence_at ON rmd_presence (snapshot_at)",
+    ),
+    "rmd_provider_identity": (
+        "CREATE INDEX IF NOT EXISTS idx_identity_frn ON rmd_provider_identity (frn)",
+        "CREATE INDEX IF NOT EXISTS idx_identity_norm "
+        "ON rmd_provider_identity (business_name_norm)",
     ),
     "lcg_prefixes": (
         "CREATE INDEX IF NOT EXISTS idx_lcg_prefix ON lcg_prefixes (npa, nxx)",
@@ -620,7 +649,7 @@ class Warehouse:
             resolved = self._resolve_by_frn(frn)
             if resolved:
                 resolved["provider_resolution"] = "frn"
-                return resolved
+                return self._attach_enforcement(resolved, frn=frn)
 
         if company_norm is None and ocn:
             company_norm = self._company_norm_for_ocn(ocn)
@@ -629,9 +658,58 @@ class Warehouse:
             resolved = self._resolve_by_name(company_norm)
             if resolved:
                 resolved["provider_resolution"] = "ocn_name" if ocn else "name"
-                return resolved
+                return self._attach_enforcement(resolved, company_norm=company_norm)
 
-        return None
+        # Nothing in the current data. A provider the FCC has removed from the
+        # Robocall Mitigation Database disappears from the export entirely, so
+        # this is exactly where a removal shows up: the retained history still
+        # knows the name, and knows it used to be there.
+        return self._resolve_from_history(frn=frn, company_norm=company_norm)
+
+    def _attach_enforcement(
+        self, resolved: dict[str, Any], *, frn=None, company_norm=None
+    ) -> dict[str, Any]:
+        """Mark a currently-filed provider as not removed, when we can tell."""
+        status = self.rmd_provider_status(
+            frn=frn or resolved.get("provider_frn"), company_norm=company_norm
+        )
+        if not resolved.get("provider_rmd_id"):
+            # Resolved through Form 499 alone. Never having been an RMD filer
+            # is not the same as having been removed from it.
+            return resolved
+        if status is None:
+            # Fewer than two exports observed, so a disappearance could not
+            # have been seen. Absence of evidence, not evidence of absence.
+            return resolved
+        resolved["provider_enforcement"] = not status["present"]
+        if status["present"]:
+            resolved["provider_enforcement_basis"] = (
+                f"still listed in the Robocall Mitigation Database as of "
+                f"{_day(status['checked_at'])} "
+                f"({status['snapshots']} exports observed)"
+            )
+        else:
+            resolved["provider_rmd_removed_at"] = status["checked_at"]
+            resolved["provider_enforcement_basis"] = _removal_basis(status)
+        resolved["provider_rmd_first_seen"] = status["first_seen"]
+        return resolved
+
+    def _resolve_from_history(
+        self, *, frn: str | None, company_norm: str | None
+    ) -> dict[str, Any] | None:
+        """A provider that used to be in the RMD and no longer is."""
+        status = self.rmd_provider_status(frn=frn, company_norm=company_norm)
+        if status is None or status["present"]:
+            return None
+        return {
+            "provider_entity": status["business_name"],
+            "provider_frn": status["frn"],
+            "provider_enforcement": True,
+            "provider_enforcement_basis": _removal_basis(status),
+            "provider_rmd_removed_at": status["checked_at"],
+            "provider_rmd_first_seen": status["first_seen"],
+            "provider_resolution": "rmd_history",
+        }
 
     def _company_norm_for_ocn(self, ocn: str) -> str | None:
         rows = self.query(
@@ -708,6 +786,225 @@ class Warehouse:
             [company_norm, company_norm],
         )
         return _provider_record(rows[0]) if rows else None
+
+    # --- RMD history (enforcement by disappearance) ---
+
+    def record_rmd_snapshot(
+        self, *, content_hash: str | None = None, source_as_of: date | None = None
+    ) -> dict[str, Any]:
+        """Record which FRNs the freshly loaded RMD export contains.
+
+        Called after every `fcc_rmd` load. An export whose content hash matches
+        the newest snapshot is not recorded again, so re-running `sync --force`
+        does not manufacture a history of identical observations.
+
+        Returns a summary including what changed against the previous snapshot,
+        so a sync run can report removals as they are detected.
+        """
+        rows = self.query(
+            "SELECT frn, business_name, business_name_norm FROM rmd_filings "
+            "WHERE frn IS NOT NULL"
+        )
+        if not rows:
+            logger.info("No RMD filings loaded; nothing to snapshot")
+            return {"recorded": False, "reason": "no filings loaded"}
+
+        previous = self.latest_rmd_snapshot()
+        if previous and content_hash and previous["content_hash"] == content_hash:
+            logger.info("RMD export unchanged since %s; snapshot not recorded",
+                        previous["snapshot_at"])
+            return {"recorded": False, "reason": "content unchanged", **previous}
+
+        stamp = _utcnow()
+        current = {r["frn"] for r in rows}
+        prior = (
+            {
+                r["frn"]
+                for r in self.query(
+                    "SELECT frn FROM rmd_presence WHERE snapshot_at = ?",
+                    [previous["snapshot_at"]],
+                )
+            }
+            if previous
+            else set()
+        )
+
+        self.con.execute("BEGIN TRANSACTION")
+        try:
+            self.con.execute(
+                "INSERT INTO rmd_snapshots VALUES (?, ?, ?, ?)",
+                [stamp, content_hash, len(current), source_as_of],
+            )
+            self.con.executemany(
+                "INSERT INTO rmd_presence VALUES (?, ?)",
+                [(frn, stamp) for frn in sorted(current)],
+            )
+            # Identity is upserted, never deleted: the name of a provider that
+            # has since been removed is the whole point of keeping it.
+            self.con.executemany(
+                """
+                UPDATE rmd_provider_identity
+                   SET business_name = ?, business_name_norm = ?, last_seen = ?
+                 WHERE frn = ?
+                """,
+                [(r["business_name"], r["business_name_norm"], stamp, r["frn"])
+                 for r in rows],
+            )
+            self.con.executemany(
+                """
+                INSERT INTO rmd_provider_identity
+                SELECT ?, ?, ?, ?, ?
+                 WHERE NOT EXISTS (
+                    SELECT 1 FROM rmd_provider_identity WHERE frn = ?
+                 )
+                """,
+                [(r["frn"], r["business_name"], r["business_name_norm"], stamp, stamp,
+                  r["frn"]) for r in rows],
+            )
+            self.con.execute("COMMIT")
+        except Exception:
+            self.con.execute("ROLLBACK")
+            raise
+        for stmt in _INDEXES.get("rmd_presence", ()):
+            self.con.execute(stmt)
+        for stmt in _INDEXES.get("rmd_provider_identity", ()):
+            self.con.execute(stmt)
+
+        removed, added = sorted(prior - current), sorted(current - prior)
+        if previous and removed:
+            logger.warning(
+                "RMD: %d provider(s) present on %s are absent from this export",
+                len(removed), previous["snapshot_at"],
+            )
+        return {
+            "recorded": True,
+            "snapshot_at": stamp,
+            "total": len(current),
+            "removed": removed,
+            "added": added if previous else [],
+            "is_first": previous is None,
+        }
+
+    def latest_rmd_snapshot(self) -> dict[str, Any] | None:
+        if not self.has_data("rmd_snapshots"):
+            return None
+        rows = self.query(
+            "SELECT snapshot_at, content_hash, row_count, source_as_of "
+            "FROM rmd_snapshots ORDER BY snapshot_at DESC LIMIT 1"
+        )
+        return rows[0] if rows else None
+
+    def rmd_snapshot_count(self) -> int:
+        if not self.has_data("rmd_snapshots"):
+            return 0
+        return int(self.con.execute("SELECT count(*) FROM rmd_snapshots").fetchone()[0])
+
+    def rmd_changes(self, *, limit: int | None = None) -> dict[str, Any]:
+        """What changed between the two most recent RMD snapshots.
+
+        Returns empty lists rather than guesses when only one snapshot exists:
+        a single observation cannot show a disappearance, and the caller has to
+        be able to tell "nothing was removed" from "we have not looked twice".
+        """
+        snapshots = self.query(
+            "SELECT snapshot_at, row_count FROM rmd_snapshots "
+            "ORDER BY snapshot_at DESC LIMIT 2"
+        ) if self.has_data("rmd_snapshots") else []
+
+        if len(snapshots) < 2:
+            return {
+                "comparable": False,
+                "snapshots": len(snapshots),
+                "removed": [],
+                "added": [],
+            }
+
+        current, previous = snapshots[0], snapshots[1]
+        clause = f"LIMIT {int(limit)}" if limit else ""
+
+        removed = self.query(
+            f"""
+            SELECT i.frn, i.business_name, i.business_name_norm, i.first_seen, i.last_seen
+              FROM rmd_presence p
+              JOIN rmd_provider_identity i ON i.frn = p.frn
+             WHERE p.snapshot_at = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM rmd_presence c
+                    WHERE c.frn = p.frn AND c.snapshot_at = ?
+               )
+             ORDER BY i.business_name
+             {clause}
+            """,
+            [previous["snapshot_at"], current["snapshot_at"]],
+        )
+        added = self.query(
+            f"""
+            SELECT i.frn, i.business_name, i.first_seen
+              FROM rmd_presence p
+              JOIN rmd_provider_identity i ON i.frn = p.frn
+             WHERE p.snapshot_at = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM rmd_presence q
+                    WHERE q.frn = p.frn AND q.snapshot_at = ?
+               )
+             ORDER BY i.business_name
+             {clause}
+            """,
+            [current["snapshot_at"], previous["snapshot_at"]],
+        )
+        return {
+            "comparable": True,
+            "snapshots": self.rmd_snapshot_count(),
+            "previous_at": previous["snapshot_at"],
+            "current_at": current["snapshot_at"],
+            "previous_rows": previous["row_count"],
+            "current_rows": current["row_count"],
+            "removed": removed,
+            "added": added,
+        }
+
+    def rmd_provider_status(
+        self, *, frn: str | None = None, company_norm: str | None = None
+    ) -> dict[str, Any] | None:
+        """Whether a provider is still in the RMD, and since when.
+
+        `None` means the question cannot be answered -- either the provider was
+        never observed, or only one export has ever been seen, in which case a
+        disappearance is undetectable and must not be reported as absence of
+        one.
+        """
+        if self.rmd_snapshot_count() < 2:
+            return None
+        if frn:
+            rows = self.query(
+                "SELECT * FROM rmd_provider_identity WHERE frn = ? LIMIT 1", [frn]
+            )
+        elif company_norm:
+            rows = self.query(
+                "SELECT * FROM rmd_provider_identity WHERE business_name_norm = ? "
+                "ORDER BY last_seen DESC LIMIT 1",
+                [company_norm],
+            )
+        else:
+            return None
+        if not rows:
+            return None
+
+        identity = rows[0]
+        latest = self.latest_rmd_snapshot()
+        present = bool(self.query(
+            "SELECT 1 FROM rmd_presence WHERE frn = ? AND snapshot_at = ? LIMIT 1",
+            [identity["frn"], latest["snapshot_at"]],
+        ))
+        return {
+            "frn": identity["frn"],
+            "business_name": identity["business_name"],
+            "present": present,
+            "first_seen": identity["first_seen"],
+            "last_seen": identity["last_seen"],
+            "checked_at": latest["snapshot_at"],
+            "snapshots": self.rmd_snapshot_count(),
+        }
 
     # --- LocalCallingGuide prefix data ---
 
@@ -869,6 +1166,28 @@ class Warehouse:
         )
 
 
+def _day(value: Any) -> str:
+    """Date part of a snapshot timestamp, for a human-readable basis string."""
+    return str(value)[:10]
+
+
+def _removal_basis(status: dict[str, Any]) -> str:
+    """Why this provider is flagged, stated as the observation it actually is.
+
+    Removal from the RMD is not the same as a published enforcement action: a
+    provider can also drop out by re-filing under a new FRN, merging, or
+    ceasing to operate. The wording says what was observed and leaves the
+    inference to the analyst, because a case file cannot carry a claim the
+    data does not support.
+    """
+    return (
+        f"present in the Robocall Mitigation Database on "
+        f"{_day(status['last_seen'])}, absent from the export of "
+        f"{_day(status['checked_at'])}; removal from the RMD follows an FCC "
+        f"order but can also reflect a re-filing, merger, or exit"
+    )
+
+
 def _provider_record(row: dict[str, Any]) -> dict[str, Any]:
     """Shape a joined RMD/499 row into the provider_* fields."""
     address_parts = [
@@ -904,9 +1223,11 @@ def _provider_record(row: dict[str, Any]) -> dict[str, Any]:
         "provider_address": address,
         "provider_foreign": foreign,
         "provider_foreign_country": row.get("country") if foreign else None,
-        # The published RMD export carries no government-action field; see
-        # models.PhoneEnrichment.provider_enforcement.
+        # The export carries no government-action field. Enforcement is
+        # inferred from disappearance between exports instead, and filled in by
+        # Warehouse._attach_enforcement once two have been observed.
         "provider_enforcement": None,
+        "provider_enforcement_basis": None,
         "provider_call_role": "/".join(roles) or None,
         "provider_stir_shaken": row.get("implementation"),
         "provider_frn": row.get("frn"),

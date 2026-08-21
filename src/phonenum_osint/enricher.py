@@ -374,9 +374,17 @@ async def enrich_number(
         if provider is not None:
             sources_consulted.append("warehouse_entity")
             result_kwargs.update(provider)
+            # A provider resolved from retained history is not in the current
+            # export at all, so labelling it as an RMD join would misdescribe
+            # where the value came from.
+            origin = (
+                "warehouse:rmd_history"
+                if provider.get("provider_resolution") == "rmd_history"
+                else "warehouse:rmd+form499"
+            )
             for field, value in provider.items():
                 if value is not None:
-                    provenance[field] = "warehouse:rmd+form499"
+                    provenance[field] = origin
 
     result_kwargs["sources_consulted"] = sources_consulted
     result_kwargs["sources_failed"] = sources_failed

@@ -83,21 +83,43 @@ Current state: the normalized-name bridge resolves 45% of OCNs against the RMD,
 64% against Form 499, and 79% either way. A real crosswalk would take that to
 ~100% and make `provider_resolution` say `frn` instead of `ocn_name`.
 
-## 4. `provider_enforcement`
+## 4. `provider_enforcement` — closed
 
-The RMD export has no government-action column, so the field is always `None`.
-The enforcement record does exist publicly, but not machine-readably:
+The RMD export has no government-action column, and the enforcement record,
+though fully public, is not machine-readable:
 
-- [FCC "Robocall Facilitators Must Cease and Desist"](https://www.fcc.gov/robocall-facilitators-must-cease-and-desist) — named companies
+- [FCC "Robocall Facilitators Must Cease and Desist"](https://www.fcc.gov/robocall-facilitators-must-cease-and-desist) — named companies, HTML
 - FCC Enforcement Bureau removal orders — e.g. [1,203 providers removed](https://www.fcc.gov/document/fcc-removes-additional-providers-robocall-mitigation-database) and [185 companies blocked](https://www.fcc.gov/document/fcc-orders-blocking-all-traffic-185-companies), published as PDF appendices
 - USTelecom ITG non-responsive provider list — published, no API
 
-Filling this means scraping HTML/PDF and matching on company name or FRN.
+**Filled by disappearance instead.** A provider the FCC removes stops appearing
+in the export, so every `fcc_rmd` load records which FRNs were present
+(`rmd_snapshots`, `rmd_presence`, `rmd_provider_identity`) and consecutive
+exports are diffed. No PDF parsing, and no fuzzy name matching — the join is on
+FRN, which sidesteps the weakness that makes the OCN→FRN bridge only 79%
+reliable.
 
-**Cheaper alternative already available:** providers removed from the RMD
-*disappear* from the export. The append-only `sync_log` plus retained snapshots
-would let a provider's disappearance be detected over time, which is an
-enforcement signal that needs no scraping at all.
+Three constraints keep it honest:
+
+- **Two exports minimum.** One observation cannot show a disappearance, so
+  `provider_enforcement` stays `None` until a second export lands. Unmeasured
+  must not read as clean, and `config` prints the snapshot count.
+- **A removed provider still resolves.** It is absent from `rmd_filings`
+  entirely, so `resolve_provider` falls back to retained identity and reports
+  `provider_resolution: "rmd_history"`.
+- **The basis is an observation, not a verdict.** Removal follows an FCC order
+  but can also reflect a re-filing, merger, or exit, so
+  `provider_enforcement_basis` records what was seen and the analyst draws the
+  conclusion.
+
+Verified against the real 11,345-filing export: 40 simulated removals detected
+exactly, no false positives, still-listed providers correctly `False`. Storage
+is one row per listed FRN per export, ~11k rows a month.
+
+Scraping the PDF appendices would still add history from before the first
+snapshot, and would distinguish an FCC order from a voluntary exit. That
+remains open, and is now an enrichment of a working signal rather than the only
+way to get one.
 
 ## 5. Complaint corpora — closed this session
 

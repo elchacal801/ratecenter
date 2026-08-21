@@ -69,10 +69,18 @@ class PhoneEnrichment(BaseModel):
     provider_address: str | None = None
     provider_foreign: bool | None = None
     provider_foreign_country: str | None = None
-    # The published RMD export has no government-action/investigation column,
-    # so this stays None until a source that carries one is added. It is kept
-    # in the schema so downstream consumers do not have to change later.
+    # The RMD export has no government-action column, so this is inferred from
+    # the provider disappearing between two observed exports (see
+    # warehouse.record_rmd_snapshot). None until two have been seen: with one
+    # export a disappearance is undetectable, and "we never looked twice" must
+    # not read as "clean".
     provider_enforcement: bool | None = None
+    # What was actually observed, in words. A removal follows an FCC order but
+    # can also be a re-filing, merger, or exit, so the record carries the
+    # observation rather than a conclusion.
+    provider_enforcement_basis: str | None = None
+    provider_rmd_removed_at: datetime | None = None
+    provider_rmd_first_seen: datetime | None = None
     provider_call_role: str | None = None
     # "frn" (direct join, reliable) | "ocn_name" (name bridge) | None
     provider_resolution: str | None = None
