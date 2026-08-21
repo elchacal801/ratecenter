@@ -24,6 +24,20 @@ centre's own coordinates, prefix-keyed, which is the real article and outranks
 everything below. What follows is the fallback for anyone not running that
 crawl, and it stands on its own.
 
+**Measured on a full crawl, 21 August 2026:** 231,354 prefixes, of which
+196,987 of the 197,223 in-service prefixes in the CO code file carry a
+coordinate -- **99.9%**. Against every prefix NANPA lists, assigned or not,
+it is 96.7%; the 6,655 with no coordinate are 6,405 unassigned codes and 250
+in `AS` status, which LCG does not publish because there is nothing to
+publish. The gazetteer path below reaches 78.2% and is what to run when the
+crawl is not.
+
+The first crawl returned 83.2%, and the missing 16.8% was not a data gap: the
+area-code index is paginated by leading digit and the crawl read eight of its
+nine pages, so 65 area codes from 901 up -- 903, 909, 917, 919, 972 among
+them, 28,686 assigned prefixes -- were never requested. A section number past
+the end wraps to the first page rather than erroring, so nothing complained.
+
 **Closed offline, at 78.2% of assigned prefixes.** `phonenum-osint import-coords` loads coordinates the analyst
 supplies into a `rate_center_coords` warehouse table, and `lookup_local` joins
 against it, so a warehouse-served prefix now carries coordinates and the signal
@@ -69,6 +83,19 @@ requests, and robots-checked, because LCG is a free community service and the
 data changes slowly enough that monthly is generous. Without it the
 `investigate` report still declares the LATA distribution empty rather than
 faking it.
+
+**Confirmed against the live endpoint.** An NPA-only query returns every
+prefix in the area code: NPA 201 answers in 1.5 seconds with 3.2 MB covering
+779 prefixes, each carrying LATA and coordinates. A full crawl is 455 requests
+and about fifteen minutes, and all 231,354 prefixes it returns carry a LATA.
+
+Two things the fixture could not have shown. The response also contains a row
+per thousands block, whether or not `blocks=1` is asked for -- 5,505 records
+for NPA 201's 779 prefixes -- and 432 of those prefixes have blocks held by
+different carriers, so storing block rows alongside prefix rows left a prefix
+lookup choosing arbitrarily between contradictory carriers. Only the
+prefix-level row is stored now; block-level assignment comes from the NANPA
+block file, which is the authority for it.
 
 ## 3. OCN → FRN bridge
 
@@ -153,8 +180,7 @@ Two corrections after reading real documents rather than reasoning about them:
   RMD ID, then FRN, then company name, and each row records which hit.
 
 Validated against DA 25-694 (committed as a fixture): 137 of 137 appendix
-entries extracted, including three that carry an ID and no company name, with
-no false positives. That document also exposed a failure mode synthetic
+entries extracted, including three that carry an ID and no company name. That document also exposed a failure mode synthetic
 fixtures could not: FCC orders number their *paragraphs*, so
 "1. By this Order, the Enforcement Bureau..." has the same shape as a numbered
 provider entry. Grammar separates them -- prose leans on lowercase function
@@ -177,6 +203,40 @@ Two independent confirmations the approach is sound:
   -- Urth Access, Vultik, One Eye, Solid Double, CallWin -- appear in that same
   2025 removal appendix. Two sources compiled independently, agreeing on which
   providers escalated.
+
+**Read live, 21 August 2026, and three things came back.**
+
+*The URL rule holds.* All six documents the manifest then listed answered at
+`docs.fcc.gov/public/attachments/<ID>A1.txt` as plain text.
+
+*A second real order parses with no code change.* DA 25-737, the 25 August
+2025 removal, yields 1,190 rows from 1,190 RMD filing IDs.
+
+*Three of six manifest entries named documents with no provider list*, and
+each failed loudly rather than importing anything. DA 24-1082 and DA 23-1047
+are Satellite Licensing Division public notices -- SpaceX and Intelsat,
+SES Americom and Maxar -- which is what those document numbers actually are;
+had extraction been tolerant, satellite licensees would be enforcement
+records now. DOC-414073 is a press release, and DA 24-1081 names one provider
+in prose and is already carried in the cease-and-desist list. All four were
+dropped, and the manifest records why so they are not added back.
+
+The extractor did produce nine false positives across the two real orders,
+all of them body text with no identifier: `Id.`, `See id.`,
+`See 47 CFR § 64.6305(g).`, `Sixth Caller ID Authentication Order, supra note
+5, at 2604, para. 60.`, and numbered paragraphs like `Under the amended rule,
+voice service providers, gateway providers, and non-gateway`. The grammar
+test meant to catch them was case sensitive, so a capitalised first word
+slipped past, and a citation carries no function words at all. Citation
+vocabulary, sentence boundaries and comma-heavy long lines are now rejected
+too, with the reason logged; a row carrying an RMD ID or FRN is exempt,
+because an exact key settles what grammar cannot. The published documents now
+give 137 and 1,190 rows, all identified, none unattributed.
+
+One number does not reconcile and is recorded rather than resolved: DA 25-737
+and the 25 August press release both describe the 6 August action as removing
+185 providers, while DA 25-694's Appendix A lists 137 entries in the `.txt`
+and in the PDF alike.
 
 ## 5. Complaint corpora — closed this session
 
@@ -256,7 +316,25 @@ The remaining three from that section are now closed too:
 
 ## Environment note
 
-`reports.nanpa.com`, `www.fcc.gov`, `apps.fcc.gov`, and `opendata.fcc.gov` are
-all blocked by the egress policy in the development sandbox. The bulk loaders
-are written and tested against the real published files, but `sync` has to run
-somewhere with outbound access to those hosts.
+Everything here was built in a sandbox where `reports.nanpa.com`,
+`www.fcc.gov`, `apps.fcc.gov`, `opendata.fcc.gov`, `localcallingguide.com`
+and `www2.census.gov` were blocked by egress policy. A full sync has since run
+with real access, and one of those hosts turned out to be a problem for a
+reason the sandbox hid.
+
+**`www.fcc.gov` refuses automated clients.** It answers httpx and curl alike
+with 403 whatever User-Agent is sent -- bot protection in front of the site,
+not a block on this network. `fcc_rmd` resolved its download link by scraping
+a page there, so the first live sync failed at the first step while the
+parser had been proven against a hand-supplied export. The database itself is
+hosted on the FCC's ServiceNow instance, which serves the CSV to an ordinary
+client, and that endpoint is what the welcome page's own download link points
+at. `sync --from-file` exists for the next publisher that does this.
+
+Reachable without trouble: `reports.nanpa.com`, `docs.fcc.gov`,
+`apps.fcc.gov`, `opendata.fcc.gov`, `fccprod.servicenowservices.com`,
+`localcallingguide.com`, `www2.census.gov`.
+
+The Census gazetteer, which the refresh workflow fetches by year with a
+fallback to the previous one, resolves on the fallback: the 2026 directory is
+a genuine 404 and 2025 serves both the place and county-subdivision files.

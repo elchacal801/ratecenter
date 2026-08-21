@@ -6,10 +6,9 @@ what is proven, what is assumed, and what to do about the difference.
 
 ## Repository state
 
-- `master` and `claude/add-claude-md-context-x2g40r` point at the same commit.
-- 20 commits, every one authored and committed by the repo owner. No AI
-  co-author trailers, no employer references in the tree or in history.
-- 485 tests pass; `ruff check src/ tests/` is clean.
+- Every commit authored and committed by the repo owner. No AI co-author
+  trailers, no employer references in the tree or in history.
+- 528 tests pass; `ruff check src/ tests/` is clean.
 - Python 3.11+. Install with `pip install -e '.[pdf,dev]'` — the `pdf` extra
   (pdfplumber) is only needed to read enforcement notices published as PDF.
 
@@ -22,74 +21,94 @@ merging would resurrect them.
 
 The remote session ran behind an egress policy that blocked `fcc.gov`,
 `docs.fcc.gov`, `reports.nanpa.com`, `localcallingguide.com`, and
-`www2.census.gov`. Everything below was built against committed fixtures and
-real files supplied by hand. Three things could not be exercised against a live
-host and are the first thing to check locally.
+`www2.census.gov`. Everything was built against committed fixtures and real
+files supplied by hand. **All of it has since been run with real access, on
+21 August 2026**, and what that found is below.
 
 ### Verified against real data
 
 | Thing | Evidence |
 |---|---|
-| NANPA bulk loaders | Real files: 1,419,940 blocks, 204,637 CO codes |
-| FCC RMD loader | Real export: 11,345 filings |
-| Rate-centre coordinates | Real Census gazetteers vs real CO codes: 78.2% of assigned prefixes |
-| Enforcement extraction | Real order DA 25-694: 137 of 137 appendix entries, no false positives |
+| NANPA bulk loaders | Live sync: 1,420,515 blocks, 204,685 CO codes |
+| FCC RMD loader | Live export: 11,363 filings, 14,535 FRN links |
+| FCC complaint corpus | Live: 1,812,688 rows, 992,122 with a usable caller ID |
+| Form 499 | Live: 20,670 filers |
+| LCG bulk crawl | Live: 455 area codes, 231,354 prefixes, every one with a LATA |
+| Rate-centre coordinates | **99.9% of in-service prefixes** (196,987 of 197,223) |
+| Enforcement extraction | DA 25-694: 137 of 137. DA 25-737: 1,190 of 1,190 |
 | Enforcement, cross-checked | Every provider DA 25-694 names is absent from the current RMD export |
 | Escalation trail | 5 cease-and-desist recipients (2021–23) appear in the 2025 removal appendix |
+| Census gazetteer URLs | 2026 is a real 404; 2025 serves both files, and they unzip |
 
-### Unverified — check these first
+### What the three unverified assumptions turned out to be
 
-1. **The LocalCallingGuide bulk crawl assumes `xmlprefix.php?npa=NNN` returns
-   every prefix in the area code.** The per-prefix form is what the tool has
-   always used; the NPA-only form is the assumption that makes a ~350-request
-   crawl viable instead of ~205,000. If it is wrong, `sync --source
-   lcg_prefixes` will return almost nothing and `bulk/lcg_prefixes.py` needs
-   rethinking.
+1. **The LCG NPA-wide query holds.** `xmlprefix.php?npa=201` returns 3.2 MB
+   covering all 779 prefixes in 1.5 seconds, each with LATA and coordinates.
+   The ~350-request crawl is viable exactly as designed.
 
-2. **Five of the six enforcement manifest URLs are untested.** `DA-25-694`
-   parses (it is the committed fixture). `DA-25-737`, `DOC-414073`,
-   `DA-24-1081`, `DA-24-1082`, and `DA-23-1047` have derived `.txt` URLs that
-   were never fetched. A layout the parser does not understand raises with the
-   document ID rather than importing garbage, so a failure is informative.
+   Two things the fixtures could not show. `blocks=1` is a no-op -- the
+   response carries a row per thousands block either way, 5,505 records for
+   201's 779 prefixes -- and 432 of those prefixes have blocks held by
+   different carriers, so storing them all made `lookup_lcg` return an
+   arbitrary carrier. Only the prefix-level row is stored now.
 
-3. **The Census gazetteer URLs in `.github/workflows/refresh-telecom-data.yml`
-   were never fetched.** The workflow falls back to the previous year if the
-   current one 404s, but neither path has run.
+   And the crawl was reading eight of the index's nine pages, so 65 area
+   codes from 901 up were never requested: 28,686 assigned prefixes, which is
+   why coverage first measured 83.2% rather than 99.9%.
 
-## Do this first
+2. **The URL rule holds; the manifest did not.** All six documents answered
+   as text at the derived address, and DA 25-737 parsed with no code change.
+   But three of the six entries named documents with no provider list -- two
+   are Satellite Licensing notices, one a press release -- and a fourth names
+   a single provider in prose. All four are dropped, with the reason recorded
+   in the manifest. The parser refusing them is what surfaced it.
 
-```bash
-git fetch origin && git reset --hard origin/master
-pip install -e '.[pdf,dev]'
-pytest tests/ -q && ruff check src/ tests/     # expect 485 passed, clean
-```
+   Nine body-text lines were being extracted as providers across the two real
+   orders (`Id.`, `See 47 CFR § 64.6305(g).`, numbered order paragraphs).
+   Fixed, with the real documents committed as fixtures so prose is part of
+   what the tests see.
 
-Then the three checks, in order of how much rides on them:
+3. **The gazetteer URLs resolve on the fallback branch.** The current year
+   404s, the previous year serves both files. That is the branch that runs.
 
-```bash
-# 1. LCG NPA-wide query. Expect a few hundred; 0 or 1 means the assumption is wrong.
-curl -s "https://localcallingguide.com/xmlprefix.php?npa=201&blocks=1" | grep -c "<prefixdata>"
+### Found while running the sequence, not on the list
 
-# 2. An untested enforcement notice.
-curl -sO https://docs.fcc.gov/public/attachments/DA-25-737A1.txt
-phonenum-osint import-enforcement DA-25-737A1.txt --document-id DA-25-737 -v
-
-# 3. Gazetteer availability.
-curl -sI https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip | head -1
-```
+- **`phonenum-osint config` crashed unconditionally.** It called a method
+  that does not exist. No test invoked the command, so a full green run said
+  nothing about it.
+- **`fcc_rmd` could not download at all.** It resolved its link from
+  `www.fcc.gov`, which answers automated clients with 403 whatever
+  User-Agent they send. It now uses the FCC ServiceNow endpoint the page's
+  own download link points at, and `sync --from-file` loads a hand-saved copy
+  when a publisher refuses automation.
+- **`sync --source fcc_enforcement` was not a valid source.** The module
+  implemented the whole dataset protocol but was never registered, so the
+  command this document told you to run answered "unknown source".
+- **`switch_clli` and `ilec_ocn` never reach the output.** The crawl stores
+  them and `lookup_lcg` returns them, but `PhoneEnrichment` has no field for
+  either and pydantic drops them. Not yet fixed: it changes the record
+  schema.
 
 ## Build the warehouse
 
 ```bash
-phonenum-osint sync                          # ~30 min, government bulk files
-phonenum-osint sync --source lcg_prefixes    # ~10 min, opt-in; LATA + real coordinates
-phonenum-osint import-enforcement            # cease-and-desist list, no network
-phonenum-osint sync --source fcc_enforcement -v
+phonenum-osint sync                          # ~3 min, government bulk files
+phonenum-osint sync --source lcg_prefixes    # ~16 min, opt-in; LATA + real coordinates
+phonenum-osint sync --source fcc_enforcement -v   # published orders + letter list
 phonenum-osint config                        # confirm what loaded
 ```
 
-If `lcg_prefixes` fails, fall back to the gazetteer path — it reaches 78.2% of
-prefixes instead of ~100%:
+Measured end to end on 21 August 2026: 399 MB of warehouse, and the two long
+steps are the 1.8M-row complaint corpus (143s) and the LCG crawl (937s). The
+government bulk step is minutes, not the half hour first estimated.
+
+`import-enforcement` with no arguments loads only the shipped
+cease-and-desist list; `sync --source fcc_enforcement` loads that *and* the
+published orders, so it is the one to run.
+
+If `lcg_prefixes` fails, fall back to the gazetteer path. It reaches 78.2% of
+prefixes where the crawl reaches 99.9% of the in-service ones, and the two are
+additive -- a prefix-keyed coordinate wins over a place-name match:
 
 ```bash
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip
