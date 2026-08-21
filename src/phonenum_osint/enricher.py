@@ -37,6 +37,23 @@ ALL_SOURCES = [
     "numverify", "ipqs", "freecnam", "telnyx", "twilio", "robokiller", "web_search",
 ]
 
+# Sources that transmit the subject's own number to a third party. Running one
+# discloses a case-associated identifier, so they are opt-in: the default
+# posture is offline and every one of these is off unless the caller asks.
+DISCLOSING_SOURCES = frozenset({
+    "ftc_dnc", "numverify", "ipqs", "freecnam", "telnyx", "twilio",
+    "robokiller", "web_search",
+})
+
+# Network sources that transmit only NPA-NXX. A prefix is not the subject's
+# number -- it is shared with up to ten thousand other subscribers -- so these
+# stay on by default, and a synced warehouse answers them without any call at
+# all. They are still recorded in the disclosure log when they do go out.
+PREFIX_ONLY_SOURCES = frozenset({"localcallingguide", "telcodata"})
+
+# What runs when nothing is opted in.
+DEFAULT_SOURCES = frozenset(ALL_SOURCES) - DISCLOSING_SOURCES
+
 
 def parse_phone(raw: str, *, strict: bool = True) -> tuple[str, str, str, str] | None:
     """Parse a phone number string. Returns (e164, npa, nxx, xxxx) or None.

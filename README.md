@@ -36,24 +36,28 @@ phonenum-osint config
 
 ### `enrich` — Core enrichment
 
-Enrich one or more phone numbers with data from all available sources.
+Enrich one or more phone numbers with carrier, rate-centre, reputation, and entity data.
+
+**Offline by default.** No source receives the subject's number unless you ask for it. A bare `enrich` runs local joins, the `phonenumbers` library, and prefix-level lookups only — a prefix is shared with up to ten thousand subscribers, so it is not the subject's identifier. Everything that transmits the full number is opt-in, including the three that need no API key (RoboKiller, web search, freecnam).
 
 ```bash
-# Single number
+# Offline: local joins only, discloses nothing
 phonenum-osint enrich -n "+12185525559"
 
-# From file, JSON output
+# Opt in to every source that transmits the number
+phonenum-osint enrich -i numbers.txt --allow-network
+
+# Or opt in to specific ones — naming a source is itself the opt-in
+phonenum-osint enrich -n "218-552-5559" --source phonenumbers,localcallingguide,twilio
+
+# Score against a claimed residence (the geographic DPRK signal)
+phonenum-osint enrich -i candidates.txt --claimed-location "Denver, CO"
+
+# JSON or CSV instead of JSONL
 phonenum-osint enrich -i numbers.txt -f json -o results.json
-
-# CSV output
-phonenum-osint enrich -i numbers.txt -f csv -o results.csv
-
-# Select specific sources only
-phonenum-osint enrich -n "218-552-5559" --source phonenumbers,localcallingguide,robokiller
-
-# Disable paid/scraped sources
-phonenum-osint enrich -i numbers.txt --no-twilio --no-scrape
 ```
+
+Every run prints what it will disclose before it starts, and the per-number `disclosures` array records which third party received which identifier and when.
 
 **Input formats** (one per line in file, or `--number` for single):
 - `+12185525559` (E.164)
@@ -101,9 +105,27 @@ Two file shapes are accepted, and both can be loaded side by side:
 | Prefix-keyed | `npa` + `nxx` (or a combined `npanxx`) plus latitude/longitude | exact per prefix |
 | Place-keyed | a place name plus state and latitude/longitude | rate centre named after a place |
 
-A prefix match always wins over a place match. Place names are matched on a normalized key, so the gazetteer's `Baton Rouge city` joins NANPA's `BATONROUGE`. Loading a file again replaces only its own rows; loading a second file adds to the first.
+A prefix match always wins over a place match.
 
-Nothing is fetched and nothing is geocoded over the network — you supply the file. The [US Census places gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) is the obvious free source; commercial NPA-NXX databases carry true rate-centre coordinates.
+Matching a place name to a rate centre is the hard part, because NANPA writes a rate centre in ten characters of LERG shorthand. Three things bridge it:
+
+- **Multiple keys per place.** A gazetteer name is stored under every form it might be written as, so `Kansas City city` is findable as `KANSASCITYCITY`, `KANSASCITY`, and `KANSAS`. Stripping a designation word wherever it appears rather than only at the end is what makes `Kansas City` unmatchable, and that is the bug this avoids.
+- **Zone qualifiers.** Large metros are split into numbered or compass zones — `CHICGOZN01`, `WSHNGTNZN1`, `ATLANTA NE`, `SCRM MAIN`. The qualifier is stripped and the exact name is still tried first.
+- **A shipped alias table** (`data/rate_center_aliases.csv`) for shorthand no rule can recover: `CHICGO` is a vowel-drop, not a truncation. ~140 rows covering the metros that carry the most prefixes.
+
+Against the real NANPA CO-code file and the 2025 Census places + county-subdivision gazetteers, this resolves coordinates for **73.8% of rate centres and 78.2% of assigned prefixes**. The rest are LERG shorthand too squeezed to recover, plus NANPA's own `XXXXXXXXXX` placeholder rows, which have no rate centre to find.
+
+Nothing is fetched and nothing is geocoded over the network — you supply the file:
+
+```bash
+# 2025 Census gazetteer: places first, county subdivisions to fill townships
+curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip
+curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_cousubs_national.zip
+unzip -o '2025_Gaz_*.zip'
+phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
+```
+
+The tract, congressional-district, and CBSA gazetteers do **not** work: the first two carry no place name to join on and are rejected with an explicit error, and CBSA names are metro areas (`Susanville, CA Micro Area`), far too coarse for a rate centre. Commercial NPA-NXX databases carry true rate-centre coordinates and would replace all of this.
 
 ### `investigate` — IOC correlation
 
@@ -284,9 +306,9 @@ Every enrichment records which third party saw which identifier and when, in a `
  "at": "2026-08-15T18:04:11Z", "purpose": "LRN dip", "cost_usd": 0.0015}
 ```
 
-Warehouse joins never appear — they disclose nothing, so a fully offline run produces an empty list. `identifier_type` distinguishes a prefix lookup (`npa_nxx`, which transmits `212-867` and not the subject's number) from a full-number dip (`e164`). That distinction is what makes the output defensible in a case file.
+Warehouse joins never appear — they disclose nothing, so a fully offline run (the default) produces an empty list. `identifier_type` distinguishes a prefix lookup (`npa_nxx`, which transmits `212-867` and not the subject's number) from a full-number dip (`e164`). That distinction is what makes the output defensible in a case file.
 
-Sources 2 and 3 are served from the local warehouse when `sync` has been run; the network is only consulted for prefixes the bulk files do not yet cover. Two fields exist only upstream — `lata` and `rate_center_coords` come from LocalCallingGuide, and `frn` from Telcodata — so a warehouse-served prefix reports them as `None`. Every enrichment records a `data_provenance` map showing whether each value came from a local join or a live fetch.
+Sources 2 and 3 are served from the local warehouse when `sync` has been run; the network is only consulted for prefixes the bulk files do not yet cover. Two fields exist only upstream — `lata` comes from LocalCallingGuide and `frn` from Telcodata — so a warehouse-served prefix reports them as `None`. `rate_center_coords` used to be a third; it is now served locally once `import-coords` has run. Every enrichment records a `data_provenance` map showing whether each value came from a local join or a live fetch.
 
 ## Configuration
 

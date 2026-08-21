@@ -367,3 +367,53 @@ class TestParsePhoneStrictness:
         from phonenum_osint.enricher import parse_phone
 
         assert parse_phone("+1212", strict=False) is None
+
+
+class TestOfflineByDefault:
+    """The default posture is offline: no source gets the subject's number
+    unless the analyst opts in, either with --allow-network or by naming it."""
+
+    def test_the_default_set_excludes_every_disclosing_source(self):
+        from phonenum_osint.enricher import DEFAULT_SOURCES, DISCLOSING_SOURCES
+
+        assert not (DEFAULT_SOURCES & DISCLOSING_SOURCES)
+
+    def test_the_keyless_scrapers_are_gated_too(self):
+        # These need no API key, so nothing else would have stopped them.
+        from phonenum_osint.enricher import DISCLOSING_SOURCES
+
+        assert {"robokiller", "web_search", "freecnam"} <= DISCLOSING_SOURCES
+
+    def test_prefix_only_sources_stay_on(self):
+        # NPA-NXX is shared with up to ten thousand subscribers, so it is not
+        # the subject's identifier and does not need an opt-in.
+        from phonenum_osint.enricher import DEFAULT_SOURCES, PREFIX_ONLY_SOURCES
+
+        assert PREFIX_ONLY_SOURCES <= DEFAULT_SOURCES
+
+    def test_every_source_is_classified(self):
+        from phonenum_osint.enricher import (
+            ALL_SOURCES,
+            DISCLOSING_SOURCES,
+            PREFIX_ONLY_SOURCES,
+        )
+
+        local = {"phonenumbers"}
+        assert set(ALL_SOURCES) == DISCLOSING_SOURCES | PREFIX_ONLY_SOURCES | local
+
+    @respx.mock
+    async def test_a_default_run_discloses_nothing(self, tmp_cache, tmp_path):
+        from phonenum_osint.enricher import DEFAULT_SOURCES
+
+        # Any outbound call to a disclosing host would fail the mock, but the
+        # disclosure log is the actual assertion: it must stay empty.
+        results = await enrich_batch(
+            ["+12128675309"],
+            tmp_cache,
+            enabled_sources=set(DEFAULT_SOURCES),
+            use_warehouse=False,
+            enable_scrape=False,
+        )
+        assert results
+        for record in results:
+            assert [d for d in record.disclosures if d.identifier_type == "e164"] == []

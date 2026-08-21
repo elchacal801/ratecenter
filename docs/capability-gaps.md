@@ -19,7 +19,7 @@ reports itself missing.
 | [US Census gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) | place name | free, authoritative | rate-centre names are mostly place names; fuzzy match, authoritative coordinates |
 | NALENND / npanxxsource / Geografx | rate centre + V&H | commercial | the only sources with true rate-centre coordinates in bulk |
 
-**Closed.** `phonenum-osint import-coords` loads coordinates the analyst
+**Closed, at 78.2% of assigned prefixes.** `phonenum-osint import-coords` loads coordinates the analyst
 supplies into a `rate_center_coords` warehouse table, and `lookup_local` joins
 against it, so a warehouse-served prefix now carries coordinates and the signal
 scores offline. Two file shapes are accepted — prefix-keyed (NPA-NXX + lat/lon)
@@ -27,6 +27,25 @@ and place-keyed (a gazetteer place name matched against the rate-centre name on
 a normalized key, so `Baton Rouge city` joins `BATONROUGE`). A prefix match wins
 over a place match; files are additive, so a gazetteer and a prefix file can
 both be loaded. Nothing is fetched and nothing is geocoded over the network.
+
+Joining a Census place name to a NANPA rate centre needed three things beyond
+a normalized key, measured against the real CO-code file (201,991 prefixes):
+
+| Step | Rate centres | Prefixes |
+|---|---|---|
+| Single normalized key | 71.6% | 64.8% |
+| + one key per designation-stripping step, + zone qualifiers stripped | 72.3% | 73.8% |
+| + shipped LERG alias table (`data/rate_center_aliases.csv`) | 73.8% | 78.2% |
+
+The first step's gap was a bug: stripping a designation word wherever it
+appeared turned "Kansas City city" into KANSAS. The prefix-weighted number
+moves far more than the rate-centre number because the unmatched names were
+the largest metros — NWYRCYZN01 alone carries 2,217 prefixes.
+
+What remains unmatched is LERG shorthand too squeezed for any rule
+(HSTNSUBURB, OKLD MN-PD), plus NANPA's own XXXXXXXXXX placeholder rows, which
+have no rate centre to find. Commercial NPA-NXX databases carry true
+rate-centre coordinates and would take this to 100%.
 
 Alongside it: a `state_mismatch` signal that needs no coordinates at all, plus
 an optional analyst-supplied gazetteer (`scoring.gazetteer_path`) for resolving

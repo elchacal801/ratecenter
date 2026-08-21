@@ -1,0 +1,153 @@
+# NANPA writes a rate centre in ten characters of LERG shorthand, and the
+# largest metros are squeezed past what any normalization rule can recover:
+# CHICGO is not a truncation of CHICAGO, it is a vowel-drop. Each row maps that
+# shorthand to the Census place name it stands for, so the coordinate join
+# reaches the metros that carry the most prefixes. Matching is exact on the
+# normalized rate-centre key after the zone qualifier is stripped, so one row
+# covers every zone of a metro (CHICGOZN01..ZN15 all reduce to CHICGO).
+#
+# Verified against the 2025 Census national places gazetteer. A blank state
+# matches any state, which is only safe for shorthand no other place shares.
+rate_center,state,place
+CHICGO,IL,Chicago
+NWYRCY,NY,New York
+WSHNGTN,DC,Washington
+PHLDLPH,PA,Philadelphia
+MILWAUK,WI,Milwaukee
+INDIANAPLS,IN,Indianapolis
+NASHVILLE,TN,Nashville-Davidson metropolitan government
+TWINCITIES,MN,Minneapolis
+GRANDPRARI,TX,Grand Prairie
+SNFC,CA,San Francisco
+FTLAUDERDL,FL,Fort Lauderdale
+JACKSONVL,FL,Jacksonville
+KANSASCITY,MO,Kansas City
+KANSASCITY,KS,Kansas City
+LSANGELES,CA,Los Angeles
+SNDIEGO,CA,San Diego
+SNJOSE,CA,San Jose
+SCRAMENTO,CA,Sacramento
+SNANTONIO,TX,San Antonio
+HOUSTON,TX,Houston
+DALLAS,TX,Dallas
+FTWORTH,TX,Fort Worth
+ELPASO,TX,El Paso
+PHOENIX,AZ,Phoenix
+DENVER,CO,Denver
+SEATTLE,WA,Seattle
+PORTLAND,OR,Portland
+LASVEGAS,NV,Las Vegas
+MIAMI,FL,Miami
+ORLANDO,FL,Orlando
+TAMPA,FL,Tampa
+STPETRSBRG,FL,St. Petersburg
+ATLANTA,GA,Atlanta
+BOSTON,MA,Boston
+DETROIT,MI,Detroit
+CLEVELAND,OH,Cleveland
+CINCINNATI,OH,Cincinnati
+COLUMBUS,OH,Columbus
+PITTSBURGH,PA,Pittsburgh
+BALTIMORE,MD,Baltimore
+CHARLOTTE,NC,Charlotte
+RALEIGH,NC,Raleigh
+MEMPHIS,TN,Memphis
+NEWORLEANS,LA,New Orleans
+NWRKDLWR,NJ,Newark
+OKLAHOMACY,OK,Oklahoma City
+SALTLAKECY,UT,Salt Lake City
+STLOUIS,MO,St. Louis
+MINNEAPLS,MN,Minneapolis
+STPAUL,MN,St. Paul
+WSNGTN,VA,Washington
+SCRM,CA,Sacramento
+SNDG,CA,San Diego
+SNJS,CA,San Jose
+LSAN,CA,Los Angeles
+WPALMBEACH,FL,West Palm Beach
+OKLACITY,OK,Oklahoma City
+ALBUQURQUE,NM,Albuquerque
+COLORDOSPG,CO,Colorado Springs
+PTTSBG,PA,Pittsburgh
+NRFOLK,VA,Norfolk
+TUCSON,AZ,Tucson
+FRESNO,CA,Fresno
+LNGBEACH,CA,Long Beach
+OAKLAND,CA,Oakland
+ANAHEIM,CA,Anaheim
+STOCKTON,CA,Stockton
+BAKRSFIELD,CA,Bakersfield
+RIVERSIDE,CA,Riverside
+SNBRNRDINO,CA,San Bernardino
+SANTAANA,CA,Santa Ana
+HARTFORD,CT,Hartford
+NEWHAVEN,CT,New Haven
+WILMINGTON,DE,Wilmington
+STPETERSBG,FL,St. Petersburg
+HIALEAH,FL,Hialeah
+SAVANNAH,GA,Savannah
+BOISE,ID,Boise City
+PEORIA,IL,Peoria
+ROCKFORD,IL,Rockford
+FORTWAYNE,IN,Fort Wayne
+DESMOINES,IA,Des Moines
+WICHITA,KS,Wichita
+LOUISVILLE,KY,Louisville
+LEXINGTON,KY,Lexington
+BATONROUGE,LA,Baton Rouge
+SHREVEPORT,LA,Shreveport
+PORTLAND,ME,Portland
+WORCESTER,MA,Worcester
+SPRINGFELD,MA,Springfield
+GRNDRAPIDS,MI,Grand Rapids
+STPAULMAIN,MN,St. Paul
+JACKSON,MS,Jackson
+SPRINGFLD,MO,Springfield
+OMAHA,NE,Omaha
+LINCOLN,NE,Lincoln
+MANCHESTER,NH,Manchester
+JERSEYCITY,NJ,Jersey City
+PATERSON,NJ,Paterson
+TRENTON,NJ,Trenton
+BUFFALO,NY,Buffalo
+ROCHESTER,NY,Rochester
+SYRACUSE,NY,Syracuse
+ALBANY,NY,Albany
+GREENSBORO,NC,Greensboro
+DURHAM,NC,Durham
+WNSTNSALEM,NC,Winston-Salem
+FARGO,ND,Fargo
+TOLEDO,OH,Toledo
+AKRON,OH,Akron
+DAYTON,OH,Dayton
+TULSA,OK,Tulsa
+EUGENE,OR,Eugene
+ALLENTOWN,PA,Allentown
+ERIE,PA,Erie
+PROVIDENCE,RI,Providence
+CHARLESTON,SC,Charleston
+COLUMBIA,SC,Columbia
+SIOUXFALLS,SD,Sioux Falls
+KNOXVILLE,TN,Knoxville
+CHATTANOOG,TN,Chattanooga
+AUSTIN,TX,Austin
+CRPSCHRSTI,TX,Corpus Christi
+LUBBOCK,TX,Lubbock
+LAREDO,TX,Laredo
+AMARILLO,TX,Amarillo
+PROVO,UT,Provo
+BURLINGTON,VT,Burlington
+VIRGINIABH,VA,Virginia Beach
+RICHMOND,VA,Richmond
+TACOMA,WA,Tacoma
+SPOKANE,WA,Spokane
+MADISON,WI,Madison
+GREENBAY,WI,Green Bay
+CHEYENNE,WY,Cheyenne
+ANCHORAGE,AK,Anchorage
+HONOLULU,HI,Urban Honolulu
+BIRMINGHAM,AL,Birmingham
+MONTGOMERY,AL,Montgomery
+MOBILE,AL,Mobile
+HUNTSVILLE,AL,Huntsville
+LITTLEROCK,AR,Little Rock

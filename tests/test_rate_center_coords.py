@@ -7,7 +7,14 @@ is that the signal works offline.
 
 import pytest
 
-from phonenum_osint.bulk.rate_center_coords import load_from_file, normalize_place
+from phonenum_osint.bulk.rate_center_coords import (
+    load_aliases,
+    load_from_file,
+    lookup_keys,
+    normalize_place,
+    place_keys,
+    rate_center_keys,
+)
 from phonenum_osint.exceptions import BulkSchemaError
 from phonenum_osint.sources.localcallingguide import lookup_local
 
@@ -49,6 +56,11 @@ class TestNormalizePlace:
         # is part of the name.
         assert normalize_place("Cityview") == "CITYVIEW"
 
+    def test_only_trailing_designations_are_stripped(self):
+        # The bug this pins: deleting "city" wherever it appears turned
+        # "Kansas City city" into KANSAS, which matches no rate centre.
+        assert "KANSASCITY" in place_keys("Kansas City city")
+
 
 class TestLoad:
     def test_prefix_keyed_file(self, warehouse, tmp_path):
@@ -60,7 +72,9 @@ class TestLoad:
 
     def test_place_keyed_file(self, warehouse, tmp_path):
         summary = load_from_file(warehouse, write(tmp_path, "gaz.txt", GAZETTEER_FILE))
-        assert summary["place_keyed"] == 3
+        # Three places, each stored under both of its keys ("New York city"
+        # yields NEWYORKCITY and NEWYORK).
+        assert summary["place_keyed"] == summary["rows"] == 6
         coords = warehouse.rate_center_coords("225", "224", "BATONROUGE", "LA")
         assert coords == (30.4433, -91.1290)
 
@@ -80,7 +94,8 @@ class TestLoad:
     def test_a_second_file_adds_rather_than_replaces(self, warehouse, tmp_path):
         load_from_file(warehouse, write(tmp_path, "prefixes.csv", PREFIX_FILE))
         load_from_file(warehouse, write(tmp_path, "gaz.txt", GAZETTEER_FILE))
-        assert warehouse.table_count("rate_center_coords") == 5
+        # Five source rows, but a place is stored under each of its keys.
+        assert warehouse.table_count("rate_center_coords") > 5
         # The prefix file's rows are still there.
         assert warehouse.rate_center_coords("281", "454", None, None) is not None
         # ...and so are the gazetteer's.
@@ -195,3 +210,113 @@ class TestGeographicSignalFiresOffline:
         # Evaluated and did not hit: absent from both contributions and misses.
         assert not any(m.startswith("geographic_inconsistency:") for m in result.missing_inputs)
         assert "geographic_inconsistency" not in {c.signal for c in result.contributions}
+
+
+class TestPlaceKeys:
+    """A place is findable under every form a rate-centre name might take."""
+
+    def test_keys_run_longest_to_shortest(self):
+        assert place_keys("Baton Rouge city") == ["BATONROUGECITY", "BATONROUGE"]
+
+    def test_a_doubled_designation_keeps_the_middle_form(self):
+        # The form NANPA actually writes is the middle one.
+        assert place_keys("Kansas City city") == ["KANSASCITYCITY", "KANSASCITY", "KANSAS"]
+
+    def test_a_designation_word_inside_a_single_token_is_kept(self):
+        # NANPA writes a rate centre unspaced, so VILLAGE has no word boundary
+        # to strip against and only the uncollapsed key can match.
+        assert place_keys("Mountain Village")[0] == "MOUNTAINVILLAGE"
+
+    def test_a_long_official_name_reduces_stepwise(self):
+        keys = place_keys("Nashville-Davidson metropolitan government (balance)")
+        assert keys[-1] == "NASHVILLEDAVIDSON"
+
+    def test_empty_yields_no_keys(self):
+        assert place_keys("") == []
+        assert place_keys(None) == []
+
+
+class TestRateCenterKeys:
+    """LERG shorthand: ten characters, zone qualifiers, split metro names."""
+
+    def test_exact_name_is_tried_first(self):
+        assert rate_center_keys("BATONROUGE") == ["BATONROUGE"]
+
+    def test_numbered_zone_is_stripped(self):
+        assert rate_center_keys("CHICGOZN01") == ["CHICGOZN01", "CHICGO"]
+
+    def test_alternate_zone_spellings_are_stripped(self):
+        assert "PTTSBG" in rate_center_keys("PTTSBGZON1")
+        assert "NRFOLK" in rate_center_keys("NRFOLKZON2")
+
+    def test_compass_zone_is_stripped(self):
+        assert rate_center_keys("ATLANTA NE") == ["ATLANTANE", "ATLANTA"]
+
+    def test_first_token_of_a_split_metro_is_tried_last(self):
+        keys = rate_center_keys("SCRM MAIN")
+        assert keys[0] == "SCRMMAIN" and keys[-1] == "SCRM"
+
+    def test_a_genuine_compass_name_still_tries_itself_first(self):
+        assert rate_center_keys("WESTPOINT")[0] == "WESTPOINT"
+
+
+class TestAliases:
+    """The shipped LERG shorthand table, and that it stays well-formed."""
+
+    def test_the_file_loads(self):
+        assert len(load_aliases()) > 50
+
+    def test_every_alias_key_is_already_normalized(self):
+        for (key, _state), place in load_aliases().items():
+            assert key and key.isalnum() and key.isupper()
+            assert place.strip() == place
+
+    def test_alias_expands_shorthand_to_the_census_name(self):
+        assert "CHICAGO" in lookup_keys("CHICGOZN01", "IL")
+
+    def test_alias_is_state_scoped(self):
+        assert "CHICAGO" not in lookup_keys("CHICGOZN01", "CA")
+
+    def test_a_name_needing_no_alias_is_unaffected(self):
+        assert lookup_keys("BATONROUGE", "LA") == ["BATONROUGE"]
+
+    def test_the_rate_centres_own_keys_come_before_any_alias(self):
+        keys = lookup_keys("CHICGOZN01", "IL")
+        assert keys.index("CHICGO") < keys.index("CHICAGO")
+
+
+class TestRealGazetteerShape:
+    """Pinned against the real 2025 Census file layout: pipe-delimited, LSAD
+    suffixes in NAME, INTPTLAT/INTPTLONG, trailing-space padding."""
+
+    def test_pipe_delimited_census_layout_loads(self, warehouse, tmp_path):
+        text = (
+            "USPS|GEOID|GEOIDFQ|ANSICODE|NAME|LSAD|FUNCSTAT|ALAND|AWATER|"
+            "ALAND_SQMI|AWATER_SQMI|INTPTLAT|INTPTLONG\n"
+            "LA|2205000|1600000US2205000|02378211|Baton Rouge city|25|A|"
+            "202126417|5136851|78.042|1.983|30.442174|-91.130894\n"
+            "IL|1714000|1600000US1714000|00428803|Chicago city|25|A|"
+            "588999883|17504540|227.415|6.759|41.835726|-87.681415\n"
+        )
+        summary = load_from_file(warehouse, write(tmp_path, "gaz.txt", text))
+        assert summary["place_keyed"] == summary["rows"] > 2
+
+        assert warehouse.rate_center_coords("225", "224", "BATONROUGE", "LA") == (
+            30.442174,
+            -91.130894,
+        )
+        # The alias table is what makes the LERG shorthand reach Chicago.
+        assert warehouse.rate_center_coords("312", "555", "CHICGOZN01", "IL") == (
+            41.835726,
+            -87.681415,
+        )
+
+    def test_a_geometry_only_file_is_rejected_not_silently_empty(self, warehouse, tmp_path):
+        # Census tract and congressional-district gazetteers carry coordinates
+        # but no name, so they cannot be tied to a rate centre at all.
+        text = (
+            "USPS|GEOID|GEOIDFQ|ALAND|AWATER|ALAND_SQMI|AWATER_SQMI|INTPTLAT|INTPTLONG\n"
+            "AL|01001020100|1400000US01001020100|9825303|28435|3.794|0.011|32.48|-86.49\n"
+        )
+        with pytest.raises(BulkSchemaError, match="neither an NPA-NXX column"):
+            load_from_file(warehouse, write(tmp_path, "tracts.txt", text))

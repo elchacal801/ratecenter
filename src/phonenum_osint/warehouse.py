@@ -23,7 +23,7 @@ import duckdb
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = Path.home() / ".phonenum-osint" / "telecom.duckdb"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -94,8 +94,11 @@ CREATE TABLE IF NOT EXISTS fcc_complaints (
     consumer_state VARCHAR, consumer_zip VARCHAR, loaded_at TIMESTAMP
 );
 
+-- One row per join key, not per place: a gazetteer name yields several
+-- candidate keys (see bulk.rate_center_coords.place_keys) and any of them may
+-- be the one a NANPA rate-centre name is written as.
 CREATE TABLE IF NOT EXISTS rate_center_coords (
-    npa VARCHAR, nxx VARCHAR, place VARCHAR, place_norm VARCHAR, state VARCHAR,
+    npa VARCHAR, nxx VARCHAR, place VARCHAR, place_key VARCHAR, state VARCHAR,
     latitude DOUBLE, longitude DOUBLE, source VARCHAR, loaded_at TIMESTAMP
 );
 
@@ -135,7 +138,7 @@ _INDEXES: dict[str, tuple[str, ...]] = {
     ),
     "rate_center_coords": (
         "CREATE INDEX IF NOT EXISTS idx_rcc_prefix ON rate_center_coords (npa, nxx)",
-        "CREATE INDEX IF NOT EXISTS idx_rcc_place ON rate_center_coords (place_norm, state)",
+        "CREATE INDEX IF NOT EXISTS idx_rcc_place ON rate_center_coords (place_key, state)",
     ),
     "form499": (
         "CREATE INDEX IF NOT EXISTS idx_499_coresid ON form499 (coresid)",
@@ -717,19 +720,23 @@ class Warehouse:
         if not rate_center:
             return None
 
-        from phonenum_osint.bulk.rate_center_coords import normalize_place
+        from phonenum_osint.bulk.rate_center_coords import lookup_keys
 
-        key = normalize_place(rate_center)
-        if not key:
-            return None
         clause = "AND state = ?" if state else ""
-        params: list = [key] + ([state.upper()] if state else [])
-        rows = self.query(
-            f"SELECT latitude, longitude FROM rate_center_coords "
-            f"WHERE place_norm = ? {clause} LIMIT 1",
-            params,
-        )
-        return (rows[0]["latitude"], rows[0]["longitude"]) if rows else None
+        tail = [state.upper()] if state else []
+        # Keys are tried most-specific first, and the SQL is ordered so a given
+        # warehouse always answers a given prefix the same way -- a case file
+        # cannot cite a coordinate that moves between runs.
+        for key in lookup_keys(rate_center, state):
+            rows = self.query(
+                f"SELECT latitude, longitude FROM rate_center_coords "
+                f"WHERE place_key = ? {clause} "
+                f"ORDER BY source, place, latitude LIMIT 1",
+                [key, *tail],
+            )
+            if rows:
+                return rows[0]["latitude"], rows[0]["longitude"]
+        return None
 
     # --- complaint corpus (FCC unwanted-call complaints) ---
 

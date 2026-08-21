@@ -18,7 +18,13 @@ from rich.table import Table
 
 from phonenum_osint.cache import ResponseCache
 from phonenum_osint.config import get_config
-from phonenum_osint.enricher import enrich_batch, parse_phone, ALL_SOURCES
+from phonenum_osint.enricher import (
+    ALL_SOURCES,
+    DEFAULT_SOURCES,
+    DISCLOSING_SOURCES,
+    enrich_batch,
+    parse_phone,
+)
 from phonenum_osint.analysis import (
     open_investigation_warehouse,
     run_block_investigation,
@@ -463,6 +469,12 @@ def enrich(
     sources: Optional[str] = typer.Option(None, "--source", "-s", help="Comma-separated sources to use"),
     no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip Twilio lookup"),
     no_scrape: bool = typer.Option(False, "--no-scrape", help="Skip all scraped sources"),
+    allow_network: bool = typer.Option(
+        False,
+        "--allow-network",
+        help="Opt in to sources that transmit the subject's number off-box. "
+        "Without it only local joins and prefix-level lookups run.",
+    ),
     claimed_location: Optional[str] = typer.Option(
         None,
         "--claimed-location",
@@ -493,8 +505,9 @@ def enrich(
         console.print("[yellow]No phone numbers found.[/]")
         raise typer.Exit(0)
 
-    # Parse source selection
-    enabled_sources = None
+    # Parse source selection. Naming a source explicitly IS the opt-in, so
+    # --source ipqs works without --allow-network; leaving it unset falls back
+    # to the offline default rather than to everything.
     if sources:
         enabled_sources = {s.strip() for s in sources.split(",")}
         invalid = enabled_sources - set(ALL_SOURCES)
@@ -502,6 +515,12 @@ def enrich(
             console.print(f"[red]Unknown sources: {', '.join(invalid)}[/]")
             console.print(f"[dim]Available: {', '.join(ALL_SOURCES)}[/]")
             raise typer.Exit(1)
+    elif allow_network:
+        enabled_sources = set(ALL_SOURCES)
+    else:
+        enabled_sources = set(DEFAULT_SOURCES)
+
+    disclosing = sorted(enabled_sources & DISCLOSING_SOURCES)
 
     # Determine output path
     if output is None:
@@ -526,6 +545,12 @@ def enrich(
     console.print(f"  Output: {output} ({fmt})")
     console.print(f"  Twilio: {'disabled' if no_twilio else 'enabled (if credentials set)'}")
     console.print(f"  Scraping: {'disabled' if no_scrape else 'enabled'}")
+    if disclosing:
+        console.print(
+            f"  [yellow]Discloses the subject's number to:[/] {', '.join(disclosing)}"
+        )
+    else:
+        console.print("  [green]Offline:[/] no source receives the subject's number")
     if claimed:
         console.print(f"  Claimed location: {claimed.raw} (resolved by {claimed.resolved_by})")
     console.print()
