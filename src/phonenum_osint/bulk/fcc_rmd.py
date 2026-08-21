@@ -1,7 +1,11 @@
 """FCC Robocall Mitigation Database — every provider carrying voice traffic.
 
-The download URL is discovered from the welcome page rather than hardcoded:
-the FCC has moved this file before.
+The export comes from the FCC's ServiceNow instance, which is where the
+database lives and where the welcome page's own download link goes. The
+welcome page on www.fcc.gov is kept as a fallback but cannot be relied on: it
+sits behind bot protection that answers any automated client with 403,
+regardless of User-Agent, so resolving the link through it fails where
+downloading the file directly succeeds.
 
 Note what this export does *not* contain, despite common belief: there is no
 OCN column and no "robocall-related government action" field. The join key is
@@ -40,6 +44,12 @@ logger = logging.getLogger(__name__)
 NAME = "fcc_rmd"
 TABLE = "rmd_filings"
 PAGE_URL = "https://www.fcc.gov/robocall-mitigation-database"
+# The endpoint the welcome page's "Download Database" link points at, on the
+# ServiceNow instance that hosts the database itself. Reachable by ordinary
+# clients, which www.fcc.gov is not.
+EXPORT_URL = (
+    "https://fccprod.servicenowservices.com/api/x_g_fmc_rmd/rmd/csv_download"
+)
 DELIMITER = ","
 
 SPECS = [
@@ -69,12 +79,39 @@ SPECS = [
 
 
 async def resolve_url(client: httpx.AsyncClient) -> str:
-    """Find the current CSV download link on the RMD welcome page."""
+    """Where the export is served from, confirmed to answer before it is used.
+
+    The database itself is hosted on the FCC's ServiceNow instance, and its
+    export endpoint is what the welcome page's "Download Database" link points
+    at. Going through the welcome page first turns a working download into a
+    failure: www.fcc.gov answers automated clients with 403 whatever
+    User-Agent they send, while the ServiceNow host serves the CSV without
+    complaint. The page is still tried as a fallback, in case the endpoint
+    moves and the link is updated before this module is.
+    """
+    try:
+        resp = await client.head(EXPORT_URL, follow_redirects=True, timeout=30)
+        resp.raise_for_status()
+        logger.info("%s: export endpoint answered %s", NAME, resp.status_code)
+        return EXPORT_URL
+    except Exception as exc:
+        endpoint_error = exc
+        logger.warning(
+            "%s: export endpoint %s did not answer (%s), falling back to the "
+            "welcome page", NAME, EXPORT_URL, exc,
+        )
+
     try:
         resp = await client.get(PAGE_URL, follow_redirects=True, timeout=30)
         resp.raise_for_status()
     except Exception as exc:
-        raise BulkFetchError(NAME, f"could not load {PAGE_URL}: {exc}") from exc
+        raise BulkFetchError(
+            NAME,
+            f"neither the export endpoint nor the welcome page could be "
+            f"reached: {EXPORT_URL} gave {endpoint_error}, {PAGE_URL} gave "
+            f"{exc}. A copy downloaded by hand can be loaded with "
+            f"`sync --source fcc_rmd --from-file <path>`.",
+        ) from exc
 
     url = find_csv_link(resp.text, base_url=PAGE_URL)
     if url is None:

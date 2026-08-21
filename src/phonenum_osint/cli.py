@@ -335,9 +335,21 @@ def sync(
         False, "--dry-run", help="Fetch and map columns, report the plan, write nothing"
     ),
     db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    from_file: Optional[Path] = typer.Option(
+        None,
+        "--from-file",
+        help="Load a single named --source from this file instead of downloading it",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
-    """Download NANPA/FCC bulk data into the local DuckDB warehouse."""
+    """Download NANPA/FCC bulk data into the local DuckDB warehouse.
+
+    `--from-file` loads one dataset from a copy on disk, for a publisher that
+    will not serve an automated client: the RMD export is reached through a
+    host that answers anything other than a browser with 403, so a hand-saved
+    copy needs a way in. It takes exactly one --source, and the file it read
+    is recorded in sync_log the way a download URL would be.
+    """
     _setup_logging(verbose)
     cfg = get_config()
 
@@ -380,6 +392,7 @@ def sync(
                 dry_run=dry_run,
                 max_age_days=cfg.warehouse.max_age_days or DEFAULT_MAX_AGE_DAYS,
                 on_progress=on_progress,
+                from_file=from_file,
             )
         )
         progress.update(task, completed=True, description="Sync complete")

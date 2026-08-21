@@ -58,6 +58,10 @@ def mock_all(router: respx.Router, *, rmd_status: int = 200) -> None:
             ),
         )
     )
+    router.head(fcc_rmd.EXPORT_URL).mock(return_value=httpx.Response(200))
+    router.get(fcc_rmd.EXPORT_URL).mock(
+        return_value=httpx.Response(rmd_status, content=RMD_FIXTURE.read_bytes())
+    )
     router.get(fcc_rmd.PAGE_URL).mock(return_value=httpx.Response(200, text=RMD_PAGE_HTML))
     router.get(RMD_CSV_URL).mock(
         return_value=httpx.Response(rmd_status, content=RMD_FIXTURE.read_bytes())
@@ -106,8 +110,73 @@ class TestSyncAll:
     async def test_discovers_download_urls_from_pages(self, warehouse):
         mock_all(respx.mock)
         outcomes = {o.source: o for o in await sync_datasets(warehouse, ["fcc_rmd", "fcc_499"])}
-        assert outcomes["fcc_rmd"].url == RMD_CSV_URL
+        # The RMD export is taken from the endpoint that serves it. Its welcome
+        # page sits behind bot protection that answers 403 to any automated
+        # client, so discovering the link through the page cannot be the
+        # primary path.
+        assert outcomes["fcc_rmd"].url == fcc_rmd.EXPORT_URL
         assert outcomes["fcc_499"].url == FORM499_URL
+
+    @respx.mock
+    async def test_falls_back_to_the_welcome_page_if_the_endpoint_is_down(self, warehouse):
+        mock_all(respx.mock)
+        respx.mock.head(fcc_rmd.EXPORT_URL).mock(return_value=httpx.Response(503))
+        outcomes = await sync_datasets(warehouse, ["fcc_rmd"])
+        assert outcomes[0].status == "ok"
+        assert outcomes[0].url == RMD_CSV_URL
+
+    @respx.mock
+    async def test_both_routes_failing_says_so_and_names_the_file_option(self, warehouse):
+        mock_all(respx.mock)
+        respx.mock.head(fcc_rmd.EXPORT_URL).mock(return_value=httpx.Response(503))
+        respx.mock.get(fcc_rmd.PAGE_URL).mock(return_value=httpx.Response(403))
+        outcomes = await sync_datasets(warehouse, ["fcc_rmd"])
+        assert outcomes[0].status == "failed"
+        assert "--from-file" in outcomes[0].error
+
+
+class TestSyncFromFile:
+    """Loading a dataset from a copy on disk.
+
+    The RMD export is reached through a host that refuses automated clients,
+    so an operator has to be able to save the file and load it. What lands in
+    the warehouse must be identical to a download, and sync_log has to record
+    where it came from.
+    """
+
+    @respx.mock
+    async def test_a_local_file_loads_without_the_network(self, warehouse, tmp_path):
+        path = tmp_path / "rmd.csv"
+        path.write_bytes(RMD_FIXTURE.read_bytes())
+        outcomes = await sync_datasets(warehouse, ["fcc_rmd"], from_file=path)
+        assert outcomes[0].status == "ok"
+        assert warehouse.table_count("rmd_filings") > 100
+
+    @respx.mock
+    async def test_the_file_it_read_is_recorded(self, warehouse, tmp_path):
+        path = tmp_path / "rmd.csv"
+        path.write_bytes(RMD_FIXTURE.read_bytes())
+        await sync_datasets(warehouse, ["fcc_rmd"], from_file=path)
+        assert warehouse.last_sync("fcc_rmd").url.startswith("file:")
+
+    @respx.mock
+    async def test_a_missing_file_fails_loudly(self, warehouse, tmp_path):
+        outcomes = await sync_datasets(warehouse, ["fcc_rmd"], from_file=tmp_path / "nope.csv")
+        assert outcomes[0].status == "failed"
+        assert "no such file" in outcomes[0].error
+
+    @respx.mock
+    async def test_an_empty_file_is_not_an_empty_dataset(self, warehouse, tmp_path):
+        path = tmp_path / "rmd.csv"
+        path.write_bytes(b"   ")
+        outcomes = await sync_datasets(warehouse, ["fcc_rmd"], from_file=path)
+        assert outcomes[0].status == "failed"
+
+    async def test_it_refuses_to_guess_which_dataset_a_file_is(self, warehouse, tmp_path):
+        path = tmp_path / "rmd.csv"
+        path.write_bytes(b"x")
+        with pytest.raises(ValueError, match="single dataset"):
+            await sync_datasets(warehouse, ["fcc_rmd", "fcc_499"], from_file=path)
 
     @respx.mock
     async def test_writes_sync_log_entries(self, warehouse):

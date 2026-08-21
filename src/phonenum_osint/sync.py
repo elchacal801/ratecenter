@@ -9,11 +9,12 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from time import perf_counter
 from typing import Callable
 
-from phonenum_osint.bulk import DATASETS, DEFAULT_DATASETS
-from phonenum_osint.exceptions import BulkError
+from phonenum_osint.bulk import DATASETS, DEFAULT_DATASETS, Payload
+from phonenum_osint.exceptions import BulkError, BulkFetchError
 from phonenum_osint.http_client import create_client
 from phonenum_osint.warehouse import Warehouse
 
@@ -71,7 +72,22 @@ async def sync_datasets(
     dry_run: bool = False,
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
     on_progress: Callable[[str], None] | None = None,
+    from_file: Path | None = None,
 ) -> list[SyncOutcome]:
+    """Fetch and load each dataset.
+
+    `from_file` loads one dataset from a copy on disk instead of downloading
+    it, for a publisher that will not serve an automated client -- the RMD
+    export sits behind a host that answers 403 to anything that is not a
+    browser. It applies to exactly one source, because a file cannot be
+    ambiguous about which dataset it is.
+    """
+    if from_file is not None and len(sources) != 1:
+        raise ValueError(
+            "--from-file loads a single dataset; name exactly one --source "
+            f"(got {len(sources)}: {', '.join(sources) or 'none'})"
+        )
+
     outcomes: list[SyncOutcome] = []
 
     def progress(msg: str) -> None:
@@ -101,11 +117,25 @@ async def sync_datasets(
                     continue
 
             try:
-                progress(f"{name}: resolving download URL")
-                url = await module.resolve_url(client)
+                if from_file is not None:
+                    path = Path(from_file).expanduser()
+                    if not path.is_file():
+                        raise BulkFetchError(name, f"no such file: {path}")
+                    progress(f"{name}: reading {path}")
+                    content = path.read_bytes()
+                    if not content.strip():
+                        raise BulkFetchError(name, f"{path} is empty")
+                    # The URL recorded in sync_log says where the data came
+                    # from, and a local load has to be as traceable as a
+                    # download when the case file is read back.
+                    url = path.resolve().as_uri()
+                    payload = Payload(url=url, content=content, download_bytes=len(content))
+                else:
+                    progress(f"{name}: resolving download URL")
+                    url = await module.resolve_url(client)
 
-                progress(f"{name}: downloading")
-                payload = await module.fetch_payload(client, url)
+                    progress(f"{name}: downloading")
+                    payload = await module.fetch_payload(client, url)
                 digest = payload.content_hash
 
                 if not force and not dry_run and digest == wh.last_content_hash(name):
