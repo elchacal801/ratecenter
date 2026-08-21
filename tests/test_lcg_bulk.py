@@ -339,6 +339,49 @@ class TestClosesTheGaps:
         assert result["_unavailable_locally"] == []
         assert "lcg_prefixes" in result["_provenance"]
 
+    async def test_the_switch_and_ilec_reach_the_record(
+        self, loaded_warehouse, tmp_cache
+    ):
+        """Stored, returned, and then dropped is the same as never collected.
+
+        `lata`, `switch_clli` and `ilec_ocn` are what this crawl exists to
+        supply. The first had a field on the record and the other two did not,
+        so the source returned them and pydantic discarded them on the way
+        into the model.
+        """
+        from phonenum_osint.enricher import enrich_batch
+
+        lcg_prefixes.load(loaded_warehouse, payload_of(XML_225))
+        results = await enrich_batch(
+            ["+12252240001"],
+            tmp_cache,
+            enable_twilio=False,
+            enable_scrape=False,
+            enabled_sources={"phonenumbers", "localcallingguide"},
+            warehouse=loaded_warehouse,
+        )
+        record = results[0]
+        assert record.lata == "478"
+        assert record.switch_clli == "BTRGLAADDS0"
+        assert record.ilec_ocn == "9208"
+
+    async def test_they_survive_serialisation(self, loaded_warehouse, tmp_cache):
+        # The case file is the JSONL, not the object.
+        from phonenum_osint.enricher import enrich_batch
+
+        lcg_prefixes.load(loaded_warehouse, payload_of(XML_225))
+        results = await enrich_batch(
+            ["+12252240001"],
+            tmp_cache,
+            enable_twilio=False,
+            enable_scrape=False,
+            enabled_sources={"phonenumbers", "localcallingguide"},
+            warehouse=loaded_warehouse,
+        )
+        dumped = results[0].model_dump()
+        assert dumped["switch_clli"] == "BTRGLAADDS0"
+        assert dumped["ilec_ocn"] == "9208"
+
     def test_real_rate_centre_coordinates_reach_the_coordinate_table(
         self, loaded_warehouse
     ):

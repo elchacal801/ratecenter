@@ -51,6 +51,14 @@ class PhoneEnrichment(BaseModel):
     rate_center_state: str | None = None
     rate_center_coords: tuple[float, float] | None = None
     lata: str | None = None
+    # The switch serving the prefix, and the incumbent whose rate centre it
+    # sits in. Neither is in a NANPA bulk file; both arrive with `lata` from
+    # LocalCallingGuide, per prefix or from the warehouse crawl. `switch_clli`
+    # is what a served-by comparison needs when a number has been ported: the
+    # block assignee says who was given the code, the CLLI says which switch
+    # answers for it now.
+    switch_clli: str | None = None
+    ilec_ocn: str | None = None
 
     # Block/carrier info (from Telcodata or LCG)
     block_ocn: str | None = None

@@ -160,7 +160,13 @@ async def enrich_number(
             result_kwargs["rate_center_state"] = lcg_data.get("rate_center_state")
             result_kwargs["rate_center_coords"] = lcg_data.get("rate_center_coords")
             result_kwargs["lata"] = lcg_data.get("lata")
-            for field in ("rate_center", "rate_center_state", "lata"):
+            # The other two fields this source exists to supply. They were
+            # collected and then dropped here, which reads downstream exactly
+            # like a source that never returned them.
+            result_kwargs["switch_clli"] = lcg_data.get("switch_clli")
+            result_kwargs["ilec_ocn"] = lcg_data.get("ilec_ocn")
+            for field in ("rate_center", "rate_center_state", "lata",
+                          "switch_clli", "ilec_ocn"):
                 if result_kwargs.get(field) is not None:
                     provenance[field] = origin
             lcg_blocks = lcg_data.get("blocks", [])

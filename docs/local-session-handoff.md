@@ -8,7 +8,7 @@ what is proven, what is assumed, and what to do about the difference.
 
 - Every commit authored and committed by the repo owner. No AI co-author
   trailers, no employer references in the tree or in history.
-- 528 tests pass; `ruff check src/ tests/` is clean.
+- 530 tests pass; `ruff check src/ tests/` is clean.
 - Python 3.11+. Install with `pip install -e '.[pdf,dev]'` — the `pdf` extra
   (pdfplumber) is only needed to read enforcement notices published as PDF.
 
@@ -84,10 +84,11 @@ files supplied by hand. **All of it has since been run with real access, on
 - **`sync --source fcc_enforcement` was not a valid source.** The module
   implemented the whole dataset protocol but was never registered, so the
   command this document told you to run answered "unknown source".
-- **`switch_clli` and `ilec_ocn` never reach the output.** The crawl stores
-  them and `lookup_lcg` returns them, but `PhoneEnrichment` has no field for
-  either and pydantic drops them. Not yet fixed: it changes the record
-  schema.
+- **`switch_clli` and `ilec_ocn` never reached the output.** The crawl stored
+  them and `lookup_lcg` returned them, but `PhoneEnrichment` had no field for
+  either, so pydantic discarded them on the way into the model and the
+  enricher never copied them across either. Both are on the record now, with
+  the same provenance as `lata`.
 
 ## Build the warehouse
 

@@ -76,7 +76,9 @@ Not published in either NANPA bulk file, and in bulk from LERG (iconectiv) only
 for money. The `lcg_prefixes` dataset closes it: LocalCallingGuide publishes
 LATA for every prefix through the same query interface the per-prefix source
 already used, and crawling it **by area code** rather than by prefix turns
-~205,000 requests into ~350. `switch_clli` and `ilec_ocn` come along with it.
+~205,000 requests into ~350. `switch_clli` and `ilec_ocn` come along with it,
+and all three are fields on the record -- the first two were being collected,
+stored and then dropped for want of somewhere to put them.
 
 The crawl is opt-in (`--source lcg_prefixes`), sequential, delayed between
 requests, and robots-checked, because LCG is a free community service and the
