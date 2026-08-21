@@ -19,7 +19,12 @@ reports itself missing.
 | [US Census gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) | place name | free, authoritative | rate-centre names are mostly place names; fuzzy match, authoritative coordinates |
 | NALENND / npanxxsource / Geografx | rate centre + V&H | commercial | the only sources with true rate-centre coordinates in bulk |
 
-**Closed, at 78.2% of assigned prefixes.** `phonenum-osint import-coords` loads coordinates the analyst
+**Closed twice over.** The `lcg_prefixes` crawl (gap 2 below) carries the rate
+centre's own coordinates, prefix-keyed, which is the real article and outranks
+everything below. What follows is the fallback for anyone not running that
+crawl, and it stands on its own.
+
+**Closed offline, at 78.2% of assigned prefixes.** `phonenum-osint import-coords` loads coordinates the analyst
 supplies into a `rate_center_coords` warehouse table, and `lookup_local` joins
 against it, so a warehouse-served prefix now carries coordinates and the signal
 scores offline. Two file shapes are accepted — prefix-keyed (NPA-NXX + lat/lon)
@@ -51,11 +56,18 @@ Alongside it: a `state_mismatch` signal that needs no coordinates at all, plus
 an optional analyst-supplied gazetteer (`scoring.gazetteer_path`) for resolving
 the *claimed* side of the comparison from a ZIP or place name.
 
-## 2. LATA
+## 2. LATA — closed
 
-Not published in either NANPA bulk file. Free per-prefix from LocalCallingGuide;
-in bulk only from LERG (iconectiv, paid) or the commercial NPA-NXX databases
-above. The `investigate` report declares the LATA distribution empty rather than
+Not published in either NANPA bulk file, and in bulk from LERG (iconectiv) only
+for money. The `lcg_prefixes` dataset closes it: LocalCallingGuide publishes
+LATA for every prefix through the same query interface the per-prefix source
+already used, and crawling it **by area code** rather than by prefix turns
+~205,000 requests into ~350. `switch_clli` and `ilec_ocn` come along with it.
+
+The crawl is opt-in (`--source lcg_prefixes`), sequential, delayed between
+requests, and robots-checked, because LCG is a free community service and the
+data changes slowly enough that monthly is generous. Without it the
+`investigate` report still declares the LATA distribution empty rather than
 faking it.
 
 ## 3. OCN → FRN bridge

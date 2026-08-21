@@ -4,8 +4,10 @@ The NANPA bulk files carry the same NPA-NXX assignment data LCG republishes, so
 the warehouse answers first and the network is only consulted for prefixes the
 bulk data does not cover (it lags a live prefix by days to weeks).
 
-`lata` exists only upstream: it is in neither NANPA bulk file, so a
-warehouse-served prefix reports it as None.
+`lata`, `switch_clli`, and `ilec_ocn` are in neither NANPA bulk file. They are
+served locally once the `lcg_prefixes` dataset has been synced, which crawls
+the same upstream endpoint by area code instead of by prefix; without it they
+stay None and are reported as unavailable rather than silently absent.
 
 `rate_center_coords` is also absent from the NANPA files, but the warehouse can
 hold coordinates loaded separately (see `import-coords`). When that table is
@@ -31,6 +33,9 @@ TTL_SECONDS = 30 * 24 * 3600  # 30 days
 # Fields the bulk data cannot supply; kept explicit so their absence is a
 # documented gap rather than a silent null.
 LOCAL_UNAVAILABLE = ("lata", "switch_clli", "ilec_ocn")
+
+# Where each of those lives in an lcg_prefixes row.
+_LCG_FIELDS = {"lata": "lata", "switch_clli": "switch_clli", "ilec_ocn": "ilec_ocn"}
 
 
 def _text(el: ElementTree.Element | None, tag: str) -> str | None:
@@ -66,22 +71,37 @@ def lookup_local(warehouse, npa: str, nxx: str) -> dict | None:
     except Exception:
         logger.exception("Rate-centre coordinate lookup failed for %s-%s", npa, nxx)
 
+    # The crawled LCG dataset, when synced, supplies exactly the fields the
+    # NANPA files do not carry.
+    lcg = None
+    try:
+        lcg = warehouse.lookup_lcg(npa, nxx)
+    except Exception:
+        logger.exception("Warehouse LCG lookup failed for %s-%s", npa, nxx)
+    lcg = lcg or {}
+
+    provenance = "warehouse:co_codes+blocks"
+    if lcg:
+        provenance += "+lcg_prefixes"
+
+    missing = [f for f in LOCAL_UNAVAILABLE if not lcg.get(_LCG_FIELDS[f])]
+    if not coords:
+        missing.append("rate_center_coords")
+
     return {
-        "rate_center": prefix.get("rate_center"),
-        "rate_center_state": prefix.get("state"),
+        "rate_center": prefix.get("rate_center") or lcg.get("rate_center"),
+        "rate_center_state": prefix.get("state") or lcg.get("state"),
         "rate_center_coords": coords,
-        "lata": None,
+        "lata": lcg.get("lata"),
         "ocn": prefix.get("ocn"),
         "company": prefix.get("company"),
-        "switch_clli": None,
-        "ilec_ocn": None,
+        "switch_clli": lcg.get("switch_clli"),
+        "ilec_ocn": lcg.get("ilec_ocn"),
         "effdate": assign_date.isoformat() if assign_date else None,
         "blocks": blocks,
         "_source_path": "warehouse",
-        "_provenance": "warehouse:co_codes+blocks",
-        "_unavailable_locally": list(LOCAL_UNAVAILABLE) + (
-            [] if coords else ["rate_center_coords"]
-        ),
+        "_provenance": provenance,
+        "_unavailable_locally": missing,
     }
 
 

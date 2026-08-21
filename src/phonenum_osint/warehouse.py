@@ -23,7 +23,7 @@ import duckdb
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = Path.home() / ".phonenum-osint" / "telecom.duckdb"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -94,6 +94,15 @@ CREATE TABLE IF NOT EXISTS fcc_complaints (
     consumer_state VARCHAR, consumer_zip VARCHAR, loaded_at TIMESTAMP
 );
 
+-- LocalCallingGuide prefix data: the only free source carrying LATA and true
+-- rate-centre coordinates, neither of which is in any NANPA bulk file.
+CREATE TABLE IF NOT EXISTS lcg_prefixes (
+    npa VARCHAR, nxx VARCHAR, rate_center VARCHAR, state VARCHAR, lata VARCHAR,
+    latitude DOUBLE, longitude DOUBLE, ocn VARCHAR, company VARCHAR,
+    switch_clli VARCHAR, ilec_ocn VARCHAR, effective_date DATE,
+    loaded_at TIMESTAMP
+);
+
 -- One row per join key, not per place: a gazetteer name yields several
 -- candidate keys (see bulk.rate_center_coords.place_keys) and any of them may
 -- be the one a NANPA rate-centre name is written as.
@@ -135,6 +144,10 @@ _INDEXES: dict[str, tuple[str, ...]] = {
         "CREATE INDEX IF NOT EXISTS idx_cmp_block ON fcc_complaints "
         "(caller_npa, caller_nxx, caller_block)",
         "CREATE INDEX IF NOT EXISTS idx_cmp_adv ON fcc_complaints (advertiser_number)",
+    ),
+    "lcg_prefixes": (
+        "CREATE INDEX IF NOT EXISTS idx_lcg_prefix ON lcg_prefixes (npa, nxx)",
+        "CREATE INDEX IF NOT EXISTS idx_lcg_rc ON lcg_prefixes (rate_center, state)",
     ),
     "rate_center_coords": (
         "CREATE INDEX IF NOT EXISTS idx_rcc_prefix ON rate_center_coords (npa, nxx)",
@@ -695,6 +708,50 @@ class Warehouse:
             [company_norm, company_norm],
         )
         return _provider_record(rows[0]) if rows else None
+
+    # --- LocalCallingGuide prefix data ---
+
+    def lookup_lcg(self, npa: str, nxx: str) -> dict[str, Any] | None:
+        """LATA, switch, and true rate-centre coordinates for one prefix."""
+        if not self.has_data("lcg_prefixes"):
+            return None
+        rows = self.query(
+            "SELECT rate_center, state, lata, latitude, longitude, ocn, company, "
+            "switch_clli, ilec_ocn, effective_date FROM lcg_prefixes "
+            "WHERE npa = ? AND nxx = ? LIMIT 1",
+            [npa, nxx],
+        )
+        return rows[0] if rows else None
+
+    def rebuild_lcg_coords(self) -> int:
+        """Feed LCG's rate-centre coordinates into the coordinate table.
+
+        These are the real thing -- a coordinate for the rate centre itself,
+        keyed by prefix -- where a gazetteer only ever offers the coordinates
+        of a place whose name happens to match. They are loaded under their own
+        source label so re-running replaces them and leaves any analyst-supplied
+        file alone, and because they are prefix-keyed they win every lookup.
+        """
+        rows = self.query(
+            "SELECT DISTINCT npa, nxx, rate_center, state, latitude, longitude "
+            "FROM lcg_prefixes "
+            "WHERE latitude IS NOT NULL AND longitude IS NOT NULL"
+        )
+        if not rows:
+            logger.info("No LCG coordinates to bridge into rate_center_coords")
+            return 0
+        stamp = _utcnow()
+        return self.append_rows_for_source(
+            "rate_center_coords",
+            ["npa", "nxx", "place", "place_key", "state",
+             "latitude", "longitude", "source", "loaded_at"],
+            [
+                (r["npa"], r["nxx"], r["rate_center"], None, r["state"],
+                 r["latitude"], r["longitude"], "lcg", stamp)
+                for r in rows
+            ],
+            source="lcg",
+        )
 
     # --- rate-centre coordinates (analyst-supplied, see bulk/rate_center_coords) ---
 

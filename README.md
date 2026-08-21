@@ -121,6 +121,17 @@ phonenum-osint sync --dry-run                # fetch, map columns, write nothing
 | `fcc_rmd` | FCC Robocall Mitigation Database | ~11k | FRN |
 | `fcc_499` | FCC Form 499 filer database | ~21k | FRN (CORESID) |
 | `fcc_complaints` | FCC consumer complaints — unwanted calls | ~1.8M | number |
+| `lcg_prefixes` | LocalCallingGuide prefix data (opt-in crawl) | ~205k | NPA-NXX |
+
+`lcg_prefixes` is **not** in the default set and must be asked for by name (or with `--source all`):
+
+```bash
+phonenum-osint sync --source lcg_prefixes
+```
+
+It is the only free source carrying **LATA** and **true rate-centre coordinates**, neither of which appears in any NANPA bulk file — so it closes both remaining gaps in the local data outright. It crawls by area code rather than by prefix, which is ~350 requests instead of ~205,000, and runs them one at a time with a delay, honouring robots.txt. LocalCallingGuide is a free service run for the community: **do not run this more often than monthly**, which is also more often than LERG data actually changes. The shipped GitHub Actions workflow schedules it monthly for exactly that reason.
+
+Once synced, `lata`, `switch_clli`, and `ilec_ocn` are served from the warehouse, and its prefix-keyed coordinates outrank anything `import-coords` loaded — a gazetteer only ever offers the coordinates of a place whose *name* matches, where LCG gives the rate centre's own.
 
 Datasets are skipped when the last successful sync is under 30 days old (`warehouse.max_age_days`) or when the downloaded content hash is unchanged. Each attempt is recorded in a `sync_log` table; `phonenum-osint config` shows per-dataset freshness.
 
@@ -438,9 +449,10 @@ Or use a `.env` file — see [.env.example](.env.example) for the template.
 - **RoboKiller** may serve CAPTCHAs or rate-limit aggressively. Failures are logged, not fatal.
 - **NumVerify** free tier is HTTP only (not HTTPS).
 - **Web search** results vary; business listing extraction uses heuristics.
-- **LATA and rate-centre coordinates** are in neither NANPA bulk file. LATA is only
-  available per-prefix from LocalCallingGuide or in bulk from LERG (paid);
-  coordinates have to be supplied with `import-coords`.
+- **LATA and rate-centre coordinates** are in neither NANPA bulk file. Both are
+  filled by the opt-in `lcg_prefixes` crawl, or approximated for coordinates
+  by `import-coords`. Without either, both are reported as uncollected rather
+  than guessed.
 
 ## Development
 

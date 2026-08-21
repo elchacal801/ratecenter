@@ -12,7 +12,7 @@ from datetime import date
 from time import perf_counter
 from typing import Callable
 
-from phonenum_osint.bulk import DATASETS
+from phonenum_osint.bulk import DATASETS, DEFAULT_DATASETS
 from phonenum_osint.exceptions import BulkError
 from phonenum_osint.http_client import create_client
 from phonenum_osint.warehouse import Warehouse
@@ -39,9 +39,14 @@ class SyncOutcome:
 
 
 def resolve_sources(requested: list[str] | None) -> list[str]:
-    """Expand and validate --source values (repeatable and comma-tolerant)."""
+    """Expand and validate --source values (repeatable and comma-tolerant).
+
+    An empty selection means the default set, not everything: `lcg_prefixes`
+    crawls a free community service a few hundred times and is opted into by
+    name or by `--source all`.
+    """
     if not requested:
-        return list(DATASETS)
+        return list(DEFAULT_DATASETS)
     names: list[str] = []
     for item in requested:
         names.extend(part.strip() for part in item.split(",") if part.strip())

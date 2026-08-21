@@ -1,0 +1,99 @@
+name: Refresh telecom data
+
+# Builds the DuckDB warehouse from the authoritative bulk files and publishes
+# it as a downloadable artifact, so an analyst gets a ready warehouse instead
+# of a 30-minute first run.
+#
+# Two schedules, because the sources are not alike:
+#
+#   * The NANPA and FCC files are government bulk downloads. Fetching them is
+#     a handful of requests and they are republished often, so weekly.
+#   * localcallingguide.com is a free service run for the community, and the
+#     crawl is a few hundred requests. LERG data changes slowly, so monthly,
+#     and never on the same run as the weekly job.
+#
+# Both jobs can also be started by hand from the Actions tab.
+
+on:
+  schedule:
+    # Sundays 06:00 UTC — government bulk files only.
+    - cron: "0 6 * * 0"
+    # 1st of the month, 07:00 UTC — adds the LocalCallingGuide crawl.
+    - cron: "0 7 1 * *"
+  workflow_dispatch:
+    inputs:
+      include_lcg:
+        description: "Also crawl localcallingguide.com (slow; be considerate)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # The LCG crawl alone takes ~10 minutes of deliberate waiting.
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install --upgrade pip && pip install .
+
+      - name: Decide which sources to sync
+        id: plan
+        run: |
+          if [ "${{ github.event.schedule }}" = "0 7 1 * *" ] \
+             || [ "${{ inputs.include_lcg }}" = "true" ]; then
+            echo "sources=all" >> "$GITHUB_OUTPUT"
+          else
+            echo "sources=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync bulk data
+        env:
+          PHONENUM_OSINT_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+        run: |
+          if [ -n "${{ steps.plan.outputs.sources }}" ]; then
+            phonenum-osint sync --source "${{ steps.plan.outputs.sources }}" --verbose
+          else
+            phonenum-osint sync --verbose
+          fi
+
+      - name: Load rate-centre coordinates from the Census gazetteer
+        env:
+          PHONENUM_OSINT_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+        run: |
+          base=https://www2.census.gov/geo/docs/maps-data/data/gazetteer
+          year=$(date -u +%Y)
+          # The current year's gazetteer is not published until well into the
+          # year, so fall back to the previous one rather than failing.
+          for y in "$year" "$((year - 1))"; do
+            if curl -fsSL -o place.zip "$base/${y}_Gazetteer/${y}_Gaz_place_national.zip"; then
+              curl -fsSL -o cousubs.zip "$base/${y}_Gazetteer/${y}_Gaz_cousubs_national.zip" || true
+              echo "Using the ${y} gazetteer"
+              break
+            fi
+          done
+          unzip -o place.zip && unzip -o cousubs.zip || true
+          phonenum-osint import-coords *_Gaz_place_national.txt *_Gaz_cousubs_national.txt
+
+      - name: Report what landed
+        env:
+          PHONENUM_OSINT_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+        run: phonenum-osint config
+
+      - name: Compress
+        run: zstd -19 -T0 telecom.duckdb -o telecom.duckdb.zst
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telecom-warehouse
+          path: telecom.duckdb.zst
+          retention-days: 30

@@ -83,6 +83,7 @@ from phonenum_osint.bulk import (  # noqa: E402
     fcc_499,
     fcc_complaints,
     fcc_rmd,
+    lcg_prefixes,
     nanpa_blocks,
     nanpa_cocodes,
 )
@@ -93,10 +94,18 @@ DATASETS = {
     fcc_rmd.NAME: fcc_rmd,
     fcc_499.NAME: fcc_499,
     fcc_complaints.NAME: fcc_complaints,
+    lcg_prefixes.NAME: lcg_prefixes,
 }
+
+# Datasets a bare `sync` runs. Everything here is a single bulk file from a
+# government publisher. `lcg_prefixes` is deliberately excluded: it is hundreds
+# of requests against a free community service, so it has to be asked for by
+# name (or with `--source all`) rather than happening to anyone who types sync.
+DEFAULT_DATASETS = tuple(n for n in DATASETS if n != lcg_prefixes.NAME)
 
 __all__ = [
     "DATASETS",
+    "DEFAULT_DATASETS",
     "LoadResult",
     "Payload",
     "download",
@@ -104,6 +113,7 @@ __all__ = [
     "fcc_499",
     "fcc_complaints",
     "fcc_rmd",
+    "lcg_prefixes",
     "nanpa_blocks",
     "nanpa_cocodes",
 ]

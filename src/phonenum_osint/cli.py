@@ -301,7 +301,11 @@ def config(
 @app.command()
 def sync(
     sources: Optional[list[str]] = typer.Option(
-        None, "--source", "-s", help="Dataset to sync (repeatable, comma-tolerant). Default: all"
+        None,
+        "--source",
+        "-s",
+        help="Dataset to sync (repeatable, comma-tolerant). Default: the bulk "
+        "government files. Use 'all', or name it, to include lcg_prefixes.",
     ),
     force: bool = typer.Option(False, "--force", help="Re-download and reload regardless of freshness"),
     dry_run: bool = typer.Option(
@@ -325,6 +329,12 @@ def sync(
     console.print(f"  Warehouse: {resolved_db}")
     console.print(f"  Sources:   {', '.join(selected)}")
     console.print(f"  Max age:   {cfg.warehouse.max_age_days} days (use --force to override)")
+    if "lcg_prefixes" in selected:
+        console.print(
+            "  [yellow]lcg_prefixes crawls localcallingguide.com by area code "
+            "(~350 requests, ~10 min). It is a free community service; do not "
+            "run this more often than monthly.[/]"
+        )
     if dry_run:
         console.print("  [yellow]Dry run: files are fetched and mapped, nothing is written[/]")
     console.print()
