@@ -292,7 +292,8 @@ def config(
         "[green]configured[/]" if cfg.sources.ipqs.is_available() else "[yellow]no key[/]",
         "5,000/month",
     )
-    est_cost, unpriced = cfg.sources.twilio.estimated_cost_per_lookup()
+    est_cost = cfg.sources.twilio.cost_for()
+    unpriced = cfg.sources.twilio.unpriced()
     cost_note = f"basic free, ~${est_cost:.3f}/lookup"
     if unpriced:
         cost_note += f" + {', '.join(unpriced)} (no published rate)"

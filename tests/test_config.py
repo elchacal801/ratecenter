@@ -97,3 +97,36 @@ class TestSetConfig:
         assert get_config().default_concurrency == 10
         # Reset
         set_config(None)
+
+
+class TestConfigCommand:
+    """The `config` command itself.
+
+    It reports what is configured and how much a lookup costs, and it is the
+    last step of the documented setup sequence, so a crash here is the first
+    thing an operator meets. Nothing exercised the command end to end, which
+    is how a call to a method that does not exist survived.
+    """
+
+    def test_config_command_runs(self, tmp_path, monkeypatch):
+        from typer.testing import CliRunner
+
+        from phonenum_osint.cli import app
+
+        monkeypatch.setenv("PHONENUM_OSINT_DB_PATH", str(tmp_path / "t.duckdb"))
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 0, result.output
+
+    def test_config_command_reports_the_twilio_package_cost(self, tmp_path, monkeypatch):
+        from typer.testing import CliRunner
+
+        from phonenum_osint.cli import app
+
+        monkeypatch.setenv("PHONENUM_OSINT_DB_PATH", str(tmp_path / "t.duckdb"))
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 0, result.output
+        # Priced packages are summed; the ones Twilio publishes no rate for are
+        # named rather than counted as free.
+        assert "0.018" in result.output
+        assert "line_status" in result.output
+        assert "sim_swap" in result.output
