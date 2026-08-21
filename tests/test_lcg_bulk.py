@@ -89,6 +89,9 @@ XML_BLOCKS_ONLY = """<?xml version="1.0"?>
 </root>"""
 
 
+ROBOTS_ALLOW = "User-agent: *" + chr(10) + "Allow: /"
+
+
 @pytest.fixture(autouse=True)
 def no_delay(monkeypatch):
     """The crawl sleeps between requests on purpose; tests should not."""
@@ -220,6 +223,41 @@ class TestCrawl:
         async with httpx.AsyncClient() as client:
             with pytest.raises(BulkSchemaError, match="layout has changed"):
                 await lcg_prefixes.discover_npas(client)
+
+
+class TestIndexSections:
+    """Every hundred block of area codes has to be read.
+
+    The index is paginated by leading digit, and a section past the end wraps
+    back to the first page rather than erroring, so reading too few sections
+    loses whole ranges without any sign that it happened. Reading 1 through 8
+    stopped at 8xx and left 65 area codes -- 903, 909, 917, 919, 972 among
+    them, 28,686 assigned prefixes -- out of the warehouse entirely.
+    """
+
+    def test_every_leading_digit_is_covered(self):
+        # One page per leading digit 2-9, plus section 1 which repeats the
+        # first of them.
+        assert max(lcg_prefixes.NPA_LIST_SECTIONS) >= 9
+        assert len(lcg_prefixes.NPA_LIST_SECTIONS) >= 8
+
+    @respx.mock
+    async def test_an_area_code_only_the_last_section_lists_is_crawled(self):
+        respx.get("https://localcallingguide.com/robots.txt").mock(
+            return_value=httpx.Response(200, text=ROBOTS_ALLOW)
+        )
+        last = max(lcg_prefixes.NPA_LIST_SECTIONS)
+        for section in lcg_prefixes.NPA_LIST_SECTIONS:
+            npa = "919" if section == last else "201"
+            respx.get(f"{lcg_prefixes.NPA_LIST_URL}?section={section}").mock(
+                return_value=httpx.Response(
+                    200,
+                    text=f"<html><body><table><tr><td>{npa}</td></tr></table></body></html>",
+                )
+            )
+        async with httpx.AsyncClient() as client:
+            npas = await lcg_prefixes.discover_npas(client)
+        assert "919" in npas
 
 
 class TestBlockRows:

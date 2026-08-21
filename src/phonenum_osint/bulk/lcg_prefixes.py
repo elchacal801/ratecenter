@@ -58,8 +58,17 @@ NPA_LIST_URL = f"{BASE}/lca_listnpa.php"
 # a few hundred times, and finishing ten minutes sooner is worth nothing.
 REQUEST_DELAY = 1.5
 
-# The NPA index is split into these pages.
-NPA_LIST_SECTIONS = tuple(range(1, 9))
+# The NPA index is split into these pages, one per leading digit: section 2
+# lists 201-289, section 3 lists 301-386, and so on to section 9 for 901-989.
+# Section 1 repeats section 2 rather than holding anything of its own, and a
+# section past the end wraps back to the first page instead of returning an
+# error -- so an off-by-one here loses an entire hundred block of area codes
+# silently. Reading 1 through 9 covers every range; the duplicate costs one
+# request and is deduplicated on arrival.
+#
+# It was range(1, 9) before, which stopped at 8xx: 65 area codes and 28,686
+# assigned prefixes were never crawled, including 903, 909, 917, 919 and 972.
+NPA_LIST_SECTIONS = tuple(range(1, 10))
 
 # Documents are concatenated with this so the payload stays one hashable blob
 # while remaining splittable for parsing.
