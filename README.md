@@ -175,7 +175,7 @@ phonenum-osint sync --source fcc_rmd --from-file rmd.csv   # load a copy saved b
 | `fcc_499` | FCC Form 499 filer database | ~21k | FRN (CORESID) |
 | `fcc_complaints` | FCC consumer complaints — unwanted calls | ~1.8M | number |
 | `lcg_prefixes` | LocalCallingGuide prefix data (opt-in crawl) | ~231k | NPA-NXX |
-| `fcc_enforcement` | Published FCC orders + cease-and-desist list (opt-in) | ~1.4k | RMD filing ID, FRN, name |
+| `fcc_enforcement` | Published FCC orders + cease-and-desist list, and newly discovered orders (opt-in) | ~1.4k | RMD filing ID, FRN, name |
 
 `lcg_prefixes` and `fcc_enforcement` are **not** in the default set and must be asked for by name (or with `--source all`). The crawl is hundreds of requests against a free community service; the enforcement loader reads published orders, where a layout it does not understand is a hard failure by design. Neither belongs in a routine refresh that happens by typing `sync`:
 
@@ -224,6 +224,64 @@ This is what fills `provider_enforcement`, the highest-weighted fraud signal (3.
 - **The record states the observation, not a conclusion.** Removal follows an FCC order but can also be a re-filing, a merger, or an exit, so `provider_enforcement_basis` says exactly what was seen and leaves the inference to you.
 
 Storage is negligible — one row per listed FRN per export, about 11k rows a month.
+
+### `discover-enforcement` — Finding orders nobody told you about
+
+The manifest lists documents somebody added by hand. New ones appear without notice, and the FCC pages that list them answer an automated client with 403 — there is no index this tool can read.
+
+Documents themselves are served by number, and numbers run sequentially within a year, so discovery walks them:
+
+```bash
+# Free: walk, keep what mentions robocalls, record what was seen
+phonenum-osint discover-enforcement --year 2026
+
+# Resume where the last walk stopped, cap the work
+phonenum-osint discover-enforcement --limit 200
+
+# Opt in to classification, and import what it confirms
+phonenum-osint discover-enforcement --classify llm --import
+```
+
+A number that was never released answers **200 with a short HTML stub**, not 404, so a missing document is recognised by shape rather than by status — reading that stub as a document would file an error page as an enforcement order. A run of them ends the walk; a transport failure raises instead, because an outage must not be mistaken for the end of the year.
+
+Every document fetched is recorded in `enforcement_documents`, so the next run resumes rather than re-reading the year, and a decision about a document can be audited instead of repeated. `sync --source fcc_enforcement` walks too, since walking is free; `--no-discover` turns that off.
+
+#### What the model does, and what it is not allowed to do
+
+The keyword pass is free and over-inclusive on purpose — walking 2025 from DA-25-690, it flagged DA 25-694, the real removal order, and also a broadcast licensing document that merely cites a cease-and-desist case. Deciding between those is what classification is for, and it is opt-in:
+
+```mermaid
+flowchart TD
+    W["walk document numbers"] --> K{"keyword pass<br/>free, over-inclusive"}
+    K -->|"no match"| X["recorded as not relevant"]
+    K -->|"match"| C{"--classify llm?"}
+    C -->|"no"| L["listed for a human"]
+    C -->|"yes"| M["model says what it is"]
+    M --> A{"appendix?"}
+    A -->|"yes"| D["deterministic extractor<br/>exact RMD filing ID key<br/>basis: appendix"]
+    A -->|"no"| P["recipients named in prose<br/>basis: llm, source sentence kept"]
+    D --> V["stored, with the basis on every row"]
+    P --> V
+```
+
+The split is deliberate. Appendix tables are extracted deterministically against an exact key — 137 of 137 and 1,190 of 1,190 on the two real orders — and a model never touches them. What a model is asked to do is the part no table extractor can reach: classify a document, and read a recipient out of the sentence that names it, which is the shape every cease-and-desist letter takes.
+
+Three constraints keep a model's answer usable in a case file:
+
+- **A name whose source sentence is not in the document is discarded**, loudly. That is the failure mode that matters, and it is checked against the text rather than trusted.
+- **Every row records its basis** — `appendix`, `curated`, or `llm` — so an analyst sees how a provider got there.
+- **A promised appendix that cannot be read stays a hard failure.** If classification says a document carries a table and extraction finds none, that is a layout this does not understand, not a document that named nobody.
+
+**Nothing about a subject is ever sent.** The input is a published government document. Subject identifiers belong to the disclosure log, not to a prompt.
+
+```toml
+[sources.anthropic]
+# api_key = "sk-ant-..."       # or the ANTHROPIC_API_KEY environment variable
+model = "claude-opus-5"
+effort = "low"                  # these documents are short and the questions narrow
+```
+
+Cost is reported per run — calls, tokens in and out, and an estimate from the rates in config.
 
 ### `import-enforcement` — FCC orders from their PDF appendices
 
@@ -613,8 +671,10 @@ Or use a `.env` file — see [.env.example](.env.example) for the template.
   `docs.fcc.gov`, `apps.fcc.gov` and `opendata.fcc.gov` all serve normally, and
   the RMD export is fetched from the endpoint that actually serves it. What is
   affected is *discovery*: the index pages that list new enforcement orders and
-  new cease-and-desist letters live on the blocked host, so new documents are
-  added to the manifest by hand.
+  new cease-and-desist letters live on the blocked host. `discover-enforcement`
+  works around it by walking document numbers instead of reading an index,
+  which finds new documents but cannot tell you the FCC published one — there
+  is no feed to watch.
 - **`provider_enforcement` needs two RMD exports** before a disappearance can be
   detected. Until then it reports uncollected, never clean; `config` prints the
   snapshot count. Published orders fill the gap backwards.

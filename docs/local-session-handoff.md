@@ -129,12 +129,14 @@ phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_nation
    improve the *name* bridge but not give FRNs.
 3. **FTC DNC daily bulk files are not ingested.** They would add complaint
    velocity at corpus scale rather than per-number through the API.
-4. **Enforcement notices before 2021** are not in the manifest. Add rows as you
-   find them; the `.txt` URL derives from the document number.
+4. **Enforcement notices before 2021** are not in the manifest.
+   `discover-enforcement --year 2020` and earlier will walk them; the `.txt`
+   URL derives from the document number.
 5. **Four 2024 cease-and-desist notices name no recipient** in the FCC index
    link text and are deliberately absent from
-   `data/fcc_cease_and_desist.csv` rather than guessed. The individual letters
-   would name them.
+   `data/fcc_cease_and_desist.csv` rather than guessed. The letters themselves
+   do name them, and `discover-enforcement --classify llm` is the path to
+   reading them: the index was the problem, not the prose.
 
 ## Ground rules that shaped the code
 

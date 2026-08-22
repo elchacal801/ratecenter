@@ -240,6 +240,34 @@ and the 25 August press release both describe the 6 August action as removing
 185 providers, while DA 25-694's Appendix A lists 137 entries in the `.txt`
 and in the PDF alike.
 
+**Discovery, added afterwards.** Everything above depends on somebody noticing
+that a document exists and adding it to the manifest. There is no feed to
+watch: the FCC pages listing new releases answer an automated client with 403.
+
+Document numbers are the way in. They run sequentially within a year and each
+one publishes at a derivable address, so `discover-enforcement` walks upward
+from the last number already seen. A number that was never released answers
+200 with a short HTML stub rather than 404 -- recognised by shape, because
+reading it as a document would file an error page as an enforcement order.
+Live against 2025: twelve numbers from DA-25-690 returned nine documents, two
+mentioning robocalls, one of them DA 25-694.
+
+The keyword pass that decides what is worth reading is free and
+over-inclusive: on that same run it also flagged a broadcast licensing order
+whose only connection was a citation to a cease-and-desist case. Resolving
+that is what classification is for, and it is opt-in behind `--classify llm`.
+
+**Why a model, when the earlier answer was that automation would produce
+guesses.** That objection was about the FCC's index page, where the only
+evidence is anchor text like "Vultik Letter" and four 2024 entries name nobody
+at all. It does not transfer to the letters themselves, where the recipient is
+named in the opening sentence with a date and a file number. The appendix
+tables stay deterministic -- an exact RMD filing ID beats any reading of prose
+-- and a model is asked only for what no table extractor can reach: what a
+document is, and who a prose notice names. Every such row keeps the sentence
+that named it, is marked `llm` rather than `appendix`, and is discarded if
+that sentence is not in the document.
+
 ## 5. Complaint corpora — closed this session
 
 The FCC unwanted-calls dataset ([`vakf-fz8e`](https://opendata.fcc.gov/Consumer/Consumer-Complaints-Data-Unwanted-Calls/vakf-fz8e),
