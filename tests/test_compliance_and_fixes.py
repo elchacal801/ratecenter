@@ -417,3 +417,43 @@ class TestOfflineByDefault:
         assert results
         for record in results:
             assert [d for d in record.disclosures if d.identifier_type == "e164"] == []
+
+
+class TestDisclosedCostIsWhatWasSpent:
+    """A disclosure records what a third party saw. Its cost must be real.
+
+    The number is disclosed before the request goes out, because a call that
+    throws still transmitted it. But a rejected dip is not billed, and a case
+    file that totals disclosure costs would overstate the spend. Found against
+    a live Telnyx key whose account lacks the Number Lookup entitlement: the
+    dip 403s, Telnyx charges nothing, and the record claimed $0.0015.
+    """
+
+    @respx.mock
+    async def test_a_rejected_paid_dip_records_the_disclosure_but_no_charge(
+        self, loaded_warehouse, tmp_cache, monkeypatch
+    ):
+        from phonenum_osint.config import get_config
+
+        cfg = get_config()
+        cfg.sources.telnyx.api_key = "test-key"
+        respx.get(url__startswith="https://api.telnyx.com").mock(
+            return_value=httpx.Response(
+                403, json={"errors": [{"code": "10038", "title": "Feature not permitted"}]}
+            )
+        )
+        results = await enrich_batch(
+            ["+12252240001"],
+            tmp_cache,
+            enable_twilio=False,
+            enable_scrape=False,
+            enabled_sources={"telnyx"},
+            warehouse=loaded_warehouse,
+        )
+        disclosures = [d for d in results[0].disclosures if d.party == "telnyx"]
+        # The number went to Telnyx, so the disclosure stands...
+        assert len(disclosures) == 1
+        assert disclosures[0].identifier == "+12252240001"
+        # ...but nothing was billed for a request that was refused.
+        assert disclosures[0].cost_usd == 0.0
+        assert "telnyx" in results[0].sources_failed

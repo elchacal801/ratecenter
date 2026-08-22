@@ -373,8 +373,21 @@ class TestCommand:
     ):
         # Rather than walking hundreds of documents and failing at the first
         # classification.
+        #
+        # The config is pinned rather than left ambient: on a machine where the
+        # operator has configured a key, reading their real config would make
+        # this pass for the wrong reason and never test the refusal at all.
+        from phonenum_osint.config import Config, set_config
+
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-        result = self._run(["--classify", "llm"], tmp_path)
+        set_config(Config())
+        try:
+            result = self._run(["--classify", "llm"], tmp_path)
+        finally:
+            # Back to a clean default, not to None: None makes the next
+            # get_config() reload whatever the machine has on disk, which is
+            # how one test's isolation becomes another test's ambient state.
+            set_config(Config())
         assert result.exit_code == 2
         assert "needs an API key" in result.output
 

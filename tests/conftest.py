@@ -24,6 +24,34 @@ COMPLAINTS_FIXTURE = BULK_FIXTURES / "fcc_complaints_sample.csv"
 FORM499_SHEET = "Registration Data - Jul 2026"
 
 
+@pytest.fixture(autouse=True)
+def isolated_config(tmp_path, monkeypatch):
+    """Keep every test off this machine's config, keys, and warehouse.
+
+    `enrich_batch` opens the default warehouse whenever one exists, so on a
+    machine where the operator has actually run `sync`, tests that mock a
+    network response were being answered from real bulk data instead --
+    silently, and with different values. `281-454` is `HSTNSUBURB` in the LERG
+    and `HOUSTON` in the fixture, which is how it surfaced.
+
+    Configured API keys are the same class of problem in the other direction: a
+    test asserting that a paid source is unavailable passes on a machine with
+    no key and fails on the operator's.
+
+    So every test starts from stock configuration pointed at a warehouse that
+    does not exist. A test wanting one asks for the `warehouse` fixture.
+    """
+    from phonenum_osint.config import Config, set_config
+
+    cfg = Config()
+    cfg.warehouse.db_path = tmp_path / "no-such-warehouse.duckdb"
+    monkeypatch.delenv("PHONENUM_OSINT_DB_PATH", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    set_config(cfg)
+    yield cfg
+    set_config(Config())
+
+
 @pytest.fixture
 def tmp_cache(tmp_path):
     cache = ResponseCache(tmp_path / "test_cache")

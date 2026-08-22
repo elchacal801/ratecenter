@@ -111,18 +111,30 @@ async def enrich_number(
     disclosures: list[Disclosure] = []
 
     def disclose(party: str, identifier: str, kind: str, purpose: str,
-                 cost: float | None = None) -> None:
-        """Record an identifier leaving the box. Warehouse joins never call this."""
-        disclosures.append(
-            Disclosure(
-                party=party,
-                identifier=identifier,
-                identifier_type=kind,
-                at=datetime.now(UTC),
-                purpose=purpose,
-                cost_usd=cost,
-            )
+                 cost: float | None = None) -> Disclosure:
+        """Record an identifier leaving the box. Warehouse joins never call this.
+
+        Recorded before the request goes out, because a call that throws still
+        transmitted the number. The cost at that point is what the dip would
+        cost if it worked; `settle_cost` corrects it once the outcome is known,
+        so a case file totals what was actually billed rather than what was
+        attempted.
+        """
+        record = Disclosure(
+            party=party,
+            identifier=identifier,
+            identifier_type=kind,
+            at=datetime.now(UTC),
+            purpose=purpose,
+            cost_usd=cost,
         )
+        disclosures.append(record)
+        return record
+
+    def settle_cost(record: Disclosure | None, charged: float) -> None:
+        """What the third party actually billed for a disclosure already made."""
+        if record is not None:
+            record.cost_usd = charged
 
     # If specific sources requested, use that set; otherwise use all
     active = enabled_sources if enabled_sources else set(ALL_SOURCES)
@@ -278,14 +290,22 @@ async def enrich_number(
     # --- 6c. Telnyx LRN (cheapest paid tier, ~$0.0015) ---
     if "telnyx" in active and enable_paid and telnyx.is_available():
         sources_consulted.append("telnyx")
+        telnyx_disclosure = None
         try:
-            disclose("telnyx", e164, "e164", "LRN dip",
-                     get_config().sources.telnyx.cost_per_lookup)
+            telnyx_disclosure = disclose(
+                "telnyx", e164, "e164", "LRN dip",
+                get_config().sources.telnyx.cost_per_lookup,
+            )
             tx = await telnyx.lookup(client, e164)
             if tx.get("_failed"):
                 sources_failed.append("telnyx")
+                # A refused dip is not a billed one. The account may lack the
+                # entitlement (Telnyx answers 403 with code 10038), the number
+                # may be unsupported, or the request may have failed outright.
+                settle_cost(telnyx_disclosure, 0.0)
             elif tx.get("_skipped"):
                 sources_skipped["telnyx"] = tx.get("_reason", "skipped")
+                settle_cost(telnyx_disclosure, 0.0)
             else:
                 for key in ("lrn", "ported", "ported_date", "current_spid",
                             "current_spid_carrier"):
@@ -293,8 +313,10 @@ async def enrich_number(
                         result_kwargs[key] = tx[key]
                         provenance[key] = "network:telnyx"
                 lookup_costs["telnyx"] = tx.get("cost_usd", 0.0)
+                settle_cost(telnyx_disclosure, tx.get("cost_usd", 0.0))
         except Exception:
             sources_failed.append("telnyx")
+            settle_cost(telnyx_disclosure, 0.0)
             logger.exception("Telnyx failed for %s", e164)
 
     # --- 7. Twilio (per-number, paid) ---
