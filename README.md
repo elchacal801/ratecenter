@@ -436,7 +436,9 @@ Each score returns its contributions **and** its `missing_inputs`:
 }
 ```
 
-A low score because a signal was clean is a different finding from a low score because the signal was never collected. When nothing could be evaluated at all, the summary shows `n/a` rather than a confident zero.
+A low score because a signal was clean is a different finding from a low score because the signal was never collected. When nothing could be evaluated at all, the record carries `"band": "unmeasured"` and `"score": null` — in the JSONL and the CSV, not only in the summary table, so a case-management import or a spreadsheet filter cannot read an unexamined number as a clean one.
+
+**Read the band with its coverage.** A score normalizes over the signals that *could* be evaluated, so a number with two of eleven signals available can land in `medium` on the strength of one of them. That is deliberate — sparse enrichment must not flatten to low-risk — but it means `band` alone is not interpretable. `coverage.signals_evaluated` is in every record and in the summary table for exactly this reason.
 
 **The default weights are starting points, not validated thresholds.** Nothing here has been calibrated against a labelled corpus. Tune them in `config.toml` before treating a band as a conclusion.
 

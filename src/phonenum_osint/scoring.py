@@ -68,9 +68,18 @@ class Contribution:
         }
 
 
+# The band a record carries when nothing could be evaluated. Not a fourth
+# severity: it says the model never ran, which is a different statement from
+# "ran and found nothing". A DPRK number is scored on absence, so the two must
+# never collapse -- and they used to, in the serialised record: verify-sample
+# and the summary table both derived this correctly from coverage, while the
+# JSONL and CSV said "low" to anything reading them.
+UNMEASURED = "unmeasured"
+
+
 @dataclass
 class ScoreResult:
-    score: int
+    score: int | None
     band: str
     contributions: list[Contribution] = field(default_factory=list)
     missing_inputs: list[str] = field(default_factory=list)
@@ -136,9 +145,26 @@ class _Scorer:
             if not any(m.startswith(f"{signal}:") for m in self.missing)
         ]
         available = sum(self.weights[signal] for signal in evaluated)
+        coverage = {
+            "signals_evaluated": len(evaluated),
+            "signals_total": len(self.weights),
+            "weight_evaluated": round(available, 3),
+            "weight_total": round(sum(self.weights.values()), 3),
+        }
+        if available <= 0:
+            # Nothing was evaluated. There is no score to report, and reporting
+            # zero would put an unexamined number in the same band as one that
+            # was examined and came back clean.
+            return ScoreResult(
+                score=None,
+                band=UNMEASURED,
+                contributions=[],
+                missing_inputs=self.missing,
+                coverage=coverage,
+            )
         # Normalize against the signals that could actually be evaluated, so a
         # sparsely-enriched number is not automatically low-risk.
-        score = 0 if available <= 0 else min(100, round(100 * self._earned / available))
+        score = min(100, round(100 * self._earned / available))
         low, high = bands
         band = "high" if score >= high else "medium" if score >= low else "low"
         self.contributions.sort(key=lambda c: -c.weight)
@@ -147,12 +173,7 @@ class _Scorer:
             band=band,
             contributions=self.contributions,
             missing_inputs=self.missing,
-            coverage={
-                "signals_evaluated": len(evaluated),
-                "signals_total": len(self.weights),
-                "weight_evaluated": round(available, 3),
-                "weight_total": round(sum(self.weights.values()), 3),
-            },
+            coverage=coverage,
         )
 
 

@@ -75,11 +75,26 @@ class TestScoreShape:
             block_complaint_density=0.0,
             caller_id_only=False,
         )
-        assert unmeasured.score == clean.score == 0
+        # No score at all, rather than a zero that reads as clean, and a band
+        # that says so in the serialised record rather than only in the table.
+        assert unmeasured.score is None
+        assert unmeasured.band == "unmeasured"
+        assert clean.score == 0
+        assert clean.band == "low"
         assert unmeasured.is_measured is False
         assert clean.is_measured is True
         assert unmeasured.coverage["signals_evaluated"] == 0
         assert clean.coverage["signals_evaluated"] >= 4
+
+    def test_the_serialised_record_says_unmeasured_too(self):
+        """The case file is the JSONL. A consumer filtering on band sees this."""
+        record = score_fraud(make_record()).as_dict()
+        assert record["band"] == "unmeasured"
+        assert record["score"] is None
+        assert record["coverage"]["signals_evaluated"] == 0
+
+    def test_an_unmeasured_score_claims_no_contributions(self):
+        assert score_fraud(make_record()).contributions == []
 
 
 class TestMissingInputsAreDistinctFromClean:
