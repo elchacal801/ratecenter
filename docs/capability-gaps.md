@@ -112,6 +112,12 @@ Current state: the normalized-name bridge resolves 45% of OCNs against the RMD,
 64% against Form 499, and 79% either way. A real crosswalk would take that to
 ~100% and make `provider_resolution` say `frn` instead of `ocn_name`.
 
+Measured against the full live warehouse on 22 August 2026: **1,626 of 2,132
+distinct OCNs (76%)** bridge to a corporate identity, and **1,213,095 of
+1,442,848 block assignments (84%)** — the block-weighted figure is the one an
+investigation actually meets, because the OCNs that fail to bridge are mostly
+small holders of few blocks.
+
 ## 4. `provider_enforcement` — closed
 
 The RMD export has no government-action column, and the enforcement record,

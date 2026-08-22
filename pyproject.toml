@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "phonenum-osint"
-version = "0.2.0"
+version = "0.3.0"
 description = "Enrich US/CA phone numbers with carrier, rate-center, scam-reputation, and business-listing data from open sources"
 readme = "README.md"
 license = {text = "MIT"}

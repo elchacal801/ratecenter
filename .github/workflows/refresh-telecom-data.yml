@@ -61,7 +61,12 @@ jobs:
           PHONENUM_OSINT_DB_PATH: ${{ github.workspace }}/telecom.duckdb
         run: |
           if [ -n "${{ steps.plan.outputs.sources }}" ]; then
-            phonenum-osint sync --source "${{ steps.plan.outputs.sources }}" --verbose
+            # --no-discover: this job builds a warehouse from scratch every
+            # run, so a walk here would start at document 1 and re-read the
+            # whole year, every month, learning nothing it can keep. New
+            # documents are found on the operator's own warehouse, where the
+            # record of what has been walked survives.
+            phonenum-osint sync --source "${{ steps.plan.outputs.sources }}" --no-discover --verbose
           else
             phonenum-osint sync --verbose
           fi

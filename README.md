@@ -1,6 +1,8 @@
 # phonenum-osint
 
-Enrich US/CA phone numbers with carrier, rate-center, fraud scoring, spam reputation, and business-listing data from 9 open sources. Built for OSINT investigators and fraud analysts.
+Enrich US/CA phone numbers with carrier, rate-center, fraud scoring, spam reputation, and business-listing data from 11 open sources, joined against a local warehouse of NANPA and FCC bulk data. Built for OSINT investigators and fraud analysts.
+
+Three sources run by default and disclose nothing about the subject; the other eight transmit an identifier and are opt-in, one flag at a time.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -114,7 +116,12 @@ export IPQS_API_KEY=...  NUMVERIFY_API_KEY=...  FTC_DATA_GOV_API_KEY=...
 phonenum-osint config          # confirms which keys resolved, never prints them
 ```
 
-Keys can also live in `~/.phonenum-osint/config.toml` (see [Configuration](#configuration)). For Twilio, request entitlement for `line_status` and `sim_swap` separately — an un-approved account has the **whole** request rejected, not just the package, which is why a denied package is dropped and the lookup retried with the rest.
+Keys can also live in `~/.phonenum-osint/config.toml` (see [Configuration](#configuration)). Store that file readable only by you — it holds credentials in plain text.
+
+**Entitlements are separate from keys, on both paid tiers.** A working key is not the same as an account allowed to use the feature:
+
+- **Telnyx** answers a Number Lookup with `403` and error code `10038` — *"This feature is not permitted at this account level"* — when the account lacks the entitlement. That is authenticated-but-not-allowed; a bad key returns `401`. The lookup is recorded as failed, the enrichment continues, and the disclosure settles at **$0.00** because nothing was billed.
+- **Twilio** requires entitlement for `line_status` and `sim_swap` separately, and an un-approved account has the **whole** request rejected rather than just that package — which is why a denied package is dropped and the lookup retried with the rest.
 
 Once keys are set, nothing changes until you ask for it: `enrich` is still offline by default. Use `--allow-network`, or run `verify-sample`, which selects by score band and prints the projected spend before it dips anything.
 
@@ -281,7 +288,9 @@ model = "claude-opus-5"
 effort = "low"                  # these documents are short and the questions narrow
 ```
 
-Cost is reported per run — calls, tokens in and out, and an estimate from the rates in config.
+Cost is reported per run — calls, tokens in and out, and an estimate from the rates in config. Measured: classifying two candidate documents cost about $0.08, and reading a recipient out of one cease-and-desist notice about $0.03.
+
+Verified against the published record: on DA 24-1081 this returns `Identidad Advertising Development LLC`, dated 2024-10-18, which is character-for-character the row that was previously transcribed by hand — reached from the letter itself rather than from the index page that cannot be fetched.
 
 ### `import-enforcement` — FCC orders from their PDF appendices
 
