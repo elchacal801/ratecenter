@@ -44,6 +44,65 @@ ruff format src/ tests/
 - Use the custom exception types in `exceptions.py`
 - Keep CLI output clean — use `logger.debug()` for verbose info
 
+## Constraints this project is built under
+
+These are not style preferences. Each one exists because breaking it produced a
+wrong answer in a case file, and a change that breaks one is a regression
+regardless of what it adds.
+
+### Disclosure is a compliance concern, not a performance one
+
+The identifiers this tool handles can be tied to live investigations, so where
+they have been sent is part of the record.
+
+- Every source that transmits a subject's number off-box is gated behind an
+  explicit opt-in flag. The default posture is offline.
+- Every external disclosure is recorded per number in the output — which third
+  party saw which identifier, when, and what it cost. A prefix lookup
+  transmits NPA-NXX, which is shared with up to ten thousand subscribers and
+  is not the subject's identifier; the record says which of the two happened.
+- API keys are never logged, never committed, and never written into the
+  warehouse or the cache.
+
+### Unmeasured is not clean
+
+Two scorers share one record and report `missing_inputs` separately from a low
+score. A synthetic-identity number is scored on *absence*, so "came back clean"
+and "was never checked" must stay distinguishable everywhere they surface —
+including the serialised JSONL and CSV, not only the summary table.
+
+### Fail loudly rather than quietly
+
+A short extraction, an unmapped column, or an unknown enum is logged or raised,
+never dropped. A source that silently discards unparseable data is a bug: log
+the unmapped value. A wrong provider in an enforcement table is worse than a
+missing one, and a silently short extraction is worse than a loud failure.
+
+### Sources fail independently
+
+One source failing never kills an enrichment. Failures land in
+`sources_failed`, and the record still carries everything else.
+
+### Tests never touch the network, or the machine
+
+`respx` for HTTP, small committed fixtures for bulk files, truncated to a few
+hundred rows. Tests also start from stock configuration pointed at a warehouse
+that does not exist — otherwise a machine that has actually run `sync` answers
+mocked lookups from real data, and configured API keys change what passes.
+
+### Conventions worth knowing
+
+- Async throughout; keep the semaphore-based concurrency model.
+- Prefer `pathlib` over string paths.
+- Prefer `str.removeprefix`/`removesuffix` over `lstrip`/`rstrip` for prefix
+  and suffix work — `lstrip` strips a character *set*, not a prefix, and that
+  distinction has already caused one latent bug here (`'+11115551212'` became
+  `'5551212'`).
+- Bulk data files, the DuckDB file, and the cache are gitignored. Commit
+  truncated fixtures, never full datasets.
+- Existing commands and flags keep working; say so explicitly when the CLI
+  surface changes.
+
 ## Reporting Issues
 
 If a data source changes its format or blocks requests, please open an issue with:

@@ -140,8 +140,8 @@ phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_nation
 
 ## Ground rules that shaped the code
 
-These are in `CLAUDE.md` and the code assumes them. Breaking one is a real
-regression, not a style choice.
+These are in `CONTRIBUTING.md` and the code assumes them. Breaking one is a
+real regression, not a style choice.
 
 - **Offline by default.** `enrich` runs local joins only; anything that
   transmits the subject's number is opt-in behind `--allow-network` or by being
