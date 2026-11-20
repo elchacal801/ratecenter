@@ -335,6 +335,48 @@ def config(
         console.print(f"  RoboKiller: {cfg.rate_limits.robokiller_interval}s")
 
 
+def _sync_prebuilt(target: Path, url: str | None, force: bool) -> None:
+    from ratecenter.exceptions import BulkError
+    from ratecenter.prebuilt import DEFAULT_URL, fetch_prebuilt
+
+    url = url or DEFAULT_URL
+    console.print("[bold]Fetching a prebuilt warehouse[/]")
+    console.print(f"  From: {url}")
+    console.print(f"  To:   {target}\n")
+    with Progress(
+        SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console
+    ) as progress:
+        task = progress.add_task("Starting...", total=None)
+        try:
+            summary = asyncio.run(
+                fetch_prebuilt(
+                    target,
+                    url=url,
+                    force=force,
+                    on_progress=lambda msg: progress.update(task, description=msg),
+                )
+            )
+        except BulkError as exc:
+            progress.stop()
+            console.print(f"[red]{exc}[/]")
+            raise typer.Exit(1) from exc
+        progress.update(task, description="Installed")
+
+    table = Table(title="Prebuilt warehouse")
+    table.add_column("Dataset", style="cyan")
+    table.add_column("Rows", justify="right")
+    table.add_column("Built")
+    for d in summary["datasets"]:
+        rows = f"{d['row_count']:,}" if d["row_count"] is not None else "-"
+        table.add_row(d["source"], rows, str(d["fetched_at"])[:16])
+    console.print(table)
+    console.print(f"\nSHA-256 {summary['sha256']}")
+    console.print(
+        "Verified against the published checksum. Run [bold]ratecenter sync[/] "
+        "whenever you want it rebuilt from the publishers directly."
+    )
+
+
 @app.command()
 def sync(
     sources: list[str] | None = typer.Option(
@@ -359,9 +401,19 @@ def sync(
         "--discover/--no-discover",
         help="For fcc_enforcement: also walk for newly released documents",
     ),
+    prebuilt: bool = typer.Option(
+        False,
+        "--prebuilt",
+        help="Download the project's published warehouse instead of building one. "
+        "Refuses to replace an existing warehouse without --force.",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Download NANPA/FCC bulk data into the local DuckDB warehouse.
+
+    `--prebuilt` fetches a finished warehouse the project's workflow built
+    and published, verified against the checksum published beside it. It is
+    a head start: every table is replaced the next time its dataset syncs.
 
     `--from-file` loads one dataset from a copy on disk, for a publisher that
     will not serve an automated client: the RMD export is reached through a
@@ -379,6 +431,15 @@ def sync(
         raise typer.Exit(1) from exc
 
     resolved_db = Path(db_path or cfg.warehouse.db_path).expanduser()
+    if prebuilt:
+        if sources or from_file or dry_run:
+            console.print(
+                "[red]--prebuilt downloads a whole warehouse; it does not combine "
+                "with --source, --from-file, or --dry-run[/]"
+            )
+            raise typer.Exit(1)
+        _sync_prebuilt(resolved_db, cfg.warehouse.prebuilt_url, force)
+        return
     console.print("[bold]Syncing bulk telecom data[/]")
     console.print(f"  Warehouse: {resolved_db}")
     console.print(f"  Sources:   {', '.join(selected)}")
@@ -1594,6 +1655,99 @@ def deep_scan(
     console.print(f"  Anonyome Labs numbers: {summary.get('anonyome_count', 0)}")
     console.print(f"  Other VoIP numbers:    {summary.get('other_voip_count', 0)}")
     console.print(f"\n[green]Full report written to {output}[/]")
+
+
+@app.command()
+def calibrate(
+    enriched: Path = typer.Argument(..., help="JSON or JSONL output of `enrich`"),
+    labels: Path = typer.Argument(..., help="CSV of number,label for cases whose answer is known"),
+    model: str = typer.Option("fraud", "--model", "-m", help="fraud or synthetic"),
+    min_support: int = typer.Option(
+        10, "--min-support", help="Evaluated cases needed per class before a weight is suggested"
+    ),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Write the full report as JSON"),
+    toml: Path | None = typer.Option(
+        None, "--toml", help="Write the suggested weights as a config.toml section"
+    ),
+) -> None:
+    """Measure the scoring weights against cases whose answer you already know.
+
+    Reports, per signal, how often it fired on your positives and negatives,
+    how often it could not be evaluated, and the weight that evidence would
+    support. Nothing is changed: the suggestion is written out for you to
+    review and paste into config.toml.
+    """
+    from ratecenter.calibration import (
+        CalibrationError,
+        load_labels,
+        load_records,
+    )
+    from ratecenter.calibration import (
+        calibrate as run_calibration,
+    )
+
+    try:
+        report = run_calibration(
+            load_records(enriched), load_labels(labels), model=model, min_support=min_support
+        )
+    except (CalibrationError, OSError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from exc
+
+    console.print(
+        f"[bold]{model}[/]: {report.positives} positive, {report.negatives} negative"
+        f" ({report.unmeasured_records} labelled but unmeasured, "
+        f"{report.unlabelled} record(s) without a label, "
+        f"{report.unmatched_labels} label(s) without a record)\n"
+    )
+
+    def pct(fired: int, evaluated: int) -> str:
+        return f"{fired}/{evaluated} ({fired / evaluated:.0%})" if evaluated else "-"
+
+    table = Table(title="Signals, strongest evidence first")
+    table.add_column("Signal", style="cyan")
+    table.add_column("Fired on positives", justify="right")
+    table.add_column("Fired on negatives", justify="right")
+    table.add_column("Unmeasured", justify="right")
+    table.add_column("Weight", justify="right")
+    table.add_column("Suggested", justify="right")
+    table.add_column("Note", style="dim")
+    for s in report.signals:
+        suggested = "kept" if s.suggested_weight is None else f"{s.suggested_weight:g}"
+        table.add_row(
+            s.signal,
+            pct(s.fired_pos, s.evaluated_pos),
+            pct(s.fired_neg, s.evaluated_neg),
+            str(s.missing),
+            f"{s.current_weight:g}",
+            suggested,
+            s.note,
+        )
+    console.print(table)
+
+    bands = report.bands_current
+    console.print("\n[bold]Current bands[/] (low / medium / high)")
+    for kind in ("positive", "negative"):
+        b = bands[kind]
+        console.print(f"  {kind:9} {b['low']:>5} / {b['medium']:>5} / {b['high']:>5}")
+    console.print(
+        f"\nAUC with current weights:   {report.auc_current:.3f}\n"
+        f"AUC with suggested weights: {report.auc_suggested:.3f}  "
+        "[dim](measured on the same cases it was derived from: an upper bound)[/]"
+    )
+    for warning in report.warnings:
+        console.print(f"[yellow]Warning: {warning}[/]")
+    console.print(
+        "\n[dim]Signals are weighed one at a time, as if independent. Hold cases "
+        "back and score them with the suggested weights before adopting them.[/]"
+    )
+
+    if output:
+        output.write_text(json.dumps(report.as_dict(), indent=2))
+        console.print(f"\nReport written to {output}")
+    if toml:
+        toml.write_text(report.as_toml())
+        console.print(f"Suggested weights written to {toml}")
 
 
 @app.command()

@@ -1,0 +1,156 @@
+name: Warehouse
+
+# Builds the DuckDB warehouse from the publishers' bulk files and publishes it
+# as the `warehouse-latest` release, which is what `ratecenter sync --prebuilt`
+# downloads. An analyst gets a finished warehouse instead of a twenty-minute
+# first run.
+#
+# Each run starts from the previously published warehouse rather than from
+# nothing. Three things in it only exist because of earlier runs: the history
+# of RMD exports that `rmd-changes` diffs, the FTC complaint window, and the
+# record of which enforcement documents have been read. Rebuilding from
+# scratch would throw all three away every week.
+#
+# Two schedules, because the sources are not alike:
+#
+#   * The NANPA, CNAC and FCC files are bulk downloads republished often, so
+#     weekly.
+#   * localcallingguide.com is a free service run for the community, and the
+#     crawl is a few hundred requests. Its data changes slowly, so monthly.
+#
+# Optional repository secret: FTC_DATA_GOV_API_KEY (a free api.data.gov key).
+# With it, each run extends the FTC complaint window; without it that dataset
+# is simply left out.
+
+on:
+  schedule:
+    # Sundays 06:17 UTC -- bulk files.
+    - cron: "17 6 * * 0"
+    # 1st of the month, 07:23 UTC -- adds the LocalCallingGuide crawl.
+    - cron: "23 7 1 * *"
+  workflow_dispatch:
+    inputs:
+      include_lcg:
+        description: "Also crawl localcallingguide.com (slow; be considerate)"
+        type: boolean
+        default: false
+      from_scratch:
+        description: "Ignore the published warehouse and rebuild from nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # to publish the release asset
+
+concurrency:
+  group: warehouse
+  cancel-in-progress: false
+
+env:
+  RATECENTER_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+  TAG: warehouse-latest
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install --upgrade pip && pip install .
+
+      - name: Start from the published warehouse
+        if: ${{ inputs.from_scratch != true }}
+        run: |
+          if gh release download "$TAG" --pattern 'telecom.duckdb.gz*' 2>/dev/null; then
+            sha256sum --check telecom.duckdb.gz.sha256
+            gunzip telecom.duckdb.gz
+            echo "Continuing from the published warehouse"
+          else
+            echo "No published warehouse yet; building from nothing"
+          fi
+
+      - name: Sync bulk data
+        env:
+          FTC_DATA_GOV_API_KEY: ${{ secrets.FTC_DATA_GOV_API_KEY }}
+        run: |
+          # --force: the restored warehouse says its data is fresh, and the
+          # point of this job is to refresh it anyway.
+          ratecenter sync --force --verbose
+
+          # Published orders and the cease-and-desist list, plus a walk for
+          # documents released since the last run. The walk resumes from the
+          # record carried in the restored warehouse.
+          ratecenter sync --source fcc_enforcement --force --verbose
+
+          if [ -n "$FTC_DATA_GOV_API_KEY" ]; then
+            ratecenter sync --source ftc_complaints --force --verbose
+          else
+            echo "No FTC_DATA_GOV_API_KEY secret; leaving the FTC complaint corpus as it is"
+          fi
+
+          if [ "${{ github.event.schedule }}" = "23 7 1 * *" ] \
+             || [ "${{ inputs.include_lcg }}" = "true" ]; then
+            ratecenter sync --source lcg_prefixes --force --verbose
+          fi
+
+      - name: Load rate-centre coordinates from the Census gazetteer
+        shell: bash
+        run: |
+          base=https://www2.census.gov/geo/docs/maps-data/data/gazetteer
+          year=$(date -u +%Y)
+          # The current year's gazetteer is not published until well into the
+          # year, so fall back to the previous one rather than failing.
+          for y in "$year" "$((year - 1))"; do
+            if curl -fsSL -o place.zip "$base/${y}_Gazetteer/${y}_Gaz_place_national.zip"; then
+              curl -fsSL -o cousubs.zip "$base/${y}_Gazetteer/${y}_Gaz_cousubs_national.zip" || true
+              echo "Using the ${y} gazetteer"
+              break
+            fi
+          done
+          unzip -o place.zip
+          unzip -o cousubs.zip || echo "No county-subdivision file; places alone is fine"
+          # Only pass files that exist: an unexpanded glob would be a hard failure,
+          # and the places file on its own is already the bulk of the coverage.
+          shopt -s nullglob
+          files=(*_Gaz_place_national.txt *_Gaz_cousubs_national.txt)
+          ratecenter import-coords "${files[@]}"
+
+      - name: Report what landed
+        run: ratecenter config | tee warehouse-report.txt
+
+      - name: Refuse to publish a warehouse with no block data
+        run: |
+          python - <<'PY'
+          import os, duckdb
+          con = duckdb.connect(os.environ["RATECENTER_DB_PATH"], read_only=True)
+          for table, floor in (("blocks", 1_000_000), ("co_codes", 150_000), ("rmd_filings", 5_000)):
+              n = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+              print(f"{table}: {n:,}")
+              assert n >= floor, f"{table} has {n:,} rows, expected at least {floor:,}"
+          PY
+
+      - name: Compress and checksum
+        run: |
+          gzip -9 --keep telecom.duckdb
+          sha256sum telecom.duckdb.gz > telecom.duckdb.gz.sha256
+          ls -la telecom.duckdb.gz
+          cat telecom.duckdb.gz.sha256
+
+      - name: Publish
+        run: |
+          notes="Built $(date -u +%Y-%m-%d) from the publishers' bulk files by the Warehouse workflow. Download with \`ratecenter sync --prebuilt\`, which verifies the checksum. Rebuilt weekly; this release is replaced each time."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" telecom.duckdb.gz telecom.duckdb.gz.sha256 warehouse-report.txt --clobber
+            gh release edit "$TAG" --notes "$notes"
+          else
+            gh release create "$TAG" telecom.duckdb.gz telecom.duckdb.gz.sha256 warehouse-report.txt \
+              --title "Prebuilt warehouse" --notes "$notes" --prerelease
+          fi

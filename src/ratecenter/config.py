@@ -195,6 +195,9 @@ class WarehouseConfig(BaseModel):
     max_age_days: int = 30
     # Prefer local bulk data over a network lookup when the prefix is present.
     prefer_local: bool = True
+    # Where `sync --prebuilt` fetches a finished warehouse from. A `.sha256`
+    # file must sit beside it. None means the project's own published build.
+    prebuilt_url: str | None = None
 
 
 class ScoringConfig(BaseModel):

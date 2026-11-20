@@ -1,0 +1,29 @@
+name: Data source changed or blocked
+description: A publisher renamed a column, moved a file, or started refusing requests
+labels: [data-source]
+body:
+  - type: input
+    id: source
+    attributes:
+      label: Dataset or source
+      description: "For example `fcc_rmd`, `nanpa_blocks`, `telcodata`"
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of the failing sync or lookup
+      description: "`ratecenter sync --source <name> --verbose`. The error names the columns or URL it could not find."
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: last_worked
+    attributes:
+      label: When it last worked, if known
+  - type: textarea
+    id: file
+    attributes:
+      label: What the publisher serves now
+      description: The first few lines of the file, or the URL it moved to, if you have looked
+      render: text
