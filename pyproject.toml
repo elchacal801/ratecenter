@@ -3,13 +3,13 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "phonenum-osint"
+name = "ratecenter"
 version = "0.4.0"
-description = "Enrich US/CA phone numbers with carrier, rate-center, scam-reputation, and business-listing data from open sources"
+description = "Offline telecom intelligence for US and Canadian phone numbers: carrier of record, corporate identity, and FCC enforcement from a local warehouse of public numbering data"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11"
-keywords = ["osint", "phone", "telecom", "carrier", "fraud", "investigation"]
+keywords = ["osint", "phone", "telecom", "carrier", "fraud", "investigation", "nanpa", "fcc", "robocall", "duckdb"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -53,16 +53,19 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/elchacal801/phonenum-osint"
-Repository = "https://github.com/elchacal801/phonenum-osint"
-Issues = "https://github.com/elchacal801/phonenum-osint/issues"
-Changelog = "https://github.com/elchacal801/phonenum-osint/blob/master/CHANGELOG.md"
+Homepage = "https://github.com/elchacal801/ratecenter"
+Repository = "https://github.com/elchacal801/ratecenter"
+Issues = "https://github.com/elchacal801/ratecenter/issues"
+Changelog = "https://github.com/elchacal801/ratecenter/blob/master/CHANGELOG.md"
 
 [project.scripts]
-phonenum-osint = "phonenum_osint.cli:app"
+ratecenter = "ratecenter.cli:app"
+# The name this was published under through 0.4.0. Kept so a script that
+# calls it keeps working.
+phonenum-osint = "ratecenter.cli:app"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/phonenum_osint"]
+packages = ["src/ratecenter"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

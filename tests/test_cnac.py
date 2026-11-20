@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from phonenum_osint.analysis import run_warehouse_correlation
-from phonenum_osint.bulk import DATASETS, DEFAULT_DATASETS, Payload, cnac_cocodes
-from phonenum_osint.exceptions import BulkSchemaError
-from phonenum_osint.sources import localcallingguide
-from phonenum_osint.warehouse import Warehouse
+from ratecenter.analysis import run_warehouse_correlation
+from ratecenter.bulk import DATASETS, DEFAULT_DATASETS, Payload, cnac_cocodes
+from ratecenter.exceptions import BulkSchemaError
+from ratecenter.sources import localcallingguide
+from ratecenter.warehouse import Warehouse
 
 FIXTURE = Path(__file__).parent / "fixtures" / "bulk" / "cnac_cocodes_sample.csv"
 
@@ -167,7 +167,7 @@ class TestEnrichment:
     async def test_a_canadian_number_is_answered_without_a_request(self, canada, tmp_cache):
         import respx
 
-        from phonenum_osint.enricher import DEFAULT_SOURCES, enrich_batch
+        from ratecenter.enricher import DEFAULT_SOURCES, enrich_batch
 
         # No routes: any request at all fails the test.
         with respx.mock(assert_all_called=False):

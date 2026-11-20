@@ -6,12 +6,12 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.analysis import scan_thousands_block
-from phonenum_osint.config import Config, ScoringConfig, set_config
-from phonenum_osint.enricher import enrich_batch
-from phonenum_osint.models import PhoneEnrichment
-from phonenum_osint.scoring import score_fraud
-from phonenum_osint.sources import ftc_dnc
+from ratecenter.analysis import scan_thousands_block
+from ratecenter.config import Config, ScoringConfig, set_config
+from ratecenter.enricher import enrich_batch
+from ratecenter.models import PhoneEnrichment
+from ratecenter.scoring import score_fraud
+from ratecenter.sources import ftc_dnc
 
 LCG_XML = """<?xml version="1.0"?>
 <root><prefixdata><rc>NOWHERE</rc><region>ZZ</region><lata>999</lata>
@@ -241,7 +241,7 @@ class TestSharedHttpClient:
     def test_enricher_uses_the_shared_client_factory(self):
         """Client config must not drift between two construction sites."""
         source = (
-            __import__("pathlib").Path("src/phonenum_osint/enricher.py").read_text()
+            __import__("pathlib").Path("src/ratecenter/enricher.py").read_text()
         )
         assert "create_client()" in source
         assert "httpx.AsyncClient(" not in source
@@ -257,7 +257,7 @@ class TestCacheKeysAreParserVersioned:
 
     @respx.mock
     async def test_ipqs_caches_the_raw_body_under_a_versioned_key(self, tmp_cache):
-        from phonenum_osint.sources import ipqs
+        from ratecenter.sources import ipqs
 
         cfg = Config()
         cfg.sources.ipqs.api_key = "k"
@@ -283,7 +283,7 @@ class TestCacheKeysAreParserVersioned:
 
     @respx.mock
     async def test_ipqs_never_caches_the_api_key(self, tmp_cache):
-        from phonenum_osint.sources import ipqs
+        from ratecenter.sources import ipqs
 
         cfg = Config()
         cfg.sources.ipqs.api_key = "SUPERSECRET"
@@ -317,19 +317,19 @@ class TestUnmappedBlockTypeIsKept:
     """Silently dropping an unparseable value hides a real carrier type."""
 
     def test_known_type_is_canonicalized(self):
-        from phonenum_osint.sources.telcodata import _normalize_type
+        from ratecenter.sources.telcodata import _normalize_type
 
         assert _normalize_type("cap") == "CLEC"
 
     def test_unknown_type_survives_as_the_raw_value(self, caplog):
-        from phonenum_osint.sources.telcodata import _normalize_type
+        from ratecenter.sources.telcodata import _normalize_type
 
         with caplog.at_level("INFO"):
             assert _normalize_type("PCS") == "PCS"
         assert "unmapped block type" in caplog.text
 
     def test_empty_is_still_none(self):
-        from phonenum_osint.sources.telcodata import _normalize_type
+        from ratecenter.sources.telcodata import _normalize_type
 
         assert _normalize_type("  ") is None
 
@@ -349,12 +349,12 @@ class TestParsePhoneStrictness:
     """Block scanning deliberately probes ranges that are not assigned yet."""
 
     def test_strict_rejects_an_unassigned_prefix(self):
-        from phonenum_osint.enricher import parse_phone
+        from ratecenter.enricher import parse_phone
 
         assert parse_phone("+19999991234") is None
 
     def test_non_strict_accepts_it(self):
-        from phonenum_osint.enricher import parse_phone
+        from ratecenter.enricher import parse_phone
 
         assert parse_phone("+19999991234", strict=False) == (
             "+19999991234",
@@ -364,7 +364,7 @@ class TestParsePhoneStrictness:
         )
 
     def test_non_strict_still_rejects_an_impossible_number(self):
-        from phonenum_osint.enricher import parse_phone
+        from ratecenter.enricher import parse_phone
 
         assert parse_phone("+1212", strict=False) is None
 
@@ -374,25 +374,25 @@ class TestOfflineByDefault:
     unless the analyst opts in, either with --allow-network or by naming it."""
 
     def test_the_default_set_excludes_every_disclosing_source(self):
-        from phonenum_osint.enricher import DEFAULT_SOURCES, DISCLOSING_SOURCES
+        from ratecenter.enricher import DEFAULT_SOURCES, DISCLOSING_SOURCES
 
         assert not (DEFAULT_SOURCES & DISCLOSING_SOURCES)
 
     def test_the_keyless_scrapers_are_gated_too(self):
         # These need no API key, so nothing else would have stopped them.
-        from phonenum_osint.enricher import DISCLOSING_SOURCES
+        from ratecenter.enricher import DISCLOSING_SOURCES
 
         assert {"robokiller", "web_search", "freecnam"} <= DISCLOSING_SOURCES
 
     def test_prefix_only_sources_stay_on(self):
         # NPA-NXX is shared with up to ten thousand subscribers, so it is not
         # the subject's identifier and does not need an opt-in.
-        from phonenum_osint.enricher import DEFAULT_SOURCES, PREFIX_ONLY_SOURCES
+        from ratecenter.enricher import DEFAULT_SOURCES, PREFIX_ONLY_SOURCES
 
         assert PREFIX_ONLY_SOURCES <= DEFAULT_SOURCES
 
     def test_every_source_is_classified(self):
-        from phonenum_osint.enricher import (
+        from ratecenter.enricher import (
             ALL_SOURCES,
             DISCLOSING_SOURCES,
             PREFIX_ONLY_SOURCES,
@@ -403,7 +403,7 @@ class TestOfflineByDefault:
 
     @respx.mock
     async def test_a_default_run_discloses_nothing(self, tmp_cache, tmp_path):
-        from phonenum_osint.enricher import DEFAULT_SOURCES
+        from ratecenter.enricher import DEFAULT_SOURCES
 
         # Any outbound call to a disclosing host would fail the mock, but the
         # disclosure log is the actual assertion: it must stay empty.
@@ -433,7 +433,7 @@ class TestDisclosedCostIsWhatWasSpent:
     async def test_a_rejected_paid_dip_records_the_disclosure_but_no_charge(
         self, loaded_warehouse, tmp_cache, monkeypatch
     ):
-        from phonenum_osint.config import get_config
+        from ratecenter.config import get_config
 
         cfg = get_config()
         cfg.sources.telnyx.api_key = "test-key"

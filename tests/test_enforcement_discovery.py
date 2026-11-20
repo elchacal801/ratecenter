@@ -14,9 +14,9 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.bulk import fcc_enforcement_discovery as disc
-from phonenum_osint.exceptions import BulkFetchError
-from phonenum_osint.llm import LLMClient
+from ratecenter.bulk import fcc_enforcement_discovery as disc
+from ratecenter.exceptions import BulkFetchError
+from ratecenter.llm import LLMClient
 
 # The stub the endpoint returns for a number that does not exist.
 MISSING = (
@@ -361,7 +361,7 @@ class TestCommand:
     def _run(self, args, tmp_path, env=None):
         from typer.testing import CliRunner
 
-        from phonenum_osint.cli import app
+        from ratecenter.cli import app
 
         return CliRunner().invoke(
             app, ["discover-enforcement", "--db-path", str(tmp_path / "t.duckdb"), *args],
@@ -377,7 +377,7 @@ class TestCommand:
         # The config is pinned rather than left ambient: on a machine where the
         # operator has configured a key, reading their real config would make
         # this pass for the wrong reason and never test the refusal at all.
-        from phonenum_osint.config import Config, set_config
+        from ratecenter.config import Config, set_config
 
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
         set_config(Config())

@@ -9,9 +9,9 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from phonenum_osint.config import ScoringConfig
-from phonenum_osint.models import BusinessListing, PhoneEnrichment
-from phonenum_osint.scoring import (
+from ratecenter.config import ScoringConfig
+from ratecenter.models import BusinessListing, PhoneEnrichment
+from ratecenter.scoring import (
     ClaimedLocation,
     haversine_miles,
     load_wholesalers,

@@ -5,8 +5,8 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.cache import ResponseCache
-from phonenum_osint.config import set_config
+from ratecenter.cache import ResponseCache
+from ratecenter.config import set_config
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +34,7 @@ class TestFtcDnc:
     @respx.mock
     @pytest.mark.asyncio
     async def test_ftc_with_complaints(self, tmp_cache):
-        from phonenum_osint.sources.ftc_dnc import lookup
+        from ratecenter.sources.ftc_dnc import lookup
 
         respx.get("https://api.ftc.gov/v0/dnc-complaints").respond(200, json={
             "data": [
@@ -56,7 +56,7 @@ class TestFtcDnc:
     @respx.mock
     @pytest.mark.asyncio
     async def test_ftc_no_complaints(self, tmp_cache):
-        from phonenum_osint.sources.ftc_dnc import lookup
+        from ratecenter.sources.ftc_dnc import lookup
 
         respx.get("https://api.ftc.gov/v0/dnc-complaints").respond(200, json={"data": []})
 
@@ -67,7 +67,7 @@ class TestFtcDnc:
 
     @pytest.mark.asyncio
     async def test_ftc_skipped_without_key(self, tmp_cache, monkeypatch):
-        from phonenum_osint.sources.ftc_dnc import lookup
+        from ratecenter.sources.ftc_dnc import lookup
 
         monkeypatch.delenv("FTC_DATA_GOV_API_KEY", raising=False)
         set_config(None)
@@ -89,7 +89,7 @@ class TestIpqs:
     @respx.mock
     @pytest.mark.asyncio
     async def test_ipqs_high_risk(self, tmp_cache):
-        from phonenum_osint.sources.ipqs import lookup
+        from ratecenter.sources.ipqs import lookup
 
         respx.get(url__startswith="https://ipqualityscore.com/api/json/phone/").respond(200, json={
             "success": True,
@@ -113,7 +113,7 @@ class TestIpqs:
     @respx.mock
     @pytest.mark.asyncio
     async def test_ipqs_low_risk(self, tmp_cache):
-        from phonenum_osint.sources.ipqs import lookup
+        from ratecenter.sources.ipqs import lookup
 
         respx.get(url__startswith="https://ipqualityscore.com/api/json/phone/").respond(200, json={
             "success": True,
@@ -133,7 +133,7 @@ class TestIpqs:
     @respx.mock
     @pytest.mark.asyncio
     async def test_ipqs_api_error(self, tmp_cache):
-        from phonenum_osint.sources.ipqs import lookup
+        from ratecenter.sources.ipqs import lookup
 
         respx.get(url__startswith="https://ipqualityscore.com/api/json/phone/").respond(200, json={
             "success": False,
@@ -157,7 +157,7 @@ class TestNumverify:
     @respx.mock
     @pytest.mark.asyncio
     async def test_numverify_valid(self, tmp_cache):
-        from phonenum_osint.sources.numverify import lookup
+        from ratecenter.sources.numverify import lookup
 
         respx.get("http://apilayer.net/api/validate").respond(200, json={
             "valid": True,
@@ -177,7 +177,7 @@ class TestNumverify:
     @respx.mock
     @pytest.mark.asyncio
     async def test_numverify_error_response(self, tmp_cache):
-        from phonenum_osint.sources.numverify import lookup
+        from ratecenter.sources.numverify import lookup
 
         respx.get("http://apilayer.net/api/validate").respond(200, json={
             "error": {"type": "invalid_access_key", "info": "bad key"},

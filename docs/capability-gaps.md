@@ -38,7 +38,7 @@ nine pages, so 65 area codes from 901 up -- 903, 909, 917, 919, 972 among
 them, 28,686 assigned prefixes -- were never requested. A section number past
 the end wraps to the first page rather than erroring, so nothing complained.
 
-**Closed offline, at 78.2% of assigned prefixes.** `phonenum-osint import-coords` loads coordinates the analyst
+**Closed offline, at 78.2% of assigned prefixes.** `ratecenter import-coords` loads coordinates the analyst
 supplies into a `rate_center_coords` warehouse table, and `lookup_local` joins
 against it, so a warehouse-served prefix now carries coordinates and the signal
 scores offline. Two file shapes are accepted — prefix-keyed (NPA-NXX + lat/lon)

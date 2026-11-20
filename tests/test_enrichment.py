@@ -3,7 +3,7 @@
 import pytest
 import respx
 
-from phonenum_osint.enricher import enrich_batch, parse_phone
+from ratecenter.enricher import enrich_batch, parse_phone
 from tests.conftest import (
     LCG_XML_225_224,
     LCG_XML_281_454,

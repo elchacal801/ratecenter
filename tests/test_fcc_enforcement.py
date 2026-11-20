@@ -17,15 +17,15 @@ import pytest
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen import canvas
 
-from phonenum_osint.bulk import fcc_enforcement
-from phonenum_osint.bulk.fcc_enforcement import (
+from ratecenter.bulk import fcc_enforcement
+from ratecenter.bulk.fcc_enforcement import (
     Document,
     load_file,
     parse_pdf,
     parse_text,
     read_manifest,
 )
-from phonenum_osint.exceptions import BulkSchemaError
+from ratecenter.exceptions import BulkSchemaError
 
 DOC = Document(
     document_id="DA-99-0001",
@@ -224,7 +224,7 @@ class TestManifest:
     def test_urls_are_left_blank_because_they_are_derivable(self):
         # The .txt address follows from the document number, so recording it
         # per row would only create a second thing to keep correct.
-        from phonenum_osint.bulk.fcc_enforcement import text_url_for
+        from ratecenter.bulk.fcc_enforcement import text_url_for
 
         for doc in read_manifest():
             assert doc.url is None
@@ -285,7 +285,7 @@ class TestWarehouse:
         path.write_bytes(make_pdf([numbered_appendix(12)]))
         load_file(warehouse, path, DOC)
 
-        from phonenum_osint.bulk.columns import normalize_company
+        from ratecenter.bulk.columns import normalize_company
 
         actions = warehouse.enforcement_actions(
             company_norm=normalize_company("Provider Number 4 LLC")
@@ -334,8 +334,8 @@ class TestEnforcementSignal:
 
     def test_a_text_document_cites_no_page(self, warehouse):
         # Page 0 means the text rendering, which has no page breaks.
-        from phonenum_osint.bulk.columns import normalize_company
-        from phonenum_osint.bulk.fcc_enforcement import store
+        from ratecenter.bulk.columns import normalize_company
+        from ratecenter.bulk.fcc_enforcement import store
 
         store(warehouse, TestRealOrder().rows())
         basis = warehouse.resolve_provider(
@@ -365,8 +365,8 @@ class TestEnforcementSignal:
     def test_the_signal_scores(self, warehouse, tmp_path):
         from datetime import UTC, datetime
 
-        from phonenum_osint.models import PhoneEnrichment
-        from phonenum_osint.scoring import score_fraud
+        from ratecenter.models import PhoneEnrichment
+        from ratecenter.scoring import score_fraud
 
         frn = self._import(warehouse, tmp_path)
         resolved = warehouse.resolve_provider(frn=frn)
@@ -388,8 +388,8 @@ class TestSyncRegistration:
     """
 
     def test_it_is_a_named_sync_source(self):
-        from phonenum_osint.bulk import DATASETS
-        from phonenum_osint.sync import resolve_sources
+        from ratecenter.bulk import DATASETS
+        from ratecenter.sync import resolve_sources
 
         assert "fcc_enforcement" in DATASETS
         assert resolve_sources(["fcc_enforcement"]) == ["fcc_enforcement"]
@@ -398,12 +398,12 @@ class TestSyncRegistration:
         # Reading published orders is a deliberate act: a layout this does not
         # understand is a hard failure, and that does not belong in the
         # routine refresh of the bulk files.
-        from phonenum_osint.bulk import DEFAULT_DATASETS
+        from ratecenter.bulk import DEFAULT_DATASETS
 
         assert "fcc_enforcement" not in DEFAULT_DATASETS
 
     def test_all_includes_it(self):
-        from phonenum_osint.sync import resolve_sources
+        from ratecenter.sync import resolve_sources
 
         assert "fcc_enforcement" in resolve_sources(["all"])
 
@@ -609,7 +609,7 @@ class TestRealOrder:
         assert "The Net Calls, LLC" in {r["company"] for r in self.rows()}
 
     def test_the_order_resolves_a_provider_by_rmd_filing_id(self, warehouse):
-        from phonenum_osint.bulk.fcc_enforcement import store
+        from ratecenter.bulk.fcc_enforcement import store
 
         store(warehouse, self.rows())
         actions = warehouse.enforcement_actions(rmd_id="RMD0009215")
@@ -617,13 +617,13 @@ class TestRealOrder:
         assert actions[0]["company"] == "One Eye LLC"
 
     def test_the_basis_cites_the_filing_id(self, warehouse):
-        from phonenum_osint.bulk.fcc_enforcement import store
+        from ratecenter.bulk.fcc_enforcement import store
 
         store(warehouse, self.rows())
         resolved = warehouse.resolve_provider(company_norm=None, frn=None) or {}
         # Resolution by name is the available path when the provider is in no
         # current table, which is what a removed provider looks like.
-        from phonenum_osint.bulk.columns import normalize_company
+        from ratecenter.bulk.columns import normalize_company
 
         resolved = warehouse.resolve_provider(
             company_norm=normalize_company("One Eye LLC")
@@ -634,7 +634,7 @@ class TestRealOrder:
 
 class TestTextIsPreferred:
     def test_the_txt_url_is_derived_from_the_document_number(self):
-        from phonenum_osint.bulk.fcc_enforcement import text_url_for
+        from ratecenter.bulk.fcc_enforcement import text_url_for
 
         assert text_url_for("DA-25-694") == (
             "https://docs.fcc.gov/public/attachments/DA-25-694A1.txt"
@@ -667,7 +667,7 @@ class TestCeaseAndDesistList:
     """The shipped transcription of the FCC's cease-and-desist index."""
 
     def test_it_loads(self, warehouse):
-        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+        from ratecenter.bulk.fcc_enforcement import load_cease_and_desist
 
         summary = load_cease_and_desist(warehouse)
         assert summary["rows"] == 36
@@ -675,8 +675,8 @@ class TestCeaseAndDesistList:
         assert summary["skipped"] == 0
 
     def test_recipients_are_dated_and_attributed(self, warehouse):
-        from phonenum_osint.bulk.columns import normalize_company
-        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+        from ratecenter.bulk.columns import normalize_company
+        from ratecenter.bulk.fcc_enforcement import load_cease_and_desist
 
         load_cease_and_desist(warehouse)
         actions = warehouse.enforcement_actions(
@@ -690,14 +690,14 @@ class TestCeaseAndDesistList:
     def test_every_row_admits_it_matched_only_on_a_name(self, warehouse):
         # These letters carry no RMD filing ID and no FRN, and the record must
         # not imply otherwise.
-        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+        from ratecenter.bulk.fcc_enforcement import load_cease_and_desist
 
         load_cease_and_desist(warehouse)
         rows = warehouse.query("SELECT rmd_id, frn FROM fcc_enforcement")
         assert all(r["rmd_id"] is None and r["frn"] is None for r in rows)
 
     def test_reloading_replaces_rather_than_duplicates(self, warehouse):
-        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+        from ratecenter.bulk.fcc_enforcement import load_cease_and_desist
 
         load_cease_and_desist(warehouse)
         load_cease_and_desist(warehouse)
@@ -706,7 +706,7 @@ class TestCeaseAndDesistList:
     def test_unnamed_recipients_are_absent_not_guessed(self, warehouse):
         # Four 2024 notices name no recipient in the index link text. Inventing
         # one would put the wrong company in an enforcement table.
-        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+        from ratecenter.bulk.fcc_enforcement import load_cease_and_desist
 
         load_cease_and_desist(warehouse)
         dates = {
@@ -716,7 +716,7 @@ class TestCeaseAndDesistList:
         assert not dates & {"2024-05-20", "2024-04-17", "2024-04-04", "2024-02-06"}
 
     def test_a_malformed_row_is_logged_not_silently_dropped(self, warehouse, tmp_path, caplog):
-        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist
+        from ratecenter.bulk.fcc_enforcement import load_cease_and_desist
 
         path = tmp_path / "letters.csv"
         path.write_text(
@@ -748,7 +748,7 @@ class TestEscalationTrail:
     }
 
     def _load_both(self, warehouse):
-        from phonenum_osint.bulk.fcc_enforcement import load_cease_and_desist, store
+        from ratecenter.bulk.fcc_enforcement import load_cease_and_desist, store
 
         load_cease_and_desist(warehouse)
         store(warehouse, TestRealOrder().rows())
@@ -764,7 +764,7 @@ class TestEscalationTrail:
         assert set(self.WARNED_THEN_REMOVED.values()) <= removed
 
     def test_both_actions_come_back_for_one_provider(self, warehouse):
-        from phonenum_osint.bulk.columns import normalize_company
+        from ratecenter.bulk.columns import normalize_company
 
         self._load_both(warehouse)
         actions = warehouse.enforcement_actions(
@@ -774,7 +774,7 @@ class TestEscalationTrail:
         assert kinds == {"removal", "cease_and_desist"}
 
     def test_the_newest_action_drives_the_basis(self, warehouse):
-        from phonenum_osint.bulk.columns import normalize_company
+        from ratecenter.bulk.columns import normalize_company
 
         self._load_both(warehouse)
         resolved = warehouse.resolve_provider(
@@ -786,7 +786,7 @@ class TestEscalationTrail:
         assert "further action(s) on record" in resolved["provider_enforcement_basis"]
 
     def test_every_action_is_listed_for_the_case_file(self, warehouse):
-        from phonenum_osint.bulk.columns import normalize_company
+        from ratecenter.bulk.columns import normalize_company
 
         self._load_both(warehouse)
         actions = warehouse.resolve_provider(

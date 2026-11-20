@@ -6,9 +6,9 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.bulk import cnac_cocodes, fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes
-from phonenum_osint.config import Config, set_config
-from phonenum_osint.sync import resolve_sources, sync_datasets
+from ratecenter.bulk import cnac_cocodes, fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes
+from ratecenter.config import Config, set_config
+from ratecenter.sync import resolve_sources, sync_datasets
 from tests.conftest import (
     BLOCKS_FIXTURE,
     CNAC_FIXTURE,
@@ -290,7 +290,7 @@ class TestFailureIsolation:
 
 def mock_manifest_documents(router):
     """Serve the two documents the shipped manifest lists, from the fixtures."""
-    from phonenum_osint.bulk.fcc_enforcement import read_manifest, text_url_for
+    from ratecenter.bulk.fcc_enforcement import read_manifest, text_url_for
 
     fixtures = pathlib.Path(__file__).parent / "fixtures" / "enforcement"
     for doc in read_manifest():
@@ -310,7 +310,7 @@ class TestEnforcementDiscoveryInSync:
 
     @respx.mock
     async def test_a_new_document_mentioning_robocalls_is_read(self, warehouse):
-        from phonenum_osint.bulk import fcc_enforcement_discovery as disc
+        from ratecenter.bulk import fcc_enforcement_discovery as disc
 
         mock_all(respx.mock)
         mock_manifest_documents(respx.mock)

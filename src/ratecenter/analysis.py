@@ -1,0 +1,777 @@
+"""Analysis utilities for IOC correlation and block scanning.
+
+Correlation runs as SQL against the local warehouse. A thousands block is
+1,000 consecutive numbers assigned to one carrier at one rate center, so two
+unrelated subjects landing in the same block is unlikely and three is not
+chance — shared-block is the highest-weighted signal here, and unlike the old
+sampled version it is now exact.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+
+from ratecenter.cache import ResponseCache
+from ratecenter.config import get_config
+from ratecenter.http_client import create_client
+from ratecenter.sources import localcallingguide, robokiller, telcodata
+from ratecenter.warehouse import Warehouse
+
+logger = logging.getLogger(__name__)
+
+# Relative weight of each correlation, highest first. Shared block dominates:
+# it is a 1-in-1,000 co-occurrence under the same carrier at the same rate
+# center, where a shared rate center only means "same town".
+SIGNAL_WEIGHTS = {
+    "shared_block": 10,
+    "shared_ocn": 6,
+    "shared_parent": 5,
+    "shared_carrier": 4,
+    "foreign_provider": 4,
+    "shared_rate_center": 3,
+    "stir_shaken_gap": 3,
+}
+
+# One filing per carrier name and one filer per FRN, so a target cannot fan
+# out into duplicate correlation rows.
+_BASE_CTE = """
+WITH {targets_cte},
+rmd_pick AS (
+    SELECT * FROM rmd_filings
+    QUALIFY row_number() OVER (
+        PARTITION BY business_name_norm ORDER BY last_updated DESC NULLS LAST
+    ) = 1
+),
+f499_by_frn AS (
+    SELECT * FROM form499
+    QUALIFY row_number() OVER (
+        PARTITION BY coresid ORDER BY last_filing DESC NULLS LAST
+    ) = 1
+),
+f499_by_name AS (
+    SELECT * FROM form499
+    QUALIFY row_number() OVER (
+        PARTITION BY legal_name_norm ORDER BY last_filing DESC NULLS LAST
+    ) = 1
+),
+cnac_held AS (
+    SELECT * FROM {cnac_source} WHERE company IS NOT NULL
+    QUALIFY row_number() OVER (
+        PARTITION BY npa, nxx ORDER BY assign_date DESC NULLS LAST
+    ) = 1
+),
+resolved AS (
+    SELECT
+        t.e164, t.npa, t.nxx, t.block,
+        b.npa_nxx_x,
+        -- A Canadian target has no block row: the CNA does not pool, so the
+        -- code holder is the holder and stands in for the block assignee.
+        coalesce(b.ocn, k.ocn) AS ocn,
+        coalesce(b.company, k.company) AS company,
+        coalesce(b.company_norm, k.company_norm) AS company_norm,
+        b.status, b.status_desc,
+        b.date_assigned, b.contaminated,
+        coalesce(b.rate_center, c.rate_center, k.rate_center) AS rate_center,
+        coalesce(b.state, c.state, k.state) AS state,
+        b.region,
+        coalesce(c.ocn, k.ocn) AS code_holder_ocn,
+        coalesce(c.company, k.company) AS code_holder_company,
+        coalesce(c.assign_date, k.assign_date) AS code_assign_date,
+        coalesce(c.pooled_code, k.pooled_code) AS pooled_code,
+        coalesce(c.in_service, k.in_service) AS in_service,
+        r.filing_id AS rmd_id, r.frn, r.business_name, r.foreign_provider,
+        r.country, r.implementation,
+        r.role_voice_service, r.role_gateway, r.role_intermediate,
+        coalesce(ff.legal_name, fn.legal_name) AS legal_name,
+        coalesce(ff.holding_company, fn.holding_company) AS holding_company,
+        coalesce(ff.principal_comm_type, fn.principal_comm_type) AS principal_comm_type,
+        coalesce(ff.dc_agent, fn.dc_agent) AS dc_agent,
+        coalesce(ff.hq_city, fn.hq_city) AS hq_city,
+        coalesce(ff.hq_state, fn.hq_state) AS hq_state,
+        CASE
+            WHEN r.filing_id IS NOT NULL OR ff.coresid IS NOT NULL THEN 'ocn_name'
+            ELSE NULL
+        END AS provider_resolution
+    FROM targets t
+    LEFT JOIN blocks b ON b.npa = t.npa AND b.nxx = t.nxx AND b.block = t.block
+    LEFT JOIN co_codes c ON c.npa = t.npa AND c.nxx = t.nxx
+    LEFT JOIN cnac_held k ON k.npa = t.npa AND k.nxx = t.nxx
+    LEFT JOIN rmd_pick r
+        ON r.business_name_norm = coalesce(b.company_norm, k.company_norm)
+    LEFT JOIN f499_by_frn ff ON ff.coresid = r.frn
+    LEFT JOIN f499_by_name fn
+        ON fn.legal_name_norm = coalesce(b.company_norm, k.company_norm)
+)
+"""
+
+
+# What `cnac_held` reads when the warehouse predates the Canadian dataset and
+# was opened read-only, so the table could not be created: the same columns,
+# no rows.
+_NO_CNAC = (
+    "(SELECT NULL::VARCHAR AS npa, NULL::VARCHAR AS nxx, NULL::VARCHAR AS ocn, "
+    "NULL::VARCHAR AS company, NULL::VARCHAR AS company_norm, "
+    "NULL::VARCHAR AS rate_center, NULL::VARCHAR AS state, NULL::DATE AS assign_date, "
+    "NULL::BOOLEAN AS pooled_code, NULL::BOOLEAN AS in_service WHERE false)"
+)
+
+
+def _base_cte(wh: Warehouse, targets_cte: str) -> str:
+    source = "cnac_co_codes" if wh.has_data("cnac_co_codes") else _NO_CNAC
+    return _BASE_CTE.format(targets_cte=targets_cte, cnac_source=source)
+
+
+async def scan_thousands_block(
+    client: httpx.AsyncClient,
+    npa: str,
+    nxx: str,
+    block_digit: str,
+    sample_suffixes: list[str] | None = None,
+) -> tuple[list[dict], dict]:
+    """Scan a sample of numbers in a thousands block via RoboKiller.
+
+    Returns (hits, coverage). Hits are numbers with any signal; coverage says
+    how much of the plan actually ran. The scan stops on the first block or
+    failure, and a scan that got 3 of 20 samples in must not look identical to
+    one that completed.
+    """
+    if sample_suffixes is None:
+        # Sample evenly across the block: X000, X100, X200, ..., X900 plus some randoms
+        sample_suffixes = [
+            f"{block_digit}{h:01d}{t:02d}"
+            for h in range(10)
+            for t in [0, 50]
+        ]
+
+    hits: list[dict] = []
+    attempted = 0
+    stopped_early: str | None = None
+
+    for suffix in sample_suffixes:
+        result = await robokiller.lookup(client, npa, nxx, suffix)
+        attempted += 1
+        if result.get("_failed") or result.get("_blocked"):
+            stopped_early = "blocked" if result.get("_blocked") else "failed"
+            logger.warning(
+                "RoboKiller %s for %s-%s-%s after %d/%d samples — partial coverage",
+                stopped_early, npa, nxx, suffix, attempted - 1, len(sample_suffixes),
+            )
+            break
+
+        if result.get("spam_total_calls") or result.get("spam_reputation") == "negative":
+            hits.append({
+                "number": f"+1{npa}{nxx}{suffix}",
+                "formatted": f"{npa}-{nxx}-{suffix}",
+                "spam_reputation": result.get("spam_reputation", "unknown"),
+                "spam_total_calls": result.get("spam_total_calls"),
+                "spam_user_reports": result.get("spam_user_reports"),
+            })
+
+    coverage = {
+        "planned": len(sample_suffixes),
+        "attempted": attempted - (1 if stopped_early else 0),
+        "complete": stopped_early is None,
+        "stopped_early": stopped_early,
+    }
+    return hits, coverage
+
+
+async def map_npa_nxx_blocks(
+    client: httpx.AsyncClient,
+    cache: ResponseCache,
+    npa: str,
+    nxx: str,
+) -> dict:
+    """Get full carrier mapping for all thousands blocks in an NPA-NXX.
+
+    Returns dict with prefix-level info and per-block carrier assignments.
+    """
+    lcg_data = await localcallingguide.lookup(client, cache, npa, nxx)
+    telco_data = await telcodata.lookup(client, cache, npa, nxx)
+
+    return {
+        "npa_nxx": f"{npa}-{nxx}",
+        "lcg": lcg_data,
+        "telcodata": telco_data,
+    }
+
+
+def _targets_cte(targets: list[dict]) -> tuple[str, list]:
+    """Inline the target list as a VALUES CTE.
+
+    The warehouse is opened read-only for investigation, so the targets cannot
+    be staged in a table.
+    """
+    values = ", ".join("(?, ?, ?, ?)" for _ in targets)
+    params: list = []
+    for t in targets:
+        params.extend([t["e164"], t["npa"], t["nxx"], t["xxxx"][0]])
+    return f"targets AS (SELECT * FROM (VALUES {values}) AS v(e164, npa, nxx, block))", params
+
+
+def _grouped(
+    wh: Warehouse,
+    targets_cte: str,
+    params: list,
+    *,
+    keys: str,
+    label: str,
+    extra: str = "",
+    where: str = "",
+) -> list[dict]:
+    """Run one GROUP BY correlation over the resolved target set.
+
+    `extra` holds aggregate expressions for context columns, so it is selected
+    but never grouped on.
+    """
+    sql = _base_cte(wh, targets_cte) + f"""
+        SELECT {keys}, {extra + ', ' if extra else ''}
+               count(DISTINCT e164) AS number_count,
+               list(DISTINCT e164) AS numbers
+        FROM resolved
+        WHERE {where or '1=1'}
+        GROUP BY {keys}
+        HAVING count(DISTINCT e164) > 1
+        ORDER BY number_count DESC
+    """
+    rows = wh.query(sql, list(params))
+    for row in rows:
+        row["signal"] = label
+        row["weight"] = SIGNAL_WEIGHTS.get(label, 1)
+    return rows
+
+
+def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
+    """Answer the investigative questions with local joins instead of fetches."""
+    targets_cte, params = _targets_cte(targets)
+
+    resolved = wh.query(
+        _base_cte(wh, targets_cte) + " SELECT * FROM resolved ORDER BY e164",
+        list(params),
+    )
+
+    correlations = {
+        "shared_block": _grouped(
+            wh, targets_cte, params,
+            keys="npa, nxx, block",
+            extra="any_value(company) AS carrier, any_value(ocn) AS ocn, "
+                  "any_value(rate_center) AS rate_center",
+            label="shared_block",
+            where="ocn IS NOT NULL",
+        ),
+        "shared_ocn": _grouped(
+            wh, targets_cte, params,
+            keys="ocn",
+            extra="any_value(company) AS carrier",
+            label="shared_ocn",
+            where="ocn IS NOT NULL",
+        ),
+        "shared_carrier": _grouped(
+            wh, targets_cte, params,
+            keys="company_norm",
+            extra="any_value(company) AS carrier",
+            label="shared_carrier",
+            where="company_norm IS NOT NULL",
+        ),
+        "shared_parent": _grouped(
+            wh, targets_cte, params,
+            keys="holding_company",
+            label="shared_parent",
+            where="holding_company IS NOT NULL",
+        ),
+        "shared_rate_center": _grouped(
+            wh, targets_cte, params,
+            keys="rate_center, state",
+            label="shared_rate_center",
+            where="rate_center IS NOT NULL",
+        ),
+    }
+
+    foreign = wh.query(
+        _base_cte(wh, targets_cte) + """
+            SELECT business_name AS provider, country, count(DISTINCT e164) AS number_count,
+                   list(DISTINCT e164) AS numbers
+            FROM resolved WHERE foreign_provider = 'Yes'
+            GROUP BY 1, 2 ORDER BY number_count DESC
+        """,
+        list(params),
+    )
+
+    # The RMD export has no government-action column, so an enforcement list
+    # cannot be built from it. The closest real signal it does carry is an
+    # incomplete STIR/SHAKEN attestation on a provider that carries gateway or
+    # intermediate traffic.
+    stir_gaps = wh.query(
+        _base_cte(wh, targets_cte) + """
+            SELECT business_name AS provider, implementation,
+                   bool_or(role_gateway) AS gateway,
+                   bool_or(role_intermediate) AS intermediate,
+                   count(DISTINCT e164) AS number_count, list(DISTINCT e164) AS numbers
+            FROM resolved
+            WHERE implementation IS NOT NULL
+              AND implementation NOT ILIKE 'Complete%'
+            GROUP BY 1, 2 ORDER BY number_count DESC
+        """,
+        list(params),
+    )
+
+    distributions = {
+        "rate_center": _distribution(wh, targets_cte, params, "rate_center"),
+        "state": _distribution(wh, targets_cte, params, "state"),
+        "carrier": _distribution(wh, targets_cte, params, "company"),
+        "provider_parent": _distribution(wh, targets_cte, params, "holding_company"),
+        "block_status": _distribution(wh, targets_cte, params, "status_desc"),
+        "lata": {},
+    }
+
+    unresolved = [r["e164"] for r in resolved if r["ocn"] is None]
+    no_provider = [r["e164"] for r in resolved if r["ocn"] and not r["legal_name"]]
+
+    signals = _rank_signals(correlations, foreign, stir_gaps)
+
+    return {
+        "resolved_targets": resolved,
+        "correlations": correlations,
+        "foreign_providers": foreign,
+        "stir_shaken_gaps": stir_gaps,
+        "enforcement_providers": [],
+        "distributions": distributions,
+        "signals": signals,
+        "coverage": {
+            "targets": len(targets),
+            "blocks_matched": len(targets) - len(unresolved),
+            "unmatched_numbers": unresolved,
+            "provider_unresolved_numbers": no_provider,
+        },
+        "notes": [
+            "LATA is not published in the NANPA bulk files; it is only available "
+            "from LocalCallingGuide over the network, so the LATA distribution is "
+            "empty for warehouse-served investigations.",
+            "The FCC Robocall Mitigation Database export carries no "
+            "government-action/investigation column, so enforcement_providers is "
+            "always empty; stir_shaken_gaps is the closest signal the data supports.",
+            "Providers are resolved from OCN through the normalized carrier name "
+            "because this RMD export has no OCN column; an FRN-based match is only "
+            "possible when a live Telcodata lookup supplied the FRN.",
+        ],
+    }
+
+
+def _distribution(wh: Warehouse, targets_cte: str, params: list, column: str) -> dict:
+    rows = wh.query(
+        _base_cte(wh, targets_cte) + f"""
+            SELECT {column} AS key, count(DISTINCT e164) AS number_count
+            FROM resolved WHERE {column} IS NOT NULL
+            GROUP BY 1 ORDER BY number_count DESC, key
+        """,
+        list(params),
+    )
+    return {r["key"]: r["number_count"] for r in rows}
+
+
+def _rank_signals(correlations: dict, foreign: list[dict], stir_gaps: list[dict]) -> list[dict]:
+    """Flatten every hit into one weighted, ranked list."""
+    signals: list[dict] = []
+    for name, rows in correlations.items():
+        for row in rows:
+            signals.append(
+                {
+                    "signal": name,
+                    "weight": SIGNAL_WEIGHTS.get(name, 1),
+                    "key": _signal_key(name, row),
+                    "number_count": row["number_count"],
+                    "numbers": row["numbers"],
+                }
+            )
+    for row in foreign:
+        signals.append(
+            {
+                "signal": "foreign_provider",
+                "weight": SIGNAL_WEIGHTS["foreign_provider"],
+                "key": f"{row['provider']} ({row['country']})",
+                "number_count": row["number_count"],
+                "numbers": row["numbers"],
+            }
+        )
+    for row in stir_gaps:
+        signals.append(
+            {
+                "signal": "stir_shaken_gap",
+                "weight": SIGNAL_WEIGHTS["stir_shaken_gap"],
+                "key": f"{row['provider']}: {row['implementation']}",
+                "number_count": row["number_count"],
+                "numbers": row["numbers"],
+            }
+        )
+    signals.sort(key=lambda s: (-s["weight"], -s["number_count"], s["key"] or ""))
+    return signals
+
+
+def _signal_key(name: str, row: dict) -> str:
+    if name == "shared_block":
+        return f"{row['npa']}-{row['nxx']}-{row['block']}XXX ({row.get('carrier') or '?'})"
+    if name == "shared_ocn":
+        return f"{row['ocn']} ({row.get('carrier') or '?'})"
+    if name == "shared_carrier":
+        return row.get("carrier") or row.get("company_norm") or "?"
+    if name == "shared_parent":
+        return row.get("holding_company") or "?"
+    if name == "shared_rate_center":
+        return f"{row.get('rate_center')}, {row.get('state')}"
+    return "?"
+
+
+def open_investigation_warehouse() -> Warehouse | None:
+    """Open the configured warehouse read-only if it holds block data."""
+    cfg = get_config()
+    path = Path(cfg.warehouse.db_path).expanduser()
+    if not path.exists():
+        logger.warning("No warehouse at %s — run 'ratecenter sync'", path)
+        return None
+    try:
+        wh = Warehouse(path, read_only=True)
+        if not wh.has_data("blocks"):
+            logger.warning("Warehouse at %s holds no block data — run 'sync'", path)
+            wh.close()
+            return None
+        return wh
+    except Exception:
+        logger.exception("Could not open warehouse at %s", path)
+        return None
+
+
+async def run_block_investigation(
+    targets: list[dict],
+    cache: ResponseCache,
+    output_path: Path,
+    sample_size: int = 20,
+    warehouse: Warehouse | None = None,
+) -> dict:
+    """Run a full investigation for a list of target numbers.
+
+    With a warehouse present the correlations are exact local joins and the
+    run stays offline: no RoboKiller sampling, nothing disclosed to a third
+    party. Without one, the original network path runs unchanged.
+
+    The report keeps every key the previous version emitted; new findings are
+    added as new sections.
+
+    Args:
+        targets: list of dicts with keys: e164, npa, nxx, xxxx
+        cache: ResponseCache instance
+        output_path: path to write investigation JSON
+        sample_size: how many numbers to probe per block (network path only)
+        warehouse: an open warehouse, or None to use the configured one
+
+    Returns:
+        Investigation report dict
+    """
+    wh = warehouse or open_investigation_warehouse()
+    owns_warehouse = warehouse is None and wh is not None
+    try:
+        if wh is not None:
+            report = _build_warehouse_report(wh, targets)
+        else:
+            logger.warning(
+                "No warehouse available — falling back to network investigation. "
+                "Run 'ratecenter sync' for offline, exact correlation."
+            )
+            report = await _run_network_investigation(targets, cache, sample_size)
+    finally:
+        if owns_warehouse and wh is not None:
+            wh.close()
+
+    with open(output_path, "w") as f:
+        json.dump(report, f, indent=2, default=str)
+
+    return report
+
+
+def _build_warehouse_report(wh: Warehouse, targets: list[dict]) -> dict:
+    """Assemble the investigation report from local joins."""
+    result = run_warehouse_correlation(wh, targets)
+    resolved = result["resolved_targets"]
+
+    by_prefix: dict[tuple[str, str], list[dict]] = {}
+    for row in resolved:
+        by_prefix.setdefault((row["npa"], row["nxx"]), []).append(row)
+
+    carrier_maps = []
+    for (npa, nxx), rows in sorted(by_prefix.items()):
+        prefix = wh.lookup_prefix(npa, nxx) or {}
+        blocks = [
+            {
+                "block_id": b["block"],
+                "ocn": b["ocn"],
+                "company": b["company"],
+                "status": b.get("status"),
+                "effdate": b.get("date_assigned"),
+            }
+            for b in prefix.get("blocks", [])
+        ]
+        carrier_maps.append(
+            {
+                "npa_nxx": f"{npa}-{nxx}",
+                "rate_center": rows[0].get("rate_center") or prefix.get("rate_center"),
+                "state": rows[0].get("state") or prefix.get("state"),
+                # Not published in the NANPA bulk files — see report notes.
+                "lata": None,
+                "prefix_ocn": prefix.get("ocn"),
+                "prefix_carrier": prefix.get("company"),
+                "lcg_blocks": blocks,
+                "telcodata_blocks": blocks,
+                "_source_path": "warehouse",
+            }
+        )
+
+    def as_map(rows: list[dict], key: str) -> dict:
+        return {str(r[key]): r["numbers"] for r in rows if r.get(key)}
+
+    correlations = result["correlations"]
+    cross_references = {
+        # Existing keys, now computed exactly rather than sampled.
+        "shared_ocn": as_map(correlations["shared_ocn"], "ocn"),
+        "shared_lata": {},
+        "carrier_type_distribution": result["distributions"]["carrier"],
+        "block_reputation_density": {},
+        # New sections.
+        "shared_block": {
+            f"{r['npa']}-{r['nxx']}-{r['block']}": r["numbers"]
+            for r in correlations["shared_block"]
+        },
+        "shared_carrier": as_map(correlations["shared_carrier"], "carrier"),
+        "shared_parent": as_map(correlations["shared_parent"], "holding_company"),
+        "shared_rate_center": {
+            f"{r['rate_center']}, {r['state']}": r["numbers"]
+            for r in correlations["shared_rate_center"]
+        },
+    }
+
+    freshness = {
+        s.source: {
+            "fetched_at": s.fetched_at,
+            "row_count": s.row_count,
+            "age_days": round(s.age_days, 1) if s.age_days is not None else None,
+            "source_as_of": s.source_as_of,
+        }
+        for s in wh.freshness(["nanpa_blocks", "nanpa_cocodes", "cnac_cocodes", "fcc_rmd", "fcc_499"])
+    }
+
+    scored = {row["e164"]: _score_resolved(wh, row) for row in resolved}
+
+    return {
+        "investigation_ts": datetime.now(UTC).isoformat(),
+        "mode": "warehouse",
+        "targets": targets,
+        "block_scans": [],
+        "carrier_maps": carrier_maps,
+        "cross_references": cross_references,
+        "correlations": correlations,
+        "signals": result["signals"],
+        "providers": [
+            {
+                "e164": r["e164"],
+                "block": f"{r['npa']}-{r['nxx']}-{r['block']}",
+                "ocn": r["ocn"],
+                "carrier": r["company"],
+                "provider_entity": r["legal_name"] or r["business_name"],
+                "provider_parent": r["holding_company"],
+                "provider_foreign": r["foreign_provider"],
+                "provider_country": r["country"],
+                "provider_call_role": _call_role(r),
+                "provider_comm_type": r["principal_comm_type"],
+                "provider_agent": r["dc_agent"],
+                "provider_stir_shaken": r["implementation"],
+                "provider_resolution": r["provider_resolution"],
+                "rate_center": r["rate_center"],
+                "state": r["state"],
+                "block_status": r["status_desc"],
+                "block_assigned": r["date_assigned"],
+                "code_assign_date": r["code_assign_date"],
+                # Computed from local joins only — no paid dip has been spent
+                # yet. verify-sample selects on these bands.
+                "fraud_score": scored[r["e164"]]["fraud_score"],
+                "synthetic_identity_score": scored[r["e164"]]["synthetic_identity_score"],
+            }
+            for r in resolved
+        ],
+        "foreign_providers": result["foreign_providers"],
+        "stir_shaken_gaps": result["stir_shaken_gaps"],
+        "enforcement_providers": result["enforcement_providers"],
+        "distributions": result["distributions"],
+        "coverage": result["coverage"],
+        "warehouse": freshness,
+        "notes": result["notes"],
+    }
+
+
+def _score_resolved(wh: Warehouse, row: dict) -> dict:
+    """Score one resolved target from warehouse data alone.
+
+    Everything here is a local join, so an investigation can rank its targets
+    before spending anything on a paid dip — which is exactly what
+    `verify-sample` then selects on.
+    """
+    from ratecenter.models import PhoneEnrichment
+    from ratecenter.scoring import score_record
+
+    foreign_raw = (row.get("foreign_provider") or "").strip().upper()
+    foreign = True if foreign_raw == "YES" else False if foreign_raw == "NO" else None
+
+    record = PhoneEnrichment(
+        e164=row["e164"],
+        npa=row["npa"],
+        nxx=row["nxx"],
+        block=row["block"],
+        block_ocn=row.get("ocn"),
+        block_carrier=row.get("company"),
+        block_assign_date=row.get("date_assigned") or row.get("code_assign_date"),
+        rate_center=row.get("rate_center"),
+        rate_center_state=row.get("state"),
+        provider_entity=row.get("legal_name") or row.get("business_name"),
+        provider_parent=row.get("holding_company"),
+        provider_foreign=foreign,
+        provider_foreign_country=row.get("country"),
+        provider_call_role=_call_role(row),
+        provider_resolution=row.get("provider_resolution"),
+        provider_stir_shaken=row.get("implementation"),
+        fetched_at=datetime.now(UTC),
+    )
+    return score_record(record, warehouse=wh)
+
+
+def _call_role(row: dict) -> str | None:
+    roles = []
+    if row.get("role_voice_service"):
+        roles.append("originating")
+    if row.get("role_intermediate"):
+        roles.append("intermediate")
+    if row.get("role_gateway"):
+        roles.append("gateway")
+    return "/".join(roles) or None
+
+
+async def _run_network_investigation(
+    targets: list[dict],
+    cache: ResponseCache,
+    sample_size: int = 20,
+) -> dict:
+    """Original network-only investigation, used when no warehouse exists."""
+    async with create_client() as client:
+        report = {
+            "investigation_ts": datetime.now(UTC).isoformat(),
+            "targets": [],
+            "block_scans": [],
+            "carrier_maps": [],
+            "cross_references": {},
+        }
+
+        # 1. Map all NPA-NXX carrier landscapes
+        unique_prefixes = {(t["npa"], t["nxx"]) for t in targets}
+        carrier_maps = {}
+        for npa, nxx in unique_prefixes:
+            logger.info("Mapping carrier blocks for %s-%s...", npa, nxx)
+            carrier_maps[(npa, nxx)] = await map_npa_nxx_blocks(client, cache, npa, nxx)
+
+        # 2. Scan thousands blocks around each target
+        block_scans = {}
+        for t in targets:
+            npa, nxx, xxxx = t["npa"], t["nxx"], t["xxxx"]
+            block_digit = xxxx[0]
+            block_key = f"{npa}-{nxx}-{block_digit}"
+
+            if block_key in block_scans:
+                continue  # Already scanned this block
+
+            logger.info("Scanning block %sXXX for reputation signals...", block_key)
+            hits, coverage = await scan_thousands_block(client, npa, nxx, block_digit)
+            if not coverage["complete"]:
+                logger.warning(
+                    "Block %s scanned %d/%d samples before RoboKiller %s — "
+                    "results are partial",
+                    block_key, coverage["attempted"], coverage["planned"],
+                    coverage["stopped_early"],
+                )
+            block_scans[block_key] = {
+                "block": block_key,
+                "hits": hits,
+                "hit_count": len(hits),
+                "total_calls_in_block": sum(
+                    h.get("spam_total_calls") or 0 for h in hits
+                ),
+                # Without this, a partial scan is indistinguishable from a
+                # clean one in the report.
+                "coverage": coverage,
+            }
+
+        # 3. Build cross-reference analysis
+        # OCN clustering
+        ocn_to_numbers: dict[str, list[str]] = {}
+        for t in targets:
+            npa, nxx = t["npa"], t["nxx"]
+            cm = carrier_maps.get((npa, nxx), {})
+            ocn = cm.get("lcg", {}).get("ocn")
+            if ocn:
+                ocn_to_numbers.setdefault(ocn, []).append(t["e164"])
+
+        # LATA clustering
+        lata_to_numbers: dict[str, list[str]] = {}
+        for t in targets:
+            npa, nxx = t["npa"], t["nxx"]
+            cm = carrier_maps.get((npa, nxx), {})
+            lata = cm.get("lcg", {}).get("lata")
+            if lata:
+                lata_to_numbers.setdefault(lata, []).append(t["e164"])
+
+        # Carrier type analysis
+        carrier_types: dict[str, list[str]] = {}
+        for t in targets:
+            npa, nxx = t["npa"], t["nxx"]
+            telco = carrier_maps.get((npa, nxx), {}).get("telcodata", [])
+            for block_data in telco:
+                if isinstance(block_data, dict) and block_data.get("block_type"):
+                    carrier_types.setdefault(block_data["block_type"], []).append(t["e164"])
+
+        # Neighboring block reputation density
+        block_density: dict[str, dict] = {}
+        for block_key, scan in block_scans.items():
+            if scan["hit_count"] > 0:
+                block_density[block_key] = {
+                    "negative_numbers_found": scan["hit_count"],
+                    "total_calls_across_block": scan["total_calls_in_block"],
+                    "numbers": [h["formatted"] for h in scan["hits"]],
+                    "coverage": scan["coverage"],
+                }
+
+        report["carrier_maps"] = [
+            {
+                "npa_nxx": f"{npa}-{nxx}",
+                "rate_center": cm.get("lcg", {}).get("rate_center"),
+                "state": cm.get("lcg", {}).get("rate_center_state"),
+                "lata": cm.get("lcg", {}).get("lata"),
+                "prefix_ocn": cm.get("lcg", {}).get("ocn"),
+                "prefix_carrier": cm.get("lcg", {}).get("company"),
+                "lcg_blocks": cm.get("lcg", {}).get("blocks", []),
+                "telcodata_blocks": [
+                    b for b in cm.get("telcodata", [])
+                    if isinstance(b, dict) and not b.get("_failed") and not b.get("_blocked")
+                ],
+            }
+            for (npa, nxx), cm in carrier_maps.items()
+        ]
+        report["block_scans"] = list(block_scans.values())
+        report["cross_references"] = {
+            "shared_ocn": {k: v for k, v in ocn_to_numbers.items() if len(v) > 1},
+            "shared_lata": {k: v for k, v in lata_to_numbers.items() if len(v) > 1},
+            "carrier_type_distribution": carrier_types,
+            "block_reputation_density": block_density,
+        }
+        report["targets"] = targets
+        report["mode"] = "network"
+
+        return report

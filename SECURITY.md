@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report it privately through GitHub's
-[security advisory form](https://github.com/elchacal801/phonenum-osint/security/advisories/new)
+[security advisory form](https://github.com/elchacal801/ratecenter/security/advisories/new)
 rather than a public issue.
 
 ## What counts
@@ -24,7 +24,7 @@ correctness bug: open a normal issue.
 
 ## What the tool does not protect
 
-- `~/.phonenum-osint/config.toml` holds API keys in plain text. Restrict it to
+- `~/.ratecenter/config.toml` holds API keys in plain text. Restrict it to
   your own user.
 - The warehouse and the response cache are unencrypted. The cache holds
   responses keyed by the numbers you looked up, so it is a record of who you

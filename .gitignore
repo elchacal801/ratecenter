@@ -28,7 +28,7 @@ env/
 # Cache
 .cache/
 *.diskcache/
-phonenum_osint_cache/
+ratecenter_cache/
 
 # Output files
 *.jsonl
@@ -39,7 +39,7 @@ phonenum_osint_cache/
 
 # Test fixtures and packaged lookup data are committed
 !tests/fixtures/**
-!src/phonenum_osint/data/*.csv
+!src/ratecenter/data/*.csv
 
 # Warehouse / bulk data (never commit full datasets)
 *.duckdb

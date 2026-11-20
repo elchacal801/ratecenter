@@ -1,0 +1,1561 @@
+"""Local DuckDB warehouse holding the authoritative telecom bulk data.
+
+Owns the connection, the schema, and the load/read paths. Knows nothing about
+HTTP — the bulk modules fetch, this module stores and answers questions.
+
+Nearly all US telecom assignment data is free bulk download, so correlation is
+a local join rather than a network pipeline: faster, reproducible, and it
+discloses nothing to a third party.
+"""
+
+from __future__ import annotations
+
+import logging
+import tempfile
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from ratecenter import paths
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_DB_PATH = paths.config_dir() / "telecom.duckdb"
+SCHEMA_VERSION = 8
+
+# Thousands-block status codes, per the NANPA report legend.
+BLOCK_STATUS = {
+    "AS": "assigned",
+    "RT": "retained",
+    "AV": "available",
+    "AP": "available-pending",
+    "AF": "available-future",
+}
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS blocks (
+    npa VARCHAR, nxx VARCHAR, block VARCHAR, npa_nxx_x VARCHAR,
+    status VARCHAR, status_desc VARCHAR,
+    ocn VARCHAR, company VARCHAR, company_norm VARCHAR, code_holder VARCHAR,
+    contaminated VARCHAR, contaminated_tns VARCHAR,
+    rate_center VARCHAR, state VARCHAR, region VARCHAR,
+    block_effective_date DATE, block_available_date DATE, date_assigned DATE,
+    loaded_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS co_codes (
+    npa VARCHAR, nxx VARCHAR, npa_nxx VARCHAR,
+    ocn VARCHAR, company VARCHAR, company_norm VARCHAR,
+    rate_center VARCHAR, state VARCHAR, use_code VARCHAR,
+    effective_date DATE, assign_date DATE, initial_growth VARCHAR,
+    pooled_code BOOLEAN, in_service BOOLEAN,
+    loaded_at TIMESTAMP
+);
+
+-- Canadian CO codes, from the CNA. Kept apart from co_codes because a NANPA
+-- reload replaces that table wholesale; a lookup falls through to this one.
+CREATE TABLE IF NOT EXISTS cnac_co_codes (
+    npa VARCHAR, nxx VARCHAR, npa_nxx VARCHAR,
+    ocn VARCHAR, company VARCHAR, company_norm VARCHAR,
+    rate_center VARCHAR, state VARCHAR, status VARCHAR,
+    assign_date DATE, pooled_code BOOLEAN, in_service BOOLEAN,
+    remarks VARCHAR, loaded_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rmd_filings (
+    filing_id VARCHAR, frn VARCHAR,
+    business_name VARCHAR, business_name_norm VARCHAR, business_address VARCHAR,
+    foreign_provider VARCHAR, country VARCHAR,
+    other_frns_raw VARCHAR, other_dba_names VARCHAR, previous_dba_names VARCHAR,
+    implementation VARCHAR,
+    role_voice_service BOOLEAN, role_gateway BOOLEAN, role_intermediate BOOLEAN,
+    contact_name VARCHAR, contact_title VARCHAR, contact_department VARCHAR,
+    contact_address VARCHAR, contact_country VARCHAR, contact_phone VARCHAR,
+    filing_url VARCHAR, last_updated DATE, last_recertified DATE,
+    extra JSON, loaded_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rmd_frn (
+    frn VARCHAR, filing_id VARCHAR, is_primary BOOLEAN
+);
+
+CREATE TABLE IF NOT EXISTS form499 (
+    coresid VARCHAR, filer_499_id VARCHAR,
+    legal_name VARCHAR, legal_name_norm VARCHAR,
+    dba VARCHAR, holding_company VARCHAR, holding_company_norm VARCHAR,
+    management_company VARCHAR, principal_comm_type VARCHAR,
+    usf_contributor VARCHAR, last_filing DATE,
+    hq_address VARCHAR, hq_city VARCHAR, hq_state VARCHAR, hq_zip VARCHAR,
+    other_trade_names VARCHAR,
+    dc_agent VARCHAR, dc_agent_address VARCHAR, dc_agent_city VARCHAR,
+    dc_agent_state VARCHAR, dc_agent_email VARCHAR, dc_agent_phone VARCHAR,
+    jurisdictions VARCHAR, jurisdiction_count INTEGER,
+    extra JSON, loaded_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS fcc_complaints (
+    ticket_id VARCHAR, issue_date DATE, issue_time VARCHAR, issue_type VARCHAR,
+    method VARCHAR, issue VARCHAR, call_type VARCHAR,
+    caller_id_number VARCHAR, caller_npa VARCHAR, caller_nxx VARCHAR, caller_block VARCHAR,
+    advertiser_number VARCHAR, advertiser_npa VARCHAR, advertiser_nxx VARCHAR,
+    advertiser_block VARCHAR,
+    consumer_state VARCHAR, consumer_zip VARCHAR, loaded_at TIMESTAMP
+);
+
+-- FCC enforcement actions read out of the PDF appendices that publish them.
+-- Extraction from prose documents is inherently noisy, so every row keeps the
+-- page and the verbatim line it came from: a claim in a case file has to trace
+-- back to a spot in the document.
+CREATE TABLE IF NOT EXISTS fcc_enforcement (
+    rmd_id VARCHAR, frn VARCHAR, company VARCHAR, company_norm VARCHAR,
+    action VARCHAR, action_date DATE,
+    document_id VARCHAR, document_title VARCHAR, source_url VARCHAR,
+    page INTEGER, source_line VARCHAR, loaded_at TIMESTAMP
+);
+
+-- RMD history. Providers removed from the Robocall Mitigation Database simply
+-- disappear from the next export, and the FCC publishes removal orders only as
+-- PDF appendices. Retaining which FRNs were present at each observed export
+-- turns that disappearance into a detectable event with no scraping at all.
+-- Identity is kept separately because a removed provider is, by definition, no
+-- longer in rmd_filings to look its name up in.
+CREATE TABLE IF NOT EXISTS rmd_snapshots (
+    snapshot_at TIMESTAMP, content_hash VARCHAR,
+    row_count BIGINT, source_as_of DATE
+);
+
+CREATE TABLE IF NOT EXISTS rmd_presence (
+    frn VARCHAR, snapshot_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rmd_provider_identity (
+    frn VARCHAR, filing_id VARCHAR,
+    business_name VARCHAR, business_name_norm VARCHAR,
+    first_seen TIMESTAMP, last_seen TIMESTAMP
+);
+
+-- LocalCallingGuide prefix data: the only free source carrying LATA and true
+-- rate-centre coordinates, neither of which is in any NANPA bulk file.
+CREATE TABLE IF NOT EXISTS lcg_prefixes (
+    npa VARCHAR, nxx VARCHAR, rate_center VARCHAR, state VARCHAR, lata VARCHAR,
+    latitude DOUBLE, longitude DOUBLE, ocn VARCHAR, company VARCHAR,
+    switch_clli VARCHAR, ilec_ocn VARCHAR, effective_date DATE,
+    loaded_at TIMESTAMP
+);
+
+-- One row per join key, not per place: a gazetteer name yields several
+-- candidate keys (see bulk.rate_center_coords.place_keys) and any of them may
+-- be the one a NANPA rate-centre name is written as.
+CREATE TABLE IF NOT EXISTS rate_center_coords (
+    npa VARCHAR, nxx VARCHAR, place VARCHAR, place_key VARCHAR, state VARCHAR,
+    latitude DOUBLE, longitude DOUBLE, source VARCHAR, loaded_at TIMESTAMP
+);
+
+-- Documents the enforcement walk has looked at, so a later run starts where
+-- the last one stopped and so a decision about a document is auditable rather
+-- than repeated. One row per document number actually released.
+CREATE TABLE IF NOT EXISTS enforcement_documents (
+    document_id VARCHAR, prefix VARCHAR, year INTEGER, number INTEGER,
+    url VARCHAR, matched_keywords VARCHAR,
+    classification VARCHAR, action VARCHAR, action_date DATE,
+    confidence DOUBLE, reasoning VARCHAR, basis VARCHAR,
+    recipients_found INTEGER, rows_imported INTEGER,
+    status VARCHAR, found_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sync_log (
+    source VARCHAR, url VARCHAR, fetched_at TIMESTAMP,
+    row_count BIGINT, content_hash VARCHAR, bytes BIGINT, duration_ms BIGINT,
+    source_as_of DATE, column_map JSON, unmapped_columns JSON,
+    status VARCHAR, error VARCHAR, schema_version INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS warehouse_meta (
+    key VARCHAR PRIMARY KEY, value VARCHAR
+);
+"""
+
+_INDEXES: dict[str, tuple[str, ...]] = {
+    "blocks": (
+        "CREATE INDEX IF NOT EXISTS idx_blocks_prefix ON blocks (npa, nxx, block)",
+        "CREATE INDEX IF NOT EXISTS idx_blocks_ocn ON blocks (ocn)",
+        "CREATE INDEX IF NOT EXISTS idx_blocks_norm ON blocks (company_norm)",
+    ),
+    "co_codes": (
+        "CREATE INDEX IF NOT EXISTS idx_cocodes_prefix ON co_codes (npa, nxx)",
+        "CREATE INDEX IF NOT EXISTS idx_cocodes_ocn ON co_codes (ocn)",
+        "CREATE INDEX IF NOT EXISTS idx_cocodes_norm ON co_codes (company_norm)",
+    ),
+    "cnac_co_codes": (
+        "CREATE INDEX IF NOT EXISTS idx_cnac_prefix ON cnac_co_codes (npa, nxx)",
+        "CREATE INDEX IF NOT EXISTS idx_cnac_ocn ON cnac_co_codes (ocn)",
+    ),
+    "rmd_filings": (
+        "CREATE INDEX IF NOT EXISTS idx_rmd_frn ON rmd_filings (frn)",
+        "CREATE INDEX IF NOT EXISTS idx_rmd_norm ON rmd_filings (business_name_norm)",
+    ),
+    "rmd_frn": ("CREATE INDEX IF NOT EXISTS idx_rmdfrn_frn ON rmd_frn (frn)",),
+    "fcc_complaints": (
+        "CREATE INDEX IF NOT EXISTS idx_cmp_caller ON fcc_complaints (caller_id_number)",
+        "CREATE INDEX IF NOT EXISTS idx_cmp_block ON fcc_complaints "
+        "(caller_npa, caller_nxx, caller_block)",
+        "CREATE INDEX IF NOT EXISTS idx_cmp_adv ON fcc_complaints (advertiser_number)",
+    ),
+    "fcc_enforcement": (
+        "CREATE INDEX IF NOT EXISTS idx_enf_rmd ON fcc_enforcement (rmd_id)",
+        "CREATE INDEX IF NOT EXISTS idx_enf_frn ON fcc_enforcement (frn)",
+        "CREATE INDEX IF NOT EXISTS idx_enf_norm ON fcc_enforcement (company_norm)",
+        "CREATE INDEX IF NOT EXISTS idx_enf_doc ON fcc_enforcement (document_id)",
+    ),
+    "rmd_presence": (
+        "CREATE INDEX IF NOT EXISTS idx_presence_frn ON rmd_presence (frn)",
+        "CREATE INDEX IF NOT EXISTS idx_presence_at ON rmd_presence (snapshot_at)",
+    ),
+    "rmd_provider_identity": (
+        "CREATE INDEX IF NOT EXISTS idx_identity_frn ON rmd_provider_identity (frn)",
+        "CREATE INDEX IF NOT EXISTS idx_identity_norm "
+        "ON rmd_provider_identity (business_name_norm)",
+    ),
+    "lcg_prefixes": (
+        "CREATE INDEX IF NOT EXISTS idx_lcg_prefix ON lcg_prefixes (npa, nxx)",
+        "CREATE INDEX IF NOT EXISTS idx_lcg_rc ON lcg_prefixes (rate_center, state)",
+    ),
+    "rate_center_coords": (
+        "CREATE INDEX IF NOT EXISTS idx_rcc_prefix ON rate_center_coords (npa, nxx)",
+        "CREATE INDEX IF NOT EXISTS idx_rcc_place ON rate_center_coords (place_key, state)",
+    ),
+    "form499": (
+        "CREATE INDEX IF NOT EXISTS idx_499_coresid ON form499 (coresid)",
+        "CREATE INDEX IF NOT EXISTS idx_499_filer ON form499 (filer_499_id)",
+        "CREATE INDEX IF NOT EXISTS idx_499_norm ON form499 (legal_name_norm)",
+    ),
+}
+
+
+@dataclass
+class SyncStatus:
+    """Latest ingest state for one dataset, as shown by `config`."""
+
+    source: str
+    fetched_at: datetime | None = None
+    row_count: int | None = None
+    status: str | None = None
+    source_as_of: date | None = None
+    url: str | None = None
+
+    @property
+    def age_days(self) -> float | None:
+        if self.fetched_at is None:
+            return None
+        fetched = self.fetched_at
+        if fetched.tzinfo is None:
+            fetched = fetched.replace(tzinfo=UTC)
+        return (datetime.now(UTC) - fetched).total_seconds() / 86400
+
+    def is_stale(self, max_age_days: int) -> bool:
+        age = self.age_days
+        return age is None or age > max_age_days
+
+
+class Warehouse:
+    """Thin wrapper over a DuckDB file holding the bulk telecom datasets."""
+
+    def __init__(self, path: Path | str | None = None, *, read_only: bool = False):
+        self.path = Path(path) if path is not None else DEFAULT_DB_PATH
+        self.path = self.path.expanduser()
+        self._read_only = read_only
+        self._con: duckdb.DuckDBPyConnection | None = None
+
+    # --- lifecycle ---
+
+    @property
+    def con(self) -> duckdb.DuckDBPyConnection:
+        if self._con is None:
+            if not self._read_only:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._con = duckdb.connect(str(self.path), read_only=self._read_only)
+            # Everything is stored as naive UTC: a TIMESTAMPTZ round-trip needs
+            # pytz, which is not a dependency of this tool.
+            self._con.execute("SET TimeZone='UTC'")
+            if not self._read_only:
+                self._apply_schema(self._con)
+        return self._con
+
+    def close(self) -> None:
+        if self._con is not None:
+            self._con.close()
+            self._con = None
+
+    def __enter__(self) -> Warehouse:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def exists(self) -> bool:
+        return self.path.exists()
+
+    def ensure_schema(self) -> None:
+        """Create tables and indexes if they are not already present."""
+        self._apply_schema(self.con)
+
+    @staticmethod
+    def _apply_schema(con: duckdb.DuckDBPyConnection) -> None:
+        con.execute(_SCHEMA_SQL)
+        for statements in _INDEXES.values():
+            for stmt in statements:
+                con.execute(stmt)
+        con.execute(
+            "INSERT INTO warehouse_meta (key, value) VALUES ('schema_version', ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [str(SCHEMA_VERSION)],
+        )
+
+    # --- loading ---
+
+    def load_delimited(
+        self,
+        table: str,
+        source_path: Path,
+        column_exprs: dict[str, str],
+        *,
+        field_count: int,
+        delimiter: str,
+        quote: str = '"',
+        escape: str | None = None,
+        skip_rows: int = 1,
+    ) -> int:
+        """Load a delimited file into `table` via a staged, positional read.
+
+        Columns are read by position with the header skipped: the CO code file
+        publishes 12 headers for 11 data fields, so trusting the header row
+        would shift every column.
+        """
+        columns = ", ".join(f"'col{i}': 'VARCHAR'" for i in range(field_count))
+        projection = ",\n            ".join(
+            f"{expr} AS {name}" for name, expr in column_exprs.items()
+        )
+        staging = f"{table}_staging"
+        # An empty quote char means "no quoting"; the escape char has to match
+        # or DuckDB's sniffer rejects the file outright.
+        escape_char = quote if escape is None else escape
+        read = (
+            f"read_csv('{source_path.as_posix()}', "
+            f"delim={_sql_literal(delimiter)}, quote={_sql_literal(quote)}, "
+            f"escape={_sql_literal(escape_char)}, header=false, skip={skip_rows}, "
+            f"columns={{{columns}}}, null_padding=true, ignore_errors=false, "
+            # RMD wraps newlines inside quoted address fields; the parallel
+            # scanner cannot combine that with null_padding for short rows.
+            f"parallel=false)"
+        )
+        self.con.execute(f"DROP TABLE IF EXISTS {staging}")
+        self.con.execute(
+            f"CREATE TABLE {staging} AS SELECT\n            {projection}\n        FROM {read}"
+        )
+        return self._swap_in(table, staging)
+
+    def load_rows(self, table: str, columns: list[str], rows: Iterable[tuple]) -> int:
+        """Load pre-normalized Python rows (used for the Form 499 workbook)."""
+        return self._swap_in(table, self._stage_rows(table, columns, rows))
+
+    def append_rows_for_source(
+        self,
+        table: str,
+        columns: list[str],
+        rows: Iterable[tuple],
+        *,
+        source: str,
+        source_column: str = "source",
+    ) -> int:
+        """Insert rows, replacing whatever the same `source` loaded before.
+
+        Additive where `load_rows` is wholesale. Analyst-supplied coordinate
+        files complement rather than supersede each other -- a prefix-keyed
+        file and a place-name gazetteer both carry rate centres the other does
+        not -- so loading one must not discard the other. Re-loading the same
+        file replaces only its own rows.
+        """
+        staging = self._stage_rows(table, columns, rows)
+        try:
+            count = int(self.con.execute(f"SELECT count(*) FROM {staging}").fetchone()[0])
+            self.con.execute("BEGIN TRANSACTION")
+            try:
+                self.con.execute(
+                    f"DELETE FROM {table} WHERE {source_column} = ?", [source]
+                )
+                self.con.execute(
+                    f"INSERT INTO {table} ({', '.join(columns)}) "
+                    f"SELECT {', '.join(columns)} FROM {staging}"
+                )
+                self.con.execute("COMMIT")
+            except Exception:
+                self.con.execute("ROLLBACK")
+                raise
+        finally:
+            self.con.execute(f"DROP TABLE IF EXISTS {staging}")
+        for stmt in _INDEXES.get(table, ()):
+            self.con.execute(stmt)
+        return count
+
+    def _stage_rows(self, table: str, columns: list[str], rows: Iterable[tuple]) -> str:
+        """Write rows into a staging table shaped like `table`; return its name.
+
+        Staged through a temporary CSV rather than executemany: DuckDB spends
+        milliseconds per parameterized INSERT, which turns 20k filers into a
+        minute and a half of wall clock.
+        """
+        import csv as _csv
+
+        types = {
+            r["column_name"]: r["data_type"]
+            for r in self.query(
+                "SELECT column_name, data_type FROM duckdb_columns() WHERE table_name = ?",
+                [table],
+            )
+        }
+        staging = f"{table}_staging"
+        self.con.execute(f"DROP TABLE IF EXISTS {staging}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / f"{table}.csv"
+            count = 0
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = _csv.writer(handle)
+                for row in rows:
+                    writer.writerow(["" if v is None else v for v in row])
+                    count += 1
+            if count == 0:
+                self.con.execute(
+                    f"CREATE TABLE {staging} AS SELECT {', '.join(columns)} FROM {table} LIMIT 0"
+                )
+                return staging
+
+            read_columns = ", ".join(f"'col{i}': 'VARCHAR'" for i in range(len(columns)))
+            projection = ",\n            ".join(
+                f"try_cast(nullif(col{i}, '') AS {types.get(name, 'VARCHAR')}) AS {name}"
+                for i, name in enumerate(columns)
+            )
+            self.con.execute(
+                f"CREATE TABLE {staging} AS SELECT\n            {projection}\n"
+                f"        FROM read_csv('{path.as_posix()}', header=false, "
+                f"columns={{{read_columns}}}, null_padding=true, parallel=false)"
+            )
+        return staging
+
+    def _swap_in(self, table: str, staging: str) -> int:
+        """Atomically replace `table` with `staging`, then rebuild its indexes.
+
+        A failed load leaves the previous data in place rather than truncating
+        the warehouse mid-sync.
+        """
+        count = self.con.execute(f"SELECT count(*) FROM {staging}").fetchone()[0]
+        self.con.execute("BEGIN TRANSACTION")
+        try:
+            self.con.execute(f"DROP TABLE IF EXISTS {table}")
+            self.con.execute(f"ALTER TABLE {staging} RENAME TO {table}")
+            self.con.execute("COMMIT")
+        except Exception:
+            self.con.execute("ROLLBACK")
+            raise
+        self.con.execute(
+            f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS loaded_at TIMESTAMP"
+        )
+        self.con.execute(
+            f"UPDATE {table} SET loaded_at = ? WHERE loaded_at IS NULL",
+            [_utcnow()],
+        )
+        for stmt in _INDEXES.get(table, ()):
+            self.con.execute(stmt)
+        return int(count)
+
+    def rebuild_rmd_frn(self) -> int:
+        """Explode RMD primary + other FRNs into the join table.
+
+        `other_frns` is free text: 'none', 'None', '0003742715',
+        '##########; ##########', and prose like 'see list in attached RMP'.
+        Only 10-digit tokens are kept; anything else is counted and logged
+        rather than silently dropped.
+        """
+        self.con.execute("DELETE FROM rmd_frn")
+        self.con.execute(
+            """
+            INSERT INTO rmd_frn (frn, filing_id, is_primary)
+            SELECT DISTINCT frn, filing_id, TRUE
+            FROM rmd_filings WHERE frn IS NOT NULL
+            """
+        )
+        self.con.execute(
+            """
+            INSERT INTO rmd_frn (frn, filing_id, is_primary)
+            SELECT DISTINCT tok AS frn, filing_id, FALSE
+            FROM (
+                SELECT filing_id,
+                       unnest(regexp_extract_all(coalesce(other_frns_raw, ''), '\\d{10}')) AS tok
+                FROM rmd_filings
+            )
+            WHERE tok IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM rmd_frn r
+                  WHERE r.frn = tok AND r.filing_id = filing_id
+              )
+            """
+        )
+        unparsed = self.con.execute(
+            """
+            SELECT count(*) FROM rmd_filings
+            WHERE other_frns_raw IS NOT NULL
+              AND lower(trim(other_frns_raw)) NOT IN ('', 'none', 'n/a', 'no')
+              AND regexp_extract_all(other_frns_raw, '\\d{10}') = []
+            """
+        ).fetchone()[0]
+        if unparsed:
+            logger.warning(
+                "RMD: %d filings have other_frns text with no parseable FRN "
+                "(e.g. 'see list in attached RMP')",
+                unparsed,
+            )
+        return int(self.con.execute("SELECT count(*) FROM rmd_frn").fetchone()[0])
+
+    # --- sync bookkeeping ---
+
+    def record_sync(
+        self,
+        source: str,
+        *,
+        url: str | None,
+        row_count: int | None,
+        content_hash: str | None,
+        status: str,
+        bytes_downloaded: int | None = None,
+        duration_ms: int | None = None,
+        source_as_of: date | None = None,
+        column_map: dict | None = None,
+        unmapped_columns: list[str] | None = None,
+        error: str | None = None,
+    ) -> None:
+        import json
+
+        self.con.execute(
+            """
+            INSERT INTO sync_log (
+                source, url, fetched_at, row_count, content_hash, bytes,
+                duration_ms, source_as_of, column_map, unmapped_columns,
+                status, error, schema_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                source,
+                url,
+                _utcnow(),
+                row_count,
+                content_hash,
+                bytes_downloaded,
+                duration_ms,
+                source_as_of,
+                json.dumps(column_map or {}),
+                json.dumps(unmapped_columns or []),
+                status,
+                error,
+                SCHEMA_VERSION,
+            ],
+        )
+
+    def last_sync(self, source: str, *, successful_only: bool = True) -> SyncStatus | None:
+        clause = "AND status IN ('ok', 'unchanged')" if successful_only else ""
+        row = self.con.execute(
+            f"""
+            SELECT source, fetched_at, row_count, status, source_as_of, url
+            FROM sync_log WHERE source = ? {clause}
+            ORDER BY fetched_at DESC LIMIT 1
+            """,
+            [source],
+        ).fetchone()
+        if row is None:
+            return None
+        return SyncStatus(*row)
+
+    def last_content_hash(self, source: str) -> str | None:
+        row = self.con.execute(
+            """
+            SELECT content_hash FROM sync_log
+            WHERE source = ? AND status IN ('ok', 'unchanged') AND content_hash IS NOT NULL
+            ORDER BY fetched_at DESC LIMIT 1
+            """,
+            [source],
+        ).fetchone()
+        return row[0] if row else None
+
+    def freshness(self, sources: Iterable[str]) -> list[SyncStatus]:
+        return [self.last_sync(s) or SyncStatus(source=s) for s in sources]
+
+    def table_count(self, table: str) -> int:
+        try:
+            return int(self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+        except duckdb.Error:
+            return 0
+
+    def has_data(self, table: str = "blocks") -> bool:
+        return self.table_count(table) > 0
+
+    def query(self, sql: str, params: list | None = None) -> list[dict[str, Any]]:
+        cur = self.con.execute(sql, params or [])
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+    # --- prefix / block lookups (replace the per-prefix network calls) ---
+
+    def lookup_block(self, npa: str, nxx: str, block: str) -> dict[str, Any] | None:
+        """Assignment record for one thousands block, plus its NXX code holder.
+
+        For a pooled code the block assignee and the code holder are different
+        carriers, so both are returned rather than collapsed.
+        """
+        rows = self.query(
+            """
+            SELECT
+                b.npa, b.nxx, b.block, b.npa_nxx_x,
+                b.status, b.status_desc, b.ocn, b.company, b.company_norm,
+                b.code_holder, b.contaminated,
+                coalesce(b.rate_center, c.rate_center) AS rate_center,
+                coalesce(b.state, c.state) AS state,
+                b.region, b.block_effective_date, b.date_assigned,
+                c.ocn AS code_holder_ocn, c.company AS code_holder_company,
+                c.assign_date AS code_assign_date, c.use_code,
+                c.initial_growth, c.pooled_code, c.in_service
+            FROM blocks b
+            LEFT JOIN co_codes c ON c.npa = b.npa AND c.nxx = b.nxx
+            WHERE b.npa = ? AND b.nxx = ? AND b.block = ?
+            LIMIT 1
+            """,
+            [npa, nxx, block],
+        )
+        return rows[0] if rows else None
+
+    def lookup_prefix(self, npa: str, nxx: str) -> dict[str, Any] | None:
+        """NXX-level record plus every thousands block under it."""
+        rows = self.query(
+            """
+            SELECT npa, nxx, npa_nxx, ocn, company, company_norm, rate_center, state,
+                   use_code, assign_date, initial_growth, pooled_code, in_service
+            FROM co_codes WHERE npa = ? AND nxx = ? LIMIT 1
+            """,
+            [npa, nxx],
+        )
+        blocks = self.query(
+            """
+            SELECT block, ocn, company, company_norm, status, status_desc,
+                   rate_center, state, region, date_assigned, block_effective_date
+            FROM blocks WHERE npa = ? AND nxx = ? ORDER BY block
+            """,
+            [npa, nxx],
+        )
+        if not rows and not blocks:
+            return self._lookup_canadian_prefix(npa, nxx)
+        prefix = rows[0] if rows else {"npa": npa, "nxx": nxx, "npa_nxx": f"{npa}-{nxx}"}
+        if not rows and blocks:
+            # No CO code record, but the blocks file covers the prefix.
+            first = blocks[0]
+            prefix |= {
+                "ocn": first["ocn"],
+                "company": first["company"],
+                "company_norm": first["company_norm"],
+                "rate_center": first["rate_center"],
+                "state": first["state"],
+            }
+        prefix["blocks"] = blocks
+        return prefix
+
+    def _lookup_canadian_prefix(self, npa: str, nxx: str) -> dict[str, Any] | None:
+        """A Canadian code from the CNA export, shaped like a NANPA one.
+
+        Only a code somebody holds is returned. An unheld code has no carrier
+        to report, and answering with an empty record would stop a caller
+        looking anywhere else.
+
+        `blocks` is empty rather than synthesised: Canada does not pool, so
+        there is no block-level assignment to report and the code holder is
+        the holder throughout. `use_code` and `initial_growth` are NANPA
+        columns with no CNA counterpart.
+        """
+        if not self.has_data("cnac_co_codes"):
+            return None
+        rows = self.query(
+            """
+            SELECT npa, nxx, npa_nxx, ocn, company, company_norm, rate_center, state,
+                   NULL AS use_code, assign_date, NULL AS initial_growth,
+                   pooled_code, in_service, status AS code_status
+            FROM cnac_co_codes
+            WHERE npa = ? AND nxx = ? AND company IS NOT NULL LIMIT 1
+            """,
+            [npa, nxx],
+        )
+        if not rows:
+            return None
+        prefix = rows[0]
+        prefix["blocks"] = []
+        prefix["_table"] = "cnac_co_codes"
+        return prefix
+
+    def covers_prefix(self, npa: str, nxx: str) -> bool:
+        row = self.query(
+            "SELECT 1 AS hit FROM blocks WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
+        )
+        if row:
+            return True
+        if self.query(
+            "SELECT 1 AS hit FROM co_codes WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
+        ):
+            return True
+        return self._lookup_canadian_prefix(npa, nxx) is not None
+
+    # --- entity resolution: OCN / FRN -> RMD -> Form 499 ---
+
+    def resolve_provider(
+        self,
+        *,
+        ocn: str | None = None,
+        frn: str | None = None,
+        company_norm: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Resolve a carrier to its corporate entity.
+
+        FRN is the reliable key: it joins RMD to Form 499 directly. This
+        export of the RMD carries no OCN, so an OCN is resolved through the
+        normalized company name instead — a weaker bridge, and the returned
+        `provider_resolution` says which path was taken so a case file can
+        show the difference.
+        """
+        if frn:
+            resolved = self._resolve_by_frn(frn)
+            if resolved:
+                resolved["provider_resolution"] = "frn"
+                return self._attach_enforcement(resolved, frn=frn)
+
+        if company_norm is None and ocn:
+            company_norm = self._company_norm_for_ocn(ocn)
+
+        if company_norm:
+            resolved = self._resolve_by_name(company_norm)
+            if resolved:
+                resolved["provider_resolution"] = "ocn_name" if ocn else "name"
+                return self._attach_enforcement(resolved, company_norm=company_norm)
+
+        # Nothing in the current data. A provider the FCC has removed from the
+        # Robocall Mitigation Database disappears from the export entirely, so
+        # this is exactly where a removal shows up: the retained history still
+        # knows the name, and knows it used to be there.
+        return self._resolve_from_history(frn=frn, company_norm=company_norm)
+
+    def _attach_enforcement(
+        self, resolved: dict[str, Any], *, frn=None, company_norm=None
+    ) -> dict[str, Any]:
+        """Attach what is known about enforcement against this provider.
+
+        A published order outranks an inferred disappearance: it is dated, it
+        is attributable to a document, and it does not depend on having
+        observed two exports. Disappearance is the fallback.
+        """
+        effective_frn = frn or resolved.get("provider_frn")
+        actions = self.enforcement_actions(
+            rmd_id=resolved.get("provider_rmd_id"),
+            frn=effective_frn,
+            company_norm=company_norm,
+        )
+        if actions:
+            return {**resolved, **_enforcement_from_actions(actions)}
+
+        status = self.rmd_provider_status(
+            frn=frn or resolved.get("provider_frn"), company_norm=company_norm
+        )
+        if not resolved.get("provider_rmd_id"):
+            # Resolved through Form 499 alone. Never having been an RMD filer
+            # is not the same as having been removed from it.
+            return resolved
+        if status is None:
+            # Fewer than two exports observed, so a disappearance could not
+            # have been seen. Absence of evidence, not evidence of absence.
+            return resolved
+        resolved["provider_enforcement"] = not status["present"]
+        if status["present"]:
+            resolved["provider_enforcement_basis"] = (
+                f"still listed in the Robocall Mitigation Database as of "
+                f"{_day(status['checked_at'])} "
+                f"({status['snapshots']} exports observed)"
+            )
+        else:
+            resolved["provider_rmd_removed_at"] = status["checked_at"]
+            resolved["provider_enforcement_basis"] = _removal_basis(status)
+        resolved["provider_rmd_first_seen"] = status["first_seen"]
+        return resolved
+
+    def _resolve_from_history(
+        self, *, frn: str | None, company_norm: str | None
+    ) -> dict[str, Any] | None:
+        """A provider named in an order, or one that has left the RMD."""
+        # A removed provider is in no current table, so its filing ID has to
+        # come from retained identity -- which is exactly the case the removal
+        # orders describe.
+        rmd_id = self.filing_id_for_frn(frn) if frn else None
+        actions = self.enforcement_actions(
+            rmd_id=rmd_id, frn=frn, company_norm=company_norm
+        )
+        if actions:
+            return {
+                "provider_entity": actions[0]["company"],
+                "provider_frn": actions[0]["frn"] or frn,
+                "provider_rmd_id": actions[0]["rmd_id"],
+                "provider_resolution": "fcc_enforcement",
+                **_enforcement_from_actions(actions),
+            }
+
+        status = self.rmd_provider_status(frn=frn, company_norm=company_norm)
+        if status is None or status["present"]:
+            return None
+        return {
+            "provider_entity": status["business_name"],
+            "provider_frn": status["frn"],
+            "provider_enforcement": True,
+            "provider_enforcement_basis": _removal_basis(status),
+            "provider_rmd_removed_at": status["checked_at"],
+            "provider_rmd_first_seen": status["first_seen"],
+            "provider_resolution": "rmd_history",
+        }
+
+    def _company_norm_for_ocn(self, ocn: str) -> str | None:
+        rows = self.query(
+            """
+            SELECT company_norm FROM co_codes WHERE ocn = ? AND company_norm IS NOT NULL
+            UNION ALL
+            SELECT company_norm FROM blocks WHERE ocn = ? AND company_norm IS NOT NULL
+            LIMIT 1
+            """,
+            [ocn, ocn],
+        )
+        return rows[0]["company_norm"] if rows else None
+
+    def _resolve_by_frn(self, frn: str) -> dict[str, Any] | None:
+        rows = self.query(
+            """
+            SELECT r.*, f.legal_name, f.dba AS f499_dba, f.holding_company,
+                   f.hq_address, f.hq_city, f.hq_state, f.hq_zip,
+                   f.principal_comm_type, f.filer_499_id, f.dc_agent
+            FROM rmd_frn l
+            JOIN rmd_filings r ON r.filing_id = l.filing_id
+            LEFT JOIN form499 f ON f.coresid = ?
+            WHERE l.frn = ?
+            ORDER BY l.is_primary DESC, r.last_updated DESC NULLS LAST
+            LIMIT 1
+            """,
+            [frn, frn],
+        )
+        if rows:
+            return _provider_record(rows[0])
+        # Filed with the FCC but not in the RMD (or vice versa).
+        rows = self.query(
+            """
+            SELECT NULL AS filing_id, coresid AS frn, legal_name AS business_name,
+                   NULL AS foreign_provider, NULL AS country, NULL AS implementation,
+                   NULL AS role_voice_service, NULL AS role_gateway,
+                   NULL AS role_intermediate, other_trade_names AS other_dba_names,
+                   legal_name, dba AS f499_dba, holding_company, hq_address, hq_city,
+                   hq_state, hq_zip, principal_comm_type, filer_499_id, dc_agent
+            FROM form499 WHERE coresid = ? LIMIT 1
+            """,
+            [frn],
+        )
+        return _provider_record(rows[0]) if rows else None
+
+    def _resolve_by_name(self, company_norm: str) -> dict[str, Any] | None:
+        rows = self.query(
+            """
+            SELECT r.*, f.legal_name, f.dba AS f499_dba, f.holding_company,
+                   f.hq_address, f.hq_city, f.hq_state, f.hq_zip,
+                   f.principal_comm_type, f.filer_499_id, f.dc_agent
+            FROM rmd_filings r
+            LEFT JOIN form499 f ON f.coresid = r.frn
+            WHERE r.business_name_norm = ?
+            ORDER BY r.last_updated DESC NULLS LAST
+            LIMIT 1
+            """,
+            [company_norm],
+        )
+        if rows:
+            return _provider_record(rows[0])
+        rows = self.query(
+            """
+            SELECT NULL AS filing_id, coresid AS frn, legal_name AS business_name,
+                   NULL AS foreign_provider, NULL AS country, NULL AS implementation,
+                   NULL AS role_voice_service, NULL AS role_gateway,
+                   NULL AS role_intermediate, other_trade_names AS other_dba_names,
+                   legal_name, dba AS f499_dba, holding_company, hq_address, hq_city,
+                   hq_state, hq_zip, principal_comm_type, filer_499_id, dc_agent
+            FROM form499
+            WHERE legal_name_norm = ? OR holding_company_norm = ?
+            LIMIT 1
+            """,
+            [company_norm, company_norm],
+        )
+        return _provider_record(rows[0]) if rows else None
+
+    # --- FCC enforcement actions (published orders) ---
+
+    def enforcement_actions(
+        self,
+        *,
+        rmd_id: str | None = None,
+        frn: str | None = None,
+        company_norm: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Published FCC actions naming this provider, newest first.
+
+        Tried strongest first. The RMD filing ID is what the removal orders
+        actually list and joins straight to rmd_filings; the FRN is equally
+        exact where a document carries one; a company name is the same weak
+        bridge that limits OCN resolution. Each row says which matched, because
+        naming the wrong company in an enforcement finding is worse than
+        naming none.
+        """
+        if not self.has_data("fcc_enforcement"):
+            return []
+        matches: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        for column, value, label in (
+            ("rmd_id", rmd_id, "rmd_id"),
+            ("frn", frn, "frn"),
+            ("company_norm", company_norm, "company_name"),
+        ):
+            if not value:
+                continue
+            for row in self.query(
+                f"SELECT * FROM fcc_enforcement WHERE {column} = ? "
+                f"ORDER BY action_date DESC NULLS LAST",
+                [value],
+            ):
+                if row["document_id"] in seen:
+                    continue
+                seen.add(row["document_id"])
+                matches.append({**row, "match": label})
+        return matches
+
+    def filing_id_for_frn(self, frn: str) -> str | None:
+        """The provider's RMD filing ID, so an order keyed by it can be found."""
+        for table in ("rmd_filings", "rmd_provider_identity"):
+            if not self.has_data(table):
+                continue
+            column = "filing_id" if table == "rmd_filings" else "filing_id"
+            rows = self.query(
+                f"SELECT {column} AS filing_id FROM {table} "
+                f"WHERE frn = ? AND {column} IS NOT NULL LIMIT 1",
+                [frn],
+            )
+            if rows:
+                return rows[0]["filing_id"]
+        return None
+
+    def enforcement_documents(self) -> list[dict[str, Any]]:
+        """Which notices have been imported, and how much came out of each."""
+        if not self.has_data("fcc_enforcement"):
+            return []
+        return self.query(
+            "SELECT document_id, any_value(document_title) AS title, "
+            "any_value(action) AS action, any_value(action_date) AS action_date, "
+            "count(*) AS providers, count(frn) AS with_frn "
+            "FROM fcc_enforcement GROUP BY document_id "
+            "ORDER BY any_value(action_date) DESC NULLS LAST"
+        )
+
+    # --- RMD history (enforcement by disappearance) ---
+
+    def record_rmd_snapshot(
+        self, *, content_hash: str | None = None, source_as_of: date | None = None
+    ) -> dict[str, Any]:
+        """Record which FRNs the freshly loaded RMD export contains.
+
+        Called after every `fcc_rmd` load. An export whose content hash matches
+        the newest snapshot is not recorded again, so re-running `sync --force`
+        does not manufacture a history of identical observations.
+
+        Returns a summary including what changed against the previous snapshot,
+        so a sync run can report removals as they are detected.
+        """
+        rows = self.query(
+            "SELECT frn, filing_id, business_name, business_name_norm "
+            "FROM rmd_filings WHERE frn IS NOT NULL"
+        )
+        if not rows:
+            logger.info("No RMD filings loaded; nothing to snapshot")
+            return {"recorded": False, "reason": "no filings loaded"}
+
+        previous = self.latest_rmd_snapshot()
+        if previous and content_hash and previous["content_hash"] == content_hash:
+            logger.info("RMD export unchanged since %s; snapshot not recorded",
+                        previous["snapshot_at"])
+            return {"recorded": False, "reason": "content unchanged", **previous}
+
+        stamp = _utcnow()
+        current = {r["frn"] for r in rows}
+        prior = (
+            {
+                r["frn"]
+                for r in self.query(
+                    "SELECT frn FROM rmd_presence WHERE snapshot_at = ?",
+                    [previous["snapshot_at"]],
+                )
+            }
+            if previous
+            else set()
+        )
+
+        self.con.execute("BEGIN TRANSACTION")
+        try:
+            self.con.execute(
+                "INSERT INTO rmd_snapshots VALUES (?, ?, ?, ?)",
+                [stamp, content_hash, len(current), source_as_of],
+            )
+            self.con.executemany(
+                "INSERT INTO rmd_presence VALUES (?, ?)",
+                [(frn, stamp) for frn in sorted(current)],
+            )
+            # Identity is upserted, never deleted: the name of a provider that
+            # has since been removed is the whole point of keeping it.
+            self.con.executemany(
+                """
+                UPDATE rmd_provider_identity
+                   SET filing_id = ?, business_name = ?,
+                       business_name_norm = ?, last_seen = ?
+                 WHERE frn = ?
+                """,
+                [(r["filing_id"], r["business_name"], r["business_name_norm"],
+                  stamp, r["frn"]) for r in rows],
+            )
+            self.con.executemany(
+                """
+                INSERT INTO rmd_provider_identity
+                SELECT ?, ?, ?, ?, ?, ?
+                 WHERE NOT EXISTS (
+                    SELECT 1 FROM rmd_provider_identity WHERE frn = ?
+                 )
+                """,
+                [(r["frn"], r["filing_id"], r["business_name"],
+                  r["business_name_norm"], stamp, stamp, r["frn"]) for r in rows],
+            )
+            self.con.execute("COMMIT")
+        except Exception:
+            self.con.execute("ROLLBACK")
+            raise
+        for stmt in _INDEXES.get("rmd_presence", ()):
+            self.con.execute(stmt)
+        for stmt in _INDEXES.get("rmd_provider_identity", ()):
+            self.con.execute(stmt)
+
+        removed, added = sorted(prior - current), sorted(current - prior)
+        if previous and removed:
+            logger.warning(
+                "RMD: %d provider(s) present on %s are absent from this export",
+                len(removed), previous["snapshot_at"],
+            )
+        return {
+            "recorded": True,
+            "snapshot_at": stamp,
+            "total": len(current),
+            "removed": removed,
+            "added": added if previous else [],
+            "is_first": previous is None,
+        }
+
+    def latest_rmd_snapshot(self) -> dict[str, Any] | None:
+        if not self.has_data("rmd_snapshots"):
+            return None
+        rows = self.query(
+            "SELECT snapshot_at, content_hash, row_count, source_as_of "
+            "FROM rmd_snapshots ORDER BY snapshot_at DESC LIMIT 1"
+        )
+        return rows[0] if rows else None
+
+    def rmd_snapshot_count(self) -> int:
+        if not self.has_data("rmd_snapshots"):
+            return 0
+        return int(self.con.execute("SELECT count(*) FROM rmd_snapshots").fetchone()[0])
+
+    def rmd_changes(self, *, limit: int | None = None) -> dict[str, Any]:
+        """What changed between the two most recent RMD snapshots.
+
+        Returns empty lists rather than guesses when only one snapshot exists:
+        a single observation cannot show a disappearance, and the caller has to
+        be able to tell "nothing was removed" from "we have not looked twice".
+        """
+        snapshots = self.query(
+            "SELECT snapshot_at, row_count FROM rmd_snapshots "
+            "ORDER BY snapshot_at DESC LIMIT 2"
+        ) if self.has_data("rmd_snapshots") else []
+
+        if len(snapshots) < 2:
+            return {
+                "comparable": False,
+                "snapshots": len(snapshots),
+                "removed": [],
+                "added": [],
+            }
+
+        current, previous = snapshots[0], snapshots[1]
+        clause = f"LIMIT {int(limit)}" if limit else ""
+
+        removed = self.query(
+            f"""
+            SELECT i.frn, i.business_name, i.business_name_norm, i.first_seen, i.last_seen
+              FROM rmd_presence p
+              JOIN rmd_provider_identity i ON i.frn = p.frn
+             WHERE p.snapshot_at = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM rmd_presence c
+                    WHERE c.frn = p.frn AND c.snapshot_at = ?
+               )
+             ORDER BY i.business_name
+             {clause}
+            """,
+            [previous["snapshot_at"], current["snapshot_at"]],
+        )
+        added = self.query(
+            f"""
+            SELECT i.frn, i.business_name, i.first_seen
+              FROM rmd_presence p
+              JOIN rmd_provider_identity i ON i.frn = p.frn
+             WHERE p.snapshot_at = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM rmd_presence q
+                    WHERE q.frn = p.frn AND q.snapshot_at = ?
+               )
+             ORDER BY i.business_name
+             {clause}
+            """,
+            [current["snapshot_at"], previous["snapshot_at"]],
+        )
+        return {
+            "comparable": True,
+            "snapshots": self.rmd_snapshot_count(),
+            "previous_at": previous["snapshot_at"],
+            "current_at": current["snapshot_at"],
+            "previous_rows": previous["row_count"],
+            "current_rows": current["row_count"],
+            "removed": removed,
+            "added": added,
+        }
+
+    def rmd_provider_status(
+        self, *, frn: str | None = None, company_norm: str | None = None
+    ) -> dict[str, Any] | None:
+        """Whether a provider is still in the RMD, and since when.
+
+        `None` means the question cannot be answered -- either the provider was
+        never observed, or only one export has ever been seen, in which case a
+        disappearance is undetectable and must not be reported as absence of
+        one.
+        """
+        if self.rmd_snapshot_count() < 2:
+            return None
+        if frn:
+            rows = self.query(
+                "SELECT * FROM rmd_provider_identity WHERE frn = ? LIMIT 1", [frn]
+            )
+        elif company_norm:
+            rows = self.query(
+                "SELECT * FROM rmd_provider_identity WHERE business_name_norm = ? "
+                "ORDER BY last_seen DESC LIMIT 1",
+                [company_norm],
+            )
+        else:
+            return None
+        if not rows:
+            return None
+
+        identity = rows[0]
+        latest = self.latest_rmd_snapshot()
+        present = bool(self.query(
+            "SELECT 1 FROM rmd_presence WHERE frn = ? AND snapshot_at = ? LIMIT 1",
+            [identity["frn"], latest["snapshot_at"]],
+        ))
+        return {
+            "frn": identity["frn"],
+            "business_name": identity["business_name"],
+            "present": present,
+            "first_seen": identity["first_seen"],
+            "last_seen": identity["last_seen"],
+            "checked_at": latest["snapshot_at"],
+            "snapshots": self.rmd_snapshot_count(),
+        }
+
+    # --- enforcement document discovery ---
+
+    def record_enforcement_document(self, row: dict) -> None:
+        """Record what a walk found, replacing any earlier verdict on it.
+
+        Re-recorded rather than appended, so re-running a walk with
+        classification turned on upgrades the row instead of leaving two
+        disagreeing verdicts about one document.
+        """
+        self.con.execute(
+            "DELETE FROM enforcement_documents WHERE document_id = ?",
+            [row["document_id"]],
+        )
+        self.con.execute(
+            "INSERT INTO enforcement_documents (document_id, prefix, year, number, "
+            "url, matched_keywords, classification, action, action_date, confidence, "
+            "reasoning, basis, recipients_found, rows_imported, status, found_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [
+                row["document_id"], row.get("prefix"), row.get("year"), row.get("number"),
+                row.get("url"), row.get("matched_keywords"), row.get("classification"),
+                row.get("action"), row.get("action_date"), row.get("confidence"),
+                row.get("reasoning"), row.get("basis"), row.get("recipients_found", 0),
+                row.get("rows_imported", 0), row.get("status", "seen"), row.get("found_at"),
+            ],
+        )
+
+    def last_enforcement_document(self, prefix: str, year: int) -> int:
+        """The highest document number already walked for this prefix and year.
+
+        Zero when none has been, so a first walk starts at the beginning and a
+        later one resumes rather than re-fetching what it already read.
+        """
+        rows = self.query(
+            "SELECT max(number) AS n FROM enforcement_documents "
+            "WHERE prefix = ? AND year = ?",
+            [prefix, year],
+        )
+        return int(rows[0]["n"]) if rows and rows[0]["n"] is not None else 0
+
+    def discovered_document(self, document_id: str) -> dict | None:
+        """What the walk decided about one document, if it has seen it."""
+        rows = self.query(
+            "SELECT * FROM enforcement_documents WHERE document_id = ?", [document_id]
+        )
+        return rows[0] if rows else None
+
+    def discovered_documents(
+        self, *, classification: str | None = None, limit: int = 100
+    ) -> list[dict]:
+        """What the walk has looked at, newest first.
+
+        Distinct from `enforcement_documents()`, which reports the notices
+        whose providers have been imported: this is the walk's own record of
+        which document numbers were fetched and what was decided about them.
+        """
+        sql = "SELECT * FROM enforcement_documents"
+        params: list = []
+        if classification:
+            sql += " WHERE classification = ?"
+            params.append(classification)
+        sql += " ORDER BY year DESC, number DESC LIMIT ?"
+        params.append(limit)
+        return self.query(sql, params)
+
+    # --- LocalCallingGuide prefix data ---
+
+    def lookup_lcg(self, npa: str, nxx: str) -> dict[str, Any] | None:
+        """LATA, switch, and true rate-centre coordinates for one prefix."""
+        if not self.has_data("lcg_prefixes"):
+            return None
+        rows = self.query(
+            "SELECT rate_center, state, lata, latitude, longitude, ocn, company, "
+            "switch_clli, ilec_ocn, effective_date FROM lcg_prefixes "
+            "WHERE npa = ? AND nxx = ? LIMIT 1",
+            [npa, nxx],
+        )
+        return rows[0] if rows else None
+
+    def rebuild_lcg_coords(self) -> int:
+        """Feed LCG's rate-centre coordinates into the coordinate table.
+
+        These are the real thing -- a coordinate for the rate centre itself,
+        keyed by prefix -- where a gazetteer only ever offers the coordinates
+        of a place whose name happens to match. They are loaded under their own
+        source label so re-running replaces them and leaves any analyst-supplied
+        file alone, and because they are prefix-keyed they win every lookup.
+        """
+        rows = self.query(
+            "SELECT DISTINCT npa, nxx, rate_center, state, latitude, longitude "
+            "FROM lcg_prefixes "
+            "WHERE latitude IS NOT NULL AND longitude IS NOT NULL"
+        )
+        if not rows:
+            logger.info("No LCG coordinates to bridge into rate_center_coords")
+            return 0
+        stamp = _utcnow()
+        return self.append_rows_for_source(
+            "rate_center_coords",
+            ["npa", "nxx", "place", "place_key", "state",
+             "latitude", "longitude", "source", "loaded_at"],
+            [
+                (r["npa"], r["nxx"], r["rate_center"], None, r["state"],
+                 r["latitude"], r["longitude"], "lcg", stamp)
+                for r in rows
+            ],
+            source="lcg",
+        )
+
+    # --- rate-centre coordinates (analyst-supplied, see bulk/rate_center_coords) ---
+
+    def rate_center_coords(
+        self, npa: str, nxx: str, rate_center: str | None, state: str | None
+    ) -> tuple[float, float] | None:
+        """Coordinates for a prefix's rate centre, or None if not loaded.
+
+        A prefix-keyed match wins over a place-name match: it is exact, where
+        the name match relies on a rate centre being named after a place.
+        """
+        if not self.has_data("rate_center_coords"):
+            return None
+
+        rows = self.query(
+            "SELECT latitude, longitude FROM rate_center_coords "
+            "WHERE npa = ? AND nxx = ? LIMIT 1",
+            [npa, nxx],
+        )
+        if rows:
+            return rows[0]["latitude"], rows[0]["longitude"]
+
+        if not rate_center:
+            return None
+
+        from ratecenter.bulk.rate_center_coords import lookup_keys
+
+        clause = "AND state = ?" if state else ""
+        tail = [state.upper()] if state else []
+        # Keys are tried most-specific first, and the SQL is ordered so a given
+        # warehouse always answers a given prefix the same way -- a case file
+        # cannot cite a coordinate that moves between runs.
+        for key in lookup_keys(rate_center, state):
+            rows = self.query(
+                f"SELECT latitude, longitude FROM rate_center_coords "
+                f"WHERE place_key = ? {clause} "
+                f"ORDER BY source, place, latitude LIMIT 1",
+                [key, *tail],
+            )
+            if rows:
+                return rows[0]["latitude"], rows[0]["longitude"]
+        return None
+
+    # --- complaint corpus (FCC unwanted-call complaints) ---
+
+    def complaint_profile(self, npa: str, nxx: str, xxxx: str) -> dict[str, Any] | None:
+        """Complaint history for one number, plus its thousands block.
+
+        Returns None when the complaints dataset has not been synced, so the
+        caller can report the signal as uncollected rather than as clean.
+        """
+        if not self.has_data("fcc_complaints"):
+            return None
+
+        number = f"{npa}{nxx}{xxxx}"
+        block = xxxx[0]
+
+        own = self.query(
+            """
+            SELECT count(*) AS complaints,
+                   min(issue_date) AS first_seen,
+                   max(issue_date) AS last_seen,
+                   count(DISTINCT call_type) AS distinct_types,
+                   mode(call_type) AS top_type
+            FROM fcc_complaints WHERE caller_id_number = ?
+            """,
+            [number],
+        )[0]
+
+        # Density is over distinct complained-about numbers, not raw complaint
+        # rows: one furious consumer filing forty times is not forty numbers.
+        density = self.query(
+            """
+            SELECT count(DISTINCT caller_id_number) AS numbers_complained,
+                   count(*) AS complaints
+            FROM fcc_complaints
+            WHERE caller_npa = ? AND caller_nxx = ? AND caller_block = ?
+            """,
+            [npa, nxx, block],
+        )[0]
+
+        as_advertiser = self.query(
+            "SELECT count(*) AS n FROM fcc_complaints WHERE advertiser_number = ?",
+            [number],
+        )[0]["n"]
+
+        return {
+            "complaints": own["complaints"],
+            "first_seen": own["first_seen"],
+            "last_seen": own["last_seen"],
+            "top_type": own["top_type"],
+            "distinct_types": own["distinct_types"],
+            "block_numbers_complained": density["numbers_complained"],
+            "block_complaints": density["complaints"],
+            # A thousands block holds 1,000 numbers.
+            "block_density": density["numbers_complained"] / 1000,
+            "seen_as_advertiser": as_advertiser,
+            # Spoofing indicator: shows up on caller ID but never as the
+            # callback number the operation actually controls.
+            "caller_id_only": bool(own["complaints"]) and as_advertiser == 0,
+        }
+
+    def callback_partners(self, npa: str, nxx: str, xxxx: str) -> list[dict[str, Any]]:
+        """Callback numbers advertised in calls that spoofed this number."""
+        if not self.has_data("fcc_complaints"):
+            return []
+        return self.query(
+            """
+            SELECT advertiser_number, count(*) AS complaints
+            FROM fcc_complaints
+            WHERE caller_id_number = ? AND advertiser_number IS NOT NULL
+            GROUP BY 1 ORDER BY complaints DESC LIMIT 25
+            """,
+            [f"{npa}{nxx}{xxxx}"],
+        )
+
+
+def _day(value: Any) -> str:
+    """Date part of a snapshot timestamp, for a human-readable basis string."""
+    return str(value)[:10]
+
+
+_ACTION_WORDS = {
+    "removal": "removed from the Robocall Mitigation Database",
+    "cease_and_desist": "issued a cease-and-desist",
+    "blocking_order": "subject to a call-blocking order",
+    "other": "named in an enforcement action",
+}
+
+
+def _enforcement_from_actions(actions: list[dict[str, Any]]) -> dict[str, Any]:
+    """Turn matched orders into the provider_enforcement fields.
+
+    The basis names the document, the date, and how the provider was matched.
+    An FRN match is exact; a name match is the weak bridge, and saying so is
+    what lets an analyst decide whether to rely on it.
+    """
+    newest = actions[0]
+    described = _ACTION_WORDS.get(newest["action"], _ACTION_WORDS["other"])
+    when = f" on {newest['action_date']}" if newest.get("action_date") else ""
+    match = {
+        "rmd_id": f"matched by RMD filing ID {newest['rmd_id']}",
+        "frn": "matched by FRN",
+    }.get(
+        newest.get("match"),
+        "matched by company name, which is not an exact identifier",
+    )
+    extra = (
+        f"; {len(actions) - 1} further action(s) on record" if len(actions) > 1 else ""
+    )
+    # Page 0 means the text rendering, which has no page breaks -- citing
+    # "page 0" in a case file would read as a parsing error.
+    where = f" (page {newest['page']})" if newest.get("page") else ""
+    return {
+        "provider_enforcement": True,
+        "provider_enforcement_basis": (
+            f"{described}{when} per FCC {newest['document_id']}{where}, "
+            f"{match}{extra}"
+        ),
+        "provider_enforcement_actions": [
+            {
+                "action": a["action"],
+                "date": str(a["action_date"]) if a.get("action_date") else None,
+                "document_id": a["document_id"],
+                "document_title": a.get("document_title"),
+                "source_url": a.get("source_url"),
+                "page": a.get("page"),
+                "matched_by": a.get("match"),
+            }
+            for a in actions
+        ],
+    }
+
+
+def _removal_basis(status: dict[str, Any]) -> str:
+    """Why this provider is flagged, stated as the observation it actually is.
+
+    Removal from the RMD is not the same as a published enforcement action: a
+    provider can also drop out by re-filing under a new FRN, merging, or
+    ceasing to operate. The wording says what was observed and leaves the
+    inference to the analyst, because a case file cannot carry a claim the
+    data does not support.
+    """
+    return (
+        f"present in the Robocall Mitigation Database on "
+        f"{_day(status['last_seen'])}, absent from the export of "
+        f"{_day(status['checked_at'])}; removal from the RMD follows an FCC "
+        f"order but can also reflect a re-filing, merger, or exit"
+    )
+
+
+def _provider_record(row: dict[str, Any]) -> dict[str, Any]:
+    """Shape a joined RMD/499 row into the provider_* fields."""
+    address_parts = [
+        row.get("hq_address"),
+        row.get("hq_city"),
+        row.get("hq_state"),
+        row.get("hq_zip"),
+    ]
+    address = ", ".join(p for p in address_parts if p) or row.get("business_address")
+
+    foreign_raw = (row.get("foreign_provider") or "").strip().upper()
+    foreign: bool | None
+    if foreign_raw == "YES":
+        foreign = True
+    elif foreign_raw == "NO":
+        foreign = False
+    else:
+        # 'N/A' and blanks stay unknown rather than becoming "domestic".
+        foreign = None
+
+    roles = []
+    if row.get("role_voice_service"):
+        roles.append("originating")
+    if row.get("role_intermediate"):
+        roles.append("intermediate")
+    if row.get("role_gateway"):
+        roles.append("gateway")
+
+    return {
+        "provider_entity": row.get("legal_name") or row.get("business_name"),
+        "provider_dba": row.get("f499_dba") or row.get("other_dba_names"),
+        "provider_parent": row.get("holding_company"),
+        "provider_address": address,
+        "provider_foreign": foreign,
+        "provider_foreign_country": row.get("country") if foreign else None,
+        # The export carries no government-action field. Enforcement is
+        # inferred from disappearance between exports instead, and filled in by
+        # Warehouse._attach_enforcement once two have been observed.
+        "provider_enforcement": None,
+        "provider_enforcement_basis": None,
+        "provider_call_role": "/".join(roles) or None,
+        "provider_stir_shaken": row.get("implementation"),
+        "provider_frn": row.get("frn"),
+        "provider_rmd_id": row.get("filing_id"),
+        "provider_filer_499_id": row.get("filer_499_id"),
+        "provider_comm_type": row.get("principal_comm_type"),
+        "provider_agent": row.get("dc_agent"),
+    }
+
+
+def _utcnow() -> datetime:
+    """Naive UTC — see the TimeZone note in Warehouse.con."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _sql_literal(value: str) -> str:
+    escaped = value.replace("'", "''")
+    return f"'{escaped}'"
+
+
+@contextmanager
+def open_warehouse(
+    path: Path | str | None = None, *, read_only: bool = False
+) -> Iterator[Warehouse]:
+    wh = Warehouse(path, read_only=read_only)
+    try:
+        yield wh
+    finally:
+        wh.close()

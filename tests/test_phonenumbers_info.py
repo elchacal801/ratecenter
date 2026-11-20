@@ -1,6 +1,6 @@
 """Tests for phonenumbers library enrichment source."""
 
-from phonenum_osint.sources.phonenumbers_info import enrich
+from ratecenter.sources.phonenumbers_info import enrich
 
 
 class TestPhonenumbersEnrich:

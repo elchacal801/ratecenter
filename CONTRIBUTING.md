@@ -1,12 +1,12 @@
-# Contributing to phonenum-osint
+# Contributing to ratecenter
 
 Thanks for your interest in contributing! This tool is built for OSINT investigators and fraud analysts who need reliable phone number intelligence.
 
 ## Development Setup
 
 ```bash
-git clone https://github.com/elchacal801/phonenum-osint.git
-cd phonenum-osint
+git clone https://github.com/elchacal801/ratecenter.git
+cd ratecenter
 python -m venv .venv
 source .venv/bin/activate  # or .venv\Scripts\activate on Windows
 pip install -e ".[dev]"
@@ -29,7 +29,7 @@ ruff format src/ tests/
 
 ## Adding a New Data Source
 
-1. Create `src/phonenum_osint/sources/your_source.py`
+1. Create `src/ratecenter/sources/your_source.py`
 2. Implement an async function that takes `(client, cache, ...)` and returns a dict
 3. Add fields to `PhoneEnrichment` model in `models.py`
 4. Wire it into the pipeline in `enricher.py`

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from phonenum_osint.config import Config, get_config, load_config, set_config
+from ratecenter.config import Config, get_config, load_config, set_config
 
 
 class TestConfigDefaults:
@@ -110,18 +110,18 @@ class TestConfigCommand:
     def test_config_command_runs(self, tmp_path, monkeypatch):
         from typer.testing import CliRunner
 
-        from phonenum_osint.cli import app
+        from ratecenter.cli import app
 
-        monkeypatch.setenv("PHONENUM_OSINT_DB_PATH", str(tmp_path / "t.duckdb"))
+        monkeypatch.setenv("RATECENTER_DB_PATH", str(tmp_path / "t.duckdb"))
         result = CliRunner().invoke(app, ["config"])
         assert result.exit_code == 0, result.output
 
     def test_config_command_reports_the_twilio_package_cost(self, tmp_path, monkeypatch):
         from typer.testing import CliRunner
 
-        from phonenum_osint.cli import app
+        from ratecenter.cli import app
 
-        monkeypatch.setenv("PHONENUM_OSINT_DB_PATH", str(tmp_path / "t.duckdb"))
+        monkeypatch.setenv("RATECENTER_DB_PATH", str(tmp_path / "t.duckdb"))
         result = CliRunner().invoke(app, ["config"])
         assert result.exit_code == 0, result.output
         # Priced packages are summed; the ones Twilio publishes no rate for are
@@ -129,3 +129,39 @@ class TestConfigCommand:
         assert "0.018" in result.output
         assert "line_status" in result.output
         assert "sim_swap" in result.output
+
+
+class TestRename:
+    """The project was `phonenum-osint`; an existing install must keep working."""
+
+    def test_the_old_directory_is_used_while_it_is_the_only_one(self, tmp_path, monkeypatch):
+        from ratecenter import paths
+
+        monkeypatch.setattr(paths.Path, "home", lambda: tmp_path)
+        (tmp_path / ".phonenum-osint").mkdir()
+        assert paths.config_dir() == tmp_path / ".phonenum-osint"
+
+    def test_the_new_directory_wins_once_it_exists(self, tmp_path, monkeypatch):
+        from ratecenter import paths
+
+        monkeypatch.setattr(paths.Path, "home", lambda: tmp_path)
+        (tmp_path / ".phonenum-osint").mkdir()
+        (tmp_path / ".ratecenter").mkdir()
+        assert paths.config_dir() == tmp_path / ".ratecenter"
+
+    def test_a_fresh_machine_gets_the_new_name(self, tmp_path, monkeypatch):
+        from ratecenter import paths
+
+        monkeypatch.setattr(paths.Path, "home", lambda: tmp_path)
+        assert paths.config_dir() == tmp_path / ".ratecenter"
+        assert paths.cache_dir() == tmp_path / ".cache" / "ratecenter"
+
+    def test_the_old_environment_variable_still_points_at_the_warehouse(
+        self, tmp_path, monkeypatch
+    ):
+        from ratecenter import paths
+
+        monkeypatch.setenv("PHONENUM_OSINT_DB_PATH", str(tmp_path / "old.duckdb"))
+        assert paths.db_path_from_env() == tmp_path / "old.duckdb"
+        monkeypatch.setenv("RATECENTER_DB_PATH", str(tmp_path / "new.duckdb"))
+        assert paths.db_path_from_env() == tmp_path / "new.duckdb"

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from phonenum_osint.analysis import (
+from ratecenter.analysis import (
     SIGNAL_WEIGHTS,
     run_block_investigation,
     run_warehouse_correlation,

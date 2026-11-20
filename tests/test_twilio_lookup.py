@@ -4,8 +4,8 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.config import Config, set_config
-from phonenum_osint.sources import twilio_lookup
+from ratecenter.config import Config, set_config
+from ratecenter.sources import twilio_lookup
 
 LOOKUP_URL = "https://lookups.twilio.com/v2/PhoneNumbers/+12252240001"
 

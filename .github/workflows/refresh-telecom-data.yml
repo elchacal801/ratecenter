@@ -58,7 +58,7 @@ jobs:
 
       - name: Sync bulk data
         env:
-          PHONENUM_OSINT_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+          RATECENTER_DB_PATH: ${{ github.workspace }}/telecom.duckdb
         run: |
           if [ -n "${{ steps.plan.outputs.sources }}" ]; then
             # --no-discover: this job builds a warehouse from scratch every
@@ -66,14 +66,14 @@ jobs:
             # whole year, every month, learning nothing it can keep. New
             # documents are found on the operator's own warehouse, where the
             # record of what has been walked survives.
-            phonenum-osint sync --source "${{ steps.plan.outputs.sources }}" --no-discover --verbose
+            ratecenter sync --source "${{ steps.plan.outputs.sources }}" --no-discover --verbose
           else
-            phonenum-osint sync --verbose
+            ratecenter sync --verbose
           fi
 
       - name: Load rate-centre coordinates from the Census gazetteer
         env:
-          PHONENUM_OSINT_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+          RATECENTER_DB_PATH: ${{ github.workspace }}/telecom.duckdb
         shell: bash
         run: |
           base=https://www2.census.gov/geo/docs/maps-data/data/gazetteer
@@ -93,12 +93,12 @@ jobs:
           # and the places file on its own is already the bulk of the coverage.
           shopt -s nullglob
           files=(*_Gaz_place_national.txt *_Gaz_cousubs_national.txt)
-          phonenum-osint import-coords "${files[@]}"
+          ratecenter import-coords "${files[@]}"
 
       - name: Report what landed
         env:
-          PHONENUM_OSINT_DB_PATH: ${{ github.workspace }}/telecom.duckdb
-        run: phonenum-osint config
+          RATECENTER_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+        run: ratecenter config
 
       - name: Compress
         run: zstd -19 -T0 telecom.duckdb -o telecom.duckdb.zst
