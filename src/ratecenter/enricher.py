@@ -41,7 +41,7 @@ ALL_SOURCES = [
 # discloses a case-associated identifier, so they are opt-in: the default
 # posture is offline and every one of these is off unless the caller asks.
 DISCLOSING_SOURCES = frozenset({
-    "ftc_dnc", "numverify", "ipqs", "freecnam", "telnyx", "twilio",
+    "numverify", "ipqs", "freecnam", "telnyx", "twilio",
     "robokiller", "web_search",
 })
 
@@ -158,6 +158,22 @@ async def enrich_number(
                 if key in pn_data:
                     result_kwargs[key] = pn_data[key]
 
+    # --- 1b. The area code itself (local; nothing transmitted) ---
+    if warehouse is not None:
+        try:
+            area = warehouse.lookup_npa(npa)
+        except Exception:
+            area = None
+            logger.exception("Area code lookup failed for %s", npa)
+        if area is not None:
+            result_kwargs["npa_country"] = area.get("country")
+            result_kwargs["npa_location"] = area.get("location")
+            result_kwargs["npa_service"] = area.get("service")
+            result_kwargs["npa_in_service"] = area.get("in_service")
+            for field in ("npa_country", "npa_location", "npa_service", "npa_in_service"):
+                if result_kwargs.get(field) is not None:
+                    provenance[field] = "warehouse:npas"
+
     # --- 2. LocalCallingGuide (prefix-level, pre-fetched) ---
     if "localcallingguide" in active and lcg_data is not None:
         sources_consulted.append("localcallingguide")
@@ -229,18 +245,21 @@ async def enrich_number(
                     result_kwargs.setdefault("block_carrier", td.get("company"))
                     result_kwargs.setdefault("block_type", td.get("block_type"))
 
-    # --- 4. FTC DNC (per-number, cached) ---
-    if "ftc_dnc" in active and ftc_dnc.is_available():
-        sources_consulted.append("ftc_dnc")
+    # --- 4. FTC DNC (per-number, from the local corpus; nothing transmitted) ---
+    if "ftc_dnc" in active:
         try:
-            disclose("ftc", e164, "e164", "Do-Not-Call complaint lookup")
-            ftc = await ftc_dnc.lookup(client, cache, e164)
-            if ftc.get("_failed"):
-                sources_failed.append("ftc_dnc")
-            elif not ftc.get("_skipped"):
-                for key in ("ftc_complaint_count", "ftc_first_complaint", "ftc_last_complaint", "ftc_subjects"):
+            ftc = ftc_dnc.lookup_local(warehouse, npa, nxx, xxxx)
+            if ftc.get("_skipped"):
+                sources_skipped["ftc_dnc"] = ftc["_reason"]
+            else:
+                sources_consulted.append("ftc_dnc")
+                for key in (
+                    "ftc_complaint_count", "ftc_first_complaint", "ftc_last_complaint",
+                    "ftc_subjects", "ftc_window_start", "ftc_window_end",
+                ):
                     if key in ftc:
                         result_kwargs[key] = ftc[key]
+                provenance["ftc_complaint_count"] = ftc["_provenance"]
         except Exception:
             sources_failed.append("ftc_dnc")
             logger.exception("FTC DNC failed for %s", e164)

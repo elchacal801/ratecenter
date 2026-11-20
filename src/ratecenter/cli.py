@@ -292,7 +292,7 @@ def config(
         "Telcodata", "warehouse + scrape", "none", "[green]available[/]", "unlimited"
     )
     table.add_row(
-        "FTC DNC", "API", "Data.gov key",
+        "FTC DNC", "warehouse (sync)", "Data.gov key",
         "[green]configured[/]" if cfg.sources.ftc.is_available() else "[yellow]no key[/]",
         "unlimited",
     )

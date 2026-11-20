@@ -103,7 +103,10 @@ async def sync_datasets(
 
             if not force and not dry_run:
                 last = wh.last_sync(name)
-                if last and not last.is_stale(max_age_days):
+                # A dataset that accumulates daily says so itself; a monthly
+                # threshold would leave it a month behind.
+                age_limit = min(max_age_days, getattr(module, "MAX_AGE_DAYS", max_age_days))
+                if last and not last.is_stale(age_limit):
                     age = last.age_days or 0
                     progress(f"{name}: fresh ({age:.1f}d old), skipping")
                     outcomes.append(

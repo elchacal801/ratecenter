@@ -116,7 +116,19 @@ class NumverifyConfig(BaseModel):
 
 
 class FtcConfig(BaseModel):
+    """The FTC Do Not Call complaint API, read by `sync --source ftc_complaints`.
+
+    The key is a free api.data.gov key. It is used to pull the complaint
+    corpus by date; no subject's number is ever part of a request.
+    """
+
     api_key: str | None = None
+    # How far back a first sync reaches. A day is several thousand complaints
+    # at 50 a request, so a week is on the order of a thousand requests.
+    backfill_days: int = 7
+    # Stop before the key's hourly limit (1,000 on a standard key) does. The
+    # next sync resumes from the day this one stopped on.
+    max_requests: int = 900
 
     def is_available(self) -> bool:
         return bool(self.api_key)
@@ -254,6 +266,10 @@ class ScoringConfig(BaseModel):
 
     # Saturation points: the value at which a graded signal counts in full.
     complaint_count_saturation: int = 25
+    # A zero from the FTC corpus only counts as "no complaints" once the
+    # corpus spans at least this many days. Below it the signal is reported
+    # as unmeasured: a week without complaints is not a clean history.
+    complaint_window_min_days: int = 90
     complaint_velocity_saturation: float = 10.0
     block_density_saturation: float = 0.05
     subject_concentration_threshold: float = 0.5

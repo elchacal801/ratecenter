@@ -80,11 +80,7 @@ def lookup_local(warehouse, npa: str, nxx: str) -> dict | None:
         logger.exception("Warehouse LCG lookup failed for %s-%s", npa, nxx)
     lcg = lcg or {}
 
-    provenance = (
-        "warehouse:cnac_co_codes"
-        if prefix.get("_table") == "cnac_co_codes"
-        else "warehouse:co_codes+blocks"
-    )
+    provenance = f"warehouse:{prefix.get('_table') or 'co_codes+blocks'}"
     if lcg:
         provenance += "+lcg_prefixes"
 

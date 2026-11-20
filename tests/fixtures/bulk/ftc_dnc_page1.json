@@ -1,0 +1,907 @@
+{
+ "data": [
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cdb498",
+   "attributes": {
+    "company-phone-number": "5714421072",
+    "created-date": "2026-11-17 14:52:41",
+    "violation-date": "2026-11-17 12:46:00",
+    "consumer-city": "Laceys Spring",
+    "consumer-state": "Alabama",
+    "consumer-area-code": "855",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907779
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815ccbed1",
+   "attributes": {
+    "company-phone-number": "8352528421",
+    "created-date": "2026-11-17 14:52:35",
+    "violation-date": "2026-11-17 11:52:00",
+    "consumer-city": "Granger",
+    "consumer-state": "Iowa",
+    "consumer-area-code": "515",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907778
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815ccbb28",
+   "attributes": {
+    "company-phone-number": "8352528421",
+    "created-date": "2026-11-17 14:52:35",
+    "violation-date": "2026-11-17 11:52:00",
+    "consumer-city": "Granger",
+    "consumer-state": "Iowa",
+    "consumer-area-code": "515",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907777
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815ccacb0",
+   "attributes": {
+    "company-phone-number": "9495430766",
+    "created-date": "2026-11-17 14:52:31",
+    "violation-date": "2026-11-17 12:05:00",
+    "consumer-city": "Bullhead City",
+    "consumer-state": "Arizona",
+    "consumer-area-code": "949",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907776
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cca501",
+   "attributes": {
+    "company-phone-number": "9495430766",
+    "created-date": "2026-11-17 14:52:31",
+    "violation-date": "2026-11-17 12:05:00",
+    "consumer-city": "Bullhead City",
+    "consumer-state": "Arizona",
+    "consumer-area-code": "949",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907775
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cca0c7",
+   "attributes": {
+    "company-phone-number": "",
+    "created-date": "2026-11-17 14:52:27",
+    "violation-date": "2026-11-17 12:00:00",
+    "consumer-city": "Clarinda",
+    "consumer-state": "Iowa",
+    "consumer-area-code": "712",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907773
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220cede51",
+   "attributes": {
+    "company-phone-number": "",
+    "created-date": "2026-11-17 14:52:27",
+    "violation-date": "2026-11-17 12:00:00",
+    "consumer-city": "Clarinda",
+    "consumer-state": "Iowa",
+    "consumer-area-code": "712",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907774
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220cede11",
+   "attributes": {
+    "company-phone-number": "5206149638",
+    "created-date": "2026-11-17 14:52:24",
+    "violation-date": "2026-11-17 14:50:00",
+    "consumer-city": "",
+    "consumer-state": "Florida",
+    "consumer-area-code": "321",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907772
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ced5db",
+   "attributes": {
+    "company-phone-number": "5206149638",
+    "created-date": "2026-11-17 14:52:24",
+    "violation-date": "2026-11-17 14:50:00",
+    "consumer-city": "",
+    "consumer-state": "Florida",
+    "consumer-area-code": "321",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907771
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc945a",
+   "attributes": {
+    "company-phone-number": "8457307160",
+    "created-date": "2026-11-17 14:52:17",
+    "violation-date": "2026-11-16 20:04:00",
+    "consumer-city": "",
+    "consumer-state": "California",
+    "consumer-area-code": "760",
+    "subject": "No Subject Provided",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907770
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cda679",
+   "attributes": {
+    "company-phone-number": "8457307160",
+    "created-date": "2026-11-17 14:52:17",
+    "violation-date": "2026-11-16 20:04:00",
+    "consumer-city": "",
+    "consumer-state": "California",
+    "consumer-area-code": "760",
+    "subject": "No Subject Provided",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907769
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc918d",
+   "attributes": {
+    "company-phone-number": "5802637447",
+    "created-date": "2026-11-17 14:52:12",
+    "violation-date": "2026-11-17 05:43:00",
+    "consumer-city": "",
+    "consumer-state": "California",
+    "consumer-area-code": "949",
+    "subject": "Charities",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907767
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220cec9af",
+   "attributes": {
+    "company-phone-number": "5802637447",
+    "created-date": "2026-11-17 14:52:12",
+    "violation-date": "2026-11-17 05:43:00",
+    "consumer-city": "",
+    "consumer-state": "California",
+    "consumer-area-code": "949",
+    "subject": "Charities",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907768
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc8360",
+   "attributes": {
+    "company-phone-number": "8667714410",
+    "created-date": "2026-11-17 14:52:11",
+    "violation-date": "2026-11-17 15:23:00",
+    "consumer-city": "",
+    "consumer-state": "New York",
+    "consumer-area-code": "917",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907766
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc78cb",
+   "attributes": {
+    "company-phone-number": "8667714410",
+    "created-date": "2026-11-17 14:52:11",
+    "violation-date": "2026-11-17 15:23:00",
+    "consumer-city": "",
+    "consumer-state": "New York",
+    "consumer-area-code": "917",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907767
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220cec0cf",
+   "attributes": {
+    "company-phone-number": "7342421513",
+    "created-date": "2026-11-17 14:52:10",
+    "violation-date": "2026-11-17 14:47:00",
+    "consumer-city": "",
+    "consumer-state": "Michigan",
+    "consumer-area-code": "734",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907766
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ceb3af",
+   "attributes": {
+    "company-phone-number": "7342421513",
+    "created-date": "2026-11-17 14:52:10",
+    "violation-date": "2026-11-17 14:47:00",
+    "consumer-city": "",
+    "consumer-state": "Michigan",
+    "consumer-area-code": "734",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907765
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cda008",
+   "attributes": {
+    "company-phone-number": "8778593206",
+    "created-date": "2026-11-17 14:52:08",
+    "violation-date": "2026-11-17 13:00:00",
+    "consumer-city": "Rochester Hills",
+    "consumer-state": "Michigan",
+    "consumer-area-code": "248",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907764
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd9ca2",
+   "attributes": {
+    "company-phone-number": "8778593206",
+    "created-date": "2026-11-17 14:52:08",
+    "violation-date": "2026-11-17 13:00:00",
+    "consumer-city": "Rochester Hills",
+    "consumer-state": "Michigan",
+    "consumer-area-code": "248",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907763
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc6d0e",
+   "attributes": {
+    "company-phone-number": "6023922574",
+    "created-date": "2026-11-17 14:52:05",
+    "violation-date": "2026-11-17 13:42:00",
+    "consumer-city": "Magnolia",
+    "consumer-state": "Texas",
+    "consumer-area-code": "602",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907762
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc67d9",
+   "attributes": {
+    "company-phone-number": "6023922574",
+    "created-date": "2026-11-17 14:52:05",
+    "violation-date": "2026-11-17 13:42:00",
+    "consumer-city": "Magnolia",
+    "consumer-state": "Texas",
+    "consumer-area-code": "602",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907761
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc5f3b",
+   "attributes": {
+    "company-phone-number": "8337661884",
+    "created-date": "2026-11-17 14:51:59",
+    "violation-date": "2026-11-17 17:39:00",
+    "consumer-city": "Bronx",
+    "consumer-state": "New York",
+    "consumer-area-code": "904",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907759
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ceaaf1",
+   "attributes": {
+    "company-phone-number": "8337661884",
+    "created-date": "2026-11-17 14:51:59",
+    "violation-date": "2026-11-17 17:39:00",
+    "consumer-city": "Bronx",
+    "consumer-state": "New York",
+    "consumer-area-code": "904",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907760
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220cea85d",
+   "attributes": {
+    "company-phone-number": "8883730060",
+    "created-date": "2026-11-17 14:51:58",
+    "violation-date": "2026-11-17 00:00:00",
+    "consumer-city": "Atlanta",
+    "consumer-state": "Georgia",
+    "consumer-area-code": "678",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907758
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce9947",
+   "attributes": {
+    "company-phone-number": "8883730060",
+    "created-date": "2026-11-17 14:51:58",
+    "violation-date": "2026-11-17 00:00:00",
+    "consumer-city": "Atlanta",
+    "consumer-state": "Georgia",
+    "consumer-area-code": "678",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907757
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd8dc1",
+   "attributes": {
+    "company-phone-number": "4357016508",
+    "created-date": "2026-11-17 14:51:54",
+    "violation-date": "2026-11-17 12:41:00",
+    "consumer-city": "Manchester",
+    "consumer-state": "New Hampshire",
+    "consumer-area-code": "435",
+    "subject": "Energy, solar,  & utilities",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907756
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd83a2",
+   "attributes": {
+    "company-phone-number": "4357016508",
+    "created-date": "2026-11-17 14:51:54",
+    "violation-date": "2026-11-17 12:41:00",
+    "consumer-city": "Manchester",
+    "consumer-state": "New Hampshire",
+    "consumer-area-code": "435",
+    "subject": "Energy, solar,  & utilities",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907755
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc50b5",
+   "attributes": {
+    "company-phone-number": "4243634131",
+    "created-date": "2026-11-17 14:51:52",
+    "violation-date": "2026-11-17 15:47:00",
+    "consumer-city": "MARCO ISLAND",
+    "consumer-state": "Florida",
+    "consumer-area-code": "239",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907754
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc42a4",
+   "attributes": {
+    "company-phone-number": "4243634131",
+    "created-date": "2026-11-17 14:51:52",
+    "violation-date": "2026-11-17 15:47:00",
+    "consumer-city": "MARCO ISLAND",
+    "consumer-state": "Florida",
+    "consumer-area-code": "239",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907755
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc34ef",
+   "attributes": {
+    "company-phone-number": "",
+    "created-date": "2026-11-17 14:51:50",
+    "violation-date": "2026-11-17 16:52:00",
+    "consumer-city": "",
+    "consumer-state": "Texas",
+    "consumer-area-code": "512",
+    "subject": "Work from home  & other ways to make money",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907754
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce9004",
+   "attributes": {
+    "company-phone-number": "",
+    "created-date": "2026-11-17 14:51:50",
+    "violation-date": "2026-11-17 16:52:00",
+    "consumer-city": "",
+    "consumer-state": "Texas",
+    "consumer-area-code": "512",
+    "subject": "Work from home  & other ways to make money",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907753
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce8b9b",
+   "attributes": {
+    "company-phone-number": "2138066540",
+    "created-date": "2026-11-17 14:51:47",
+    "violation-date": "2026-11-17 11:47:00",
+    "consumer-city": "Los Angeles",
+    "consumer-state": "California",
+    "consumer-area-code": "213",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907752
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce80fd",
+   "attributes": {
+    "company-phone-number": "2138066540",
+    "created-date": "2026-11-17 14:51:47",
+    "violation-date": "2026-11-17 11:47:00",
+    "consumer-city": "Los Angeles",
+    "consumer-state": "California",
+    "consumer-area-code": "213",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907751
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd817a",
+   "attributes": {
+    "company-phone-number": "9863869849",
+    "created-date": "2026-11-17 14:51:46",
+    "violation-date": "2026-11-17 00:00:00",
+    "consumer-city": "",
+    "consumer-state": "North Carolina",
+    "consumer-area-code": "252",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907750
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce78d8",
+   "attributes": {
+    "company-phone-number": "9863869849",
+    "created-date": "2026-11-17 14:51:46",
+    "violation-date": "2026-11-17 00:00:00",
+    "consumer-city": "",
+    "consumer-state": "North Carolina",
+    "consumer-area-code": "252",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907749
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd73c7",
+   "attributes": {
+    "company-phone-number": "5153900529",
+    "created-date": "2026-11-17 14:51:44",
+    "violation-date": "2026-11-17 14:48:00",
+    "consumer-city": "Williamsport",
+    "consumer-state": "Pennsylvania",
+    "consumer-area-code": "570",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907748
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce6c8e",
+   "attributes": {
+    "company-phone-number": "5153900529",
+    "created-date": "2026-11-17 14:51:44",
+    "violation-date": "2026-11-17 14:48:00",
+    "consumer-city": "Williamsport",
+    "consumer-state": "Pennsylvania",
+    "consumer-area-code": "570",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907747
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce64b4",
+   "attributes": {
+    "company-phone-number": "3093940197",
+    "created-date": "2026-11-17 14:51:42",
+    "violation-date": "2026-11-17 13:12:00",
+    "consumer-city": "ZION",
+    "consumer-state": "Illinois",
+    "consumer-area-code": "312",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907746
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce5b5e",
+   "attributes": {
+    "company-phone-number": "3093940197",
+    "created-date": "2026-11-17 14:51:42",
+    "violation-date": "2026-11-17 13:12:00",
+    "consumer-city": "ZION",
+    "consumer-state": "Illinois",
+    "consumer-area-code": "312",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907745
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd6b9d",
+   "attributes": {
+    "company-phone-number": "8032692085",
+    "created-date": "2026-11-17 14:51:34",
+    "violation-date": "2026-11-17 18:40:00",
+    "consumer-city": "MONCKS CORNER",
+    "consumer-state": "South Carolina",
+    "consumer-area-code": "843",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907744
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd6286",
+   "attributes": {
+    "company-phone-number": "8032692085",
+    "created-date": "2026-11-17 14:51:34",
+    "violation-date": "2026-11-17 18:40:00",
+    "consumer-city": "MONCKS CORNER",
+    "consumer-state": "South Carolina",
+    "consumer-area-code": "843",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907743
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc2da0",
+   "attributes": {
+    "company-phone-number": "5399463576",
+    "created-date": "2026-11-17 14:51:32",
+    "violation-date": "2026-11-17 13:39:00",
+    "consumer-city": "",
+    "consumer-state": "Illinois",
+    "consumer-area-code": "312",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907742
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd5a87",
+   "attributes": {
+    "company-phone-number": "5399463576",
+    "created-date": "2026-11-17 14:51:32",
+    "violation-date": "2026-11-17 13:39:00",
+    "consumer-city": "",
+    "consumer-state": "Illinois",
+    "consumer-area-code": "312",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907741
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc2432",
+   "attributes": {
+    "company-phone-number": "",
+    "created-date": "2026-11-17 14:51:15",
+    "violation-date": "2026-11-16 00:00:00",
+    "consumer-city": "Rockville",
+    "consumer-state": "Maryland",
+    "consumer-area-code": "301",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "",
+    "seq": 19907740
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc169b",
+   "attributes": {
+    "company-phone-number": "",
+    "created-date": "2026-11-17 14:51:15",
+    "violation-date": "2026-11-16 00:00:00",
+    "consumer-city": "Rockville",
+    "consumer-state": "Maryland",
+    "consumer-area-code": "301",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "",
+    "seq": 19907739
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc0884",
+   "attributes": {
+    "company-phone-number": "8888533012",
+    "created-date": "2026-11-17 14:51:13",
+    "violation-date": "2026-11-17 00:00:00",
+    "consumer-city": "",
+    "consumer-state": "Massachusetts",
+    "consumer-area-code": "508",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907735
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cc03ca",
+   "attributes": {
+    "company-phone-number": "2135134639",
+    "created-date": "2026-11-17 14:51:13",
+    "violation-date": "2026-11-17 11:49:00",
+    "consumer-city": "",
+    "consumer-state": "California",
+    "consumer-area-code": "559",
+    "subject": "Dropped call or no message",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907733
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd519a",
+   "attributes": {
+    "company-phone-number": "8888533012",
+    "created-date": "2026-11-17 14:51:13",
+    "violation-date": "2026-11-17 00:00:00",
+    "consumer-city": "",
+    "consumer-state": "Massachusetts",
+    "consumer-area-code": "508",
+    "subject": "Reducing your debt (credit cards, mortgage, student loans)",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907736
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce5816",
+   "attributes": {
+    "company-phone-number": "3526958327",
+    "created-date": "2026-11-17 14:51:13",
+    "violation-date": "2026-11-17 14:23:00",
+    "consumer-city": "Wildwood",
+    "consumer-state": "Florida",
+    "consumer-area-code": "352",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907738
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce48af",
+   "attributes": {
+    "company-phone-number": "3526958327",
+    "created-date": "2026-11-17 14:51:13",
+    "violation-date": "2026-11-17 14:23:00",
+    "consumer-city": "Wildwood",
+    "consumer-state": "Florida",
+    "consumer-area-code": "352",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907737
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  }
+ ],
+ "meta": {
+  "records-this-page": 50
+ }
+}

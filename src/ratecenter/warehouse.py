@@ -67,6 +67,33 @@ CREATE TABLE IF NOT EXISTS cnac_co_codes (
     remarks VARCHAR, loaded_at TIMESTAMP
 );
 
+-- Non-geographic 5XX codes: assigned a prefix at a time, belonging to no place.
+CREATE TABLE IF NOT EXISTS codes_5xx (
+    npa VARCHAR, nxx VARCHAR, npa_nxx VARCHAR, use_code VARCHAR,
+    ocn VARCHAR, company VARCHAR, company_norm VARCHAR, in_service BOOLEAN,
+    loaded_at TIMESTAMP
+);
+
+-- One row per area code across the whole numbering plan, including the
+-- members the CO code files do not cover.
+CREATE TABLE IF NOT EXISTS npas (
+    npa VARCHAR, type_of_code VARCHAR, assigned BOOLEAN, assignment_date DATE,
+    use_code VARCHAR, location VARCHAR, country VARCHAR,
+    in_service BOOLEAN, in_service_date DATE,
+    overlay_complex VARCHAR, parent_npa VARCHAR, service VARCHAR, time_zone VARCHAR,
+    loaded_at TIMESTAMP
+);
+
+-- FTC Do Not Call complaints, accumulated a day at a time from the API and
+-- keyed by its complaint id. A window, not all time: see ftc_window().
+CREATE TABLE IF NOT EXISTS ftc_complaints (
+    complaint_id VARCHAR, company_number VARCHAR,
+    npa VARCHAR, nxx VARCHAR, block VARCHAR,
+    created_at TIMESTAMP, violation_at TIMESTAMP,
+    consumer_city VARCHAR, consumer_state VARCHAR, consumer_area_code VARCHAR,
+    subject VARCHAR, robocall BOOLEAN, loaded_at TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS rmd_filings (
     filing_id VARCHAR, frn VARCHAR,
     business_name VARCHAR, business_name_norm VARCHAR, business_address VARCHAR,
@@ -194,6 +221,13 @@ _INDEXES: dict[str, tuple[str, ...]] = {
     "cnac_co_codes": (
         "CREATE INDEX IF NOT EXISTS idx_cnac_prefix ON cnac_co_codes (npa, nxx)",
         "CREATE INDEX IF NOT EXISTS idx_cnac_ocn ON cnac_co_codes (ocn)",
+    ),
+    "codes_5xx": ("CREATE INDEX IF NOT EXISTS idx_5xx_prefix ON codes_5xx (npa, nxx)",),
+    "npas": ("CREATE INDEX IF NOT EXISTS idx_npas_npa ON npas (npa)",),
+    "ftc_complaints": (
+        "CREATE INDEX IF NOT EXISTS idx_ftc_number ON ftc_complaints (company_number)",
+        "CREATE INDEX IF NOT EXISTS idx_ftc_block ON ftc_complaints (npa, nxx, block)",
+        "CREATE INDEX IF NOT EXISTS idx_ftc_id ON ftc_complaints (complaint_id)",
     ),
     "rmd_filings": (
         "CREATE INDEX IF NOT EXISTS idx_rmd_frn ON rmd_filings (frn)",
@@ -656,7 +690,7 @@ class Warehouse:
             [npa, nxx],
         )
         if not rows and not blocks:
-            return self._lookup_canadian_prefix(npa, nxx)
+            return self._lookup_canadian_prefix(npa, nxx) or self._lookup_5xx_prefix(npa, nxx)
         prefix = rows[0] if rows else {"npa": npa, "nxx": nxx, "npa_nxx": f"{npa}-{nxx}"}
         if not rows and blocks:
             # No CO code record, but the blocks file covers the prefix.
@@ -702,6 +736,44 @@ class Warehouse:
         prefix["_table"] = "cnac_co_codes"
         return prefix
 
+    def _lookup_5xx_prefix(self, npa: str, nxx: str) -> dict[str, Any] | None:
+        """An assigned non-geographic 5XX code, shaped like a NANPA one.
+
+        There is no rate centre and no state to report: these codes belong to
+        no place, and the absence is the fact.
+        """
+        if not self.has_data("codes_5xx"):
+            return None
+        rows = self.query(
+            """
+            SELECT npa, nxx, npa_nxx, ocn, company, company_norm,
+                   NULL AS rate_center, NULL AS state, use_code,
+                   NULL AS assign_date, NULL AS initial_growth,
+                   NULL AS pooled_code, in_service
+            FROM codes_5xx
+            WHERE npa = ? AND nxx = ? AND company IS NOT NULL LIMIT 1
+            """,
+            [npa, nxx],
+        )
+        if not rows:
+            return None
+        prefix = rows[0]
+        prefix["blocks"] = []
+        prefix["_table"] = "codes_5xx"
+        return prefix
+
+    def lookup_npa(self, npa: str) -> dict[str, Any] | None:
+        """What an area code is: country, location, service, and whether it is live."""
+        if not self.has_data("npas"):
+            return None
+        rows = self.query(
+            "SELECT npa, type_of_code, assigned, use_code, location, country, in_service, "
+            "in_service_date, overlay_complex, parent_npa, service, time_zone "
+            "FROM npas WHERE npa = ? LIMIT 1",
+            [npa],
+        )
+        return rows[0] if rows else None
+
     def covers_prefix(self, npa: str, nxx: str) -> bool:
         row = self.query(
             "SELECT 1 AS hit FROM blocks WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
@@ -712,7 +784,10 @@ class Warehouse:
             "SELECT 1 AS hit FROM co_codes WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
         ):
             return True
-        return self._lookup_canadian_prefix(npa, nxx) is not None
+        return (
+            self._lookup_canadian_prefix(npa, nxx) is not None
+            or self._lookup_5xx_prefix(npa, nxx) is not None
+        )
 
     # --- entity resolution: OCN / FRN -> RMD -> Form 499 ---
 
@@ -1341,6 +1416,87 @@ class Warehouse:
             if rows:
                 return rows[0]["latitude"], rows[0]["longitude"]
         return None
+
+    # --- complaint corpus (FTC Do Not Call) ---
+
+    def append_ftc_complaints(self, columns: list[str], rows: Iterable[tuple]) -> int:
+        """Add complaints not already held; return how many were new.
+
+        Additive, because the corpus is built a day at a time and a day is
+        re-read on the next sync. The API's complaint id is the key.
+        """
+        staging = self._stage_rows("ftc_complaints", columns, rows)
+        try:
+            before = self.table_count("ftc_complaints")
+            self.con.execute(
+                f"INSERT INTO ftc_complaints ({', '.join(columns)}, loaded_at) "
+                f"SELECT {', '.join('s.' + c for c in columns)}, ? FROM ("
+                f"  SELECT * FROM {staging} "
+                f"  QUALIFY row_number() OVER (PARTITION BY complaint_id) = 1"
+                f") s WHERE NOT EXISTS ("
+                f"  SELECT 1 FROM ftc_complaints f WHERE f.complaint_id = s.complaint_id)",
+                [_utcnow()],
+            )
+            return self.table_count("ftc_complaints") - before
+        finally:
+            self.con.execute(f"DROP TABLE IF EXISTS {staging}")
+
+    def ftc_window(self) -> dict[str, Any] | None:
+        """The span of complaint dates held, or None when there are none.
+
+        Every count drawn from this table is a count *within this window*, and
+        the window is what makes a zero mean anything.
+        """
+        if not self.has_data("ftc_complaints"):
+            return None
+        row = self.query(
+            "SELECT min(created_at)::DATE AS first_day, max(created_at)::DATE AS last_day, "
+            "count(*) AS complaints FROM ftc_complaints"
+        )[0]
+        row["days"] = (row["last_day"] - row["first_day"]).days + 1
+        return row
+
+    def ftc_profile(self, npa: str, nxx: str, xxxx: str) -> dict[str, Any] | None:
+        """FTC complaints naming one number, with the window they were counted in.
+
+        None when the corpus has not been synced, so the caller reports the
+        signal as uncollected rather than as zero.
+        """
+        window = self.ftc_window()
+        if window is None:
+            return None
+        number = f"{npa}{nxx}{xxxx}"
+        own = self.query(
+            "SELECT count(*) AS complaints, min(created_at)::DATE AS first_seen, "
+            "max(created_at)::DATE AS last_seen, "
+            "count(*) FILTER (WHERE robocall) AS robocalls "
+            "FROM ftc_complaints WHERE company_number = ?",
+            [number],
+        )[0]
+        # One entry per complaint, not per distinct subject: concentration is
+        # a share of complaints, and a de-duplicated list cannot express one.
+        subjects = self.query(
+            "SELECT subject FROM ftc_complaints "
+            "WHERE company_number = ? AND subject IS NOT NULL "
+            "ORDER BY created_at, complaint_id",
+            [number],
+        )
+        density = self.query(
+            "SELECT count(DISTINCT company_number) AS numbers FROM ftc_complaints "
+            "WHERE npa = ? AND nxx = ? AND block = ?",
+            [npa, nxx, xxxx[0]],
+        )[0]
+        return {
+            "complaints": own["complaints"],
+            "first_seen": own["first_seen"],
+            "last_seen": own["last_seen"],
+            "robocalls": own["robocalls"],
+            "subjects": [r["subject"] for r in subjects],
+            "block_numbers_complained": density["numbers"],
+            "window_start": window["first_day"],
+            "window_end": window["last_day"],
+            "window_days": window["days"],
+        }
 
     # --- complaint corpus (FCC unwanted-call complaints) ---
 

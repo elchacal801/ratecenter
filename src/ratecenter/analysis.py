@@ -60,6 +60,8 @@ f499_by_name AS (
     ) = 1
 ),
 cnac_held AS (
+    -- Codes held outside the US geographic plan: Canada, and the
+    -- non-geographic 5XX codes. Neither is pooled.
     SELECT * FROM {cnac_source} WHERE company IS NOT NULL
     QUALIFY row_number() OVER (
         PARTITION BY npa, nxx ORDER BY assign_date DESC NULLS LAST
@@ -121,8 +123,24 @@ _NO_CNAC = (
 )
 
 
+_HELD_COLUMNS = (
+    "npa, nxx, ocn, company, company_norm, rate_center, state, assign_date, "
+    "pooled_code, in_service"
+)
+_5XX_AS_HELD = (
+    "SELECT npa, nxx, ocn, company, company_norm, NULL::VARCHAR AS rate_center, "
+    "NULL::VARCHAR AS state, NULL::DATE AS assign_date, NULL::BOOLEAN AS pooled_code, "
+    "in_service FROM codes_5xx"
+)
+
+
 def _base_cte(wh: Warehouse, targets_cte: str) -> str:
-    source = "cnac_co_codes" if wh.has_data("cnac_co_codes") else _NO_CNAC
+    parts = []
+    if wh.has_data("cnac_co_codes"):
+        parts.append(f"SELECT {_HELD_COLUMNS} FROM cnac_co_codes")
+    if wh.has_data("codes_5xx"):
+        parts.append(_5XX_AS_HELD)
+    source = f"({' UNION ALL '.join(parts)})" if parts else _NO_CNAC
     return _BASE_CTE.format(targets_cte=targets_cte, cnac_source=source)
 
 

@@ -105,11 +105,24 @@ class PhoneEnrichment(BaseModel):
     provider_rmd_id: str | None = None
     provider_filer_499_id: str | None = None
 
+    # The area code itself, from NANPA's NPA database. Covers every member of
+    # the numbering plan, including the Caribbean and Pacific ones the CO code
+    # files do not.
+    npa_country: str | None = None
+    npa_location: str | None = None
+    npa_service: str | None = None
+    npa_in_service: bool | None = None
+
     # FTC Do Not Call complaints
     ftc_complaint_count: int | None = None
     ftc_first_complaint: str | None = None
     ftc_last_complaint: str | None = None
     ftc_subjects: list[str] | None = None
+    # The span of complaint dates the count above was taken over. The corpus
+    # is accumulated a day at a time, so a count is a count within a window,
+    # and a zero is only as meaningful as the window is long.
+    ftc_window_start: str | None = None
+    ftc_window_end: str | None = None
 
     # NumVerify validation
     numverify_valid: bool | None = None

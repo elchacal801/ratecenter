@@ -297,6 +297,28 @@ def _months_since(value: date | datetime | str | None) -> float | None:
     return (date.today() - value).days / 30.44
 
 
+def _thin_complaint_window(record: PhoneEnrichment, cfg) -> str | None:
+    """Why a zero complaint count cannot be read as clean, or None if it can.
+
+    A complaint that exists is evidence whatever the window. An absence is
+    only evidence across a window long enough to have caught one, and the
+    synthetic-identity scorer scores on exactly that absence.
+    """
+    start, end = record.ftc_window_start, record.ftc_window_end
+    if not start or not end:
+        return None  # no window recorded: the count was supplied some other way
+    try:
+        days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+    except ValueError:
+        return None
+    if days >= cfg.complaint_window_min_days:
+        return None
+    return (
+        f"FTC corpus spans {days} day(s), under the {cfg.complaint_window_min_days} "
+        "needed to read no complaints as a clean history"
+    )
+
+
 def _complaint_velocity(record: PhoneEnrichment) -> float | None:
     """Complaints per 30 days across the reported complaint window."""
     count = record.ftc_complaint_count
@@ -332,10 +354,15 @@ def score_fraud(
     scorer = _Scorer(cfg.fraud_weights)
 
     count = record.ftc_complaint_count
+    thin = _thin_complaint_window(record, cfg)
     if count is None:
-        scorer.miss("complaint_count", "no FTC complaint data (needs a Data.gov API key)")
+        scorer.miss("complaint_count", "no FTC complaint data (sync --source ftc_complaints)")
         scorer.miss("complaint_velocity", "no FTC complaint data")
         scorer.miss("subject_concentration", "no FTC complaint data")
+    elif count == 0 and thin:
+        scorer.miss("complaint_count", thin)
+        scorer.miss("complaint_velocity", thin)
+        scorer.miss("subject_concentration", thin)
     else:
         scorer.add(
             "complaint_count",
@@ -656,8 +683,11 @@ def _score_absence(scorer: _Scorer, record: PhoneEnrichment, cfg: ScoringConfig)
             "no business listing found for the number",
         )
 
+    thin = _thin_complaint_window(record, cfg)
     if record.ftc_complaint_count is None:
         scorer.miss("no_complaint_history", "no FTC complaint data")
+    elif record.ftc_complaint_count == 0 and thin:
+        scorer.miss("no_complaint_history", thin)
     else:
         scorer.add(
             "no_complaint_history",

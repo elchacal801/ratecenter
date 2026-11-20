@@ -85,18 +85,24 @@ from ratecenter.bulk import (  # noqa: E402
     fcc_complaints,
     fcc_enforcement,
     fcc_rmd,
+    ftc_complaints,
     lcg_prefixes,
+    nanpa_5xx,
     nanpa_blocks,
     nanpa_cocodes,
+    nanpa_npas,
 )
 
 DATASETS = {
     nanpa_blocks.NAME: nanpa_blocks,
     nanpa_cocodes.NAME: nanpa_cocodes,
     cnac_cocodes.NAME: cnac_cocodes,
+    nanpa_5xx.NAME: nanpa_5xx,
+    nanpa_npas.NAME: nanpa_npas,
     fcc_rmd.NAME: fcc_rmd,
     fcc_499.NAME: fcc_499,
     fcc_complaints.NAME: fcc_complaints,
+    ftc_complaints.NAME: ftc_complaints,
     lcg_prefixes.NAME: lcg_prefixes,
     fcc_enforcement.NAME: fcc_enforcement,
 }
@@ -112,7 +118,10 @@ DATASETS = {
 # orders rather than a dataset, and a document whose layout is not understood
 # is a hard failure by design. That belongs in a deliberate run, not in the
 # routine refresh of the bulk files.
-_NOT_BY_DEFAULT = (lcg_prefixes.NAME, fcc_enforcement.NAME)
+#
+# `ftc_complaints` needs an API key and is a few hundred to a thousand
+# requests, so it is asked for by name too.
+_NOT_BY_DEFAULT = (lcg_prefixes.NAME, fcc_enforcement.NAME, ftc_complaints.NAME)
 DEFAULT_DATASETS = tuple(n for n in DATASETS if n not in _NOT_BY_DEFAULT)
 
 __all__ = [
@@ -127,7 +136,10 @@ __all__ = [
     "fcc_complaints",
     "fcc_enforcement",
     "fcc_rmd",
+    "ftc_complaints",
     "lcg_prefixes",
+    "nanpa_5xx",
     "nanpa_blocks",
     "nanpa_cocodes",
+    "nanpa_npas",
 ]

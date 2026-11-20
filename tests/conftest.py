@@ -18,6 +18,8 @@ BULK_FIXTURES = Path(__file__).parent / "fixtures" / "bulk"
 BLOCKS_FIXTURE = BULK_FIXTURES / "nanpa_blocks_sample.txt"
 COCODES_FIXTURE = BULK_FIXTURES / "nanpa_cocodes_sample.txt"
 CNAC_FIXTURE = BULK_FIXTURES / "cnac_cocodes_sample.csv"
+NPAS_FIXTURE = BULK_FIXTURES / "nanpa_npas_sample.csv"
+CODES_5XX_FIXTURE = BULK_FIXTURES / "nanpa_5xx_sample.txt"
 RMD_FIXTURE = BULK_FIXTURES / "fcc_rmd_sample.csv"
 FORM499_FIXTURE = BULK_FIXTURES / "fcc_499_sample.csv"
 COMPLAINTS_FIXTURE = BULK_FIXTURES / "fcc_complaints_sample.csv"
@@ -55,6 +57,11 @@ def isolated_config(tmp_path, monkeypatch):
     monkeypatch.delenv("PHONENUM_OSINT_DB_PATH", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     set_config(cfg)
+    # The area-code fixture is cut down from the real 800 rows, and the
+    # loader refuses a file that short as a truncated download.
+    from ratecenter.bulk import nanpa_npas
+
+    monkeypatch.setattr(nanpa_npas, "MIN_ROWS", 10)
     yield cfg
     set_config(Config())
 

@@ -11,7 +11,6 @@ from ratecenter.config import Config, ScoringConfig, set_config
 from ratecenter.enricher import enrich_batch
 from ratecenter.models import PhoneEnrichment
 from ratecenter.scoring import score_fraud
-from ratecenter.sources import ftc_dnc
 
 LCG_XML = """<?xml version="1.0"?>
 <root><prefixdata><rc>NOWHERE</rc><region>ZZ</region><lata>999</lata>
@@ -153,28 +152,6 @@ class TestFtcPrefixStripping:
         assert mangled == "5551212", "documents the old behaviour"
         assert "+11115551212".removeprefix("+1") == "1115551212"
 
-    @respx.mock
-    async def test_lookup_sends_the_full_ten_digits(self, tmp_cache, fast_config):
-        fast_config.sources.ftc.api_key = "KEY"
-        set_config(fast_config)
-        route = respx.get(url__startswith="https://api.ftc.gov").mock(
-            return_value=httpx.Response(200, json={"data": []})
-        )
-        async with httpx.AsyncClient() as client:
-            await ftc_dnc.lookup(client, tmp_cache, "+11115551212")
-        assert route.calls[0].request.url.params["phone_number"] == "1115551212"
-
-    @respx.mock
-    async def test_normal_number_is_unaffected(self, tmp_cache, fast_config):
-        fast_config.sources.ftc.api_key = "KEY"
-        set_config(fast_config)
-        route = respx.get(url__startswith="https://api.ftc.gov").mock(
-            return_value=httpx.Response(200, json={"data": []})
-        )
-        async with httpx.AsyncClient() as client:
-            await ftc_dnc.lookup(client, tmp_cache, "+12252240001")
-        assert route.calls[0].request.url.params["phone_number"] == "2252240001"
-
 
 class TestScanCoverage:
     """A partial scan must not look identical to a complete one."""
@@ -297,21 +274,6 @@ class TestCacheKeysAreParserVersioned:
         raw = tmp_cache.get(f"ipqs:v{ipqs.PARSER_VERSION}:12128675309")
         assert "SUPERSECRET" not in raw
 
-    @respx.mock
-    async def test_ftc_caches_the_raw_body_under_a_versioned_key(self, tmp_cache):
-        cfg = Config()
-        cfg.sources.ftc.api_key = "k"
-        set_config(cfg)
-        route = respx.get(url__startswith="https://api.ftc.gov/v0/dnc-complaints").mock(
-            return_value=httpx.Response(200, json={"data": []})
-        )
-        async with httpx.AsyncClient() as client:
-            await ftc_dnc.lookup(client, tmp_cache, "+12128675309")
-            await ftc_dnc.lookup(client, tmp_cache, "+12128675309")
-
-        assert route.call_count == 1
-        assert tmp_cache.get(f"ftc:v{ftc_dnc.PARSER_VERSION}:2128675309") is not None
-
 
 class TestUnmappedBlockTypeIsKept:
     """Silently dropping an unparseable value hides a real carrier type."""
@@ -398,7 +360,8 @@ class TestOfflineByDefault:
             PREFIX_ONLY_SOURCES,
         )
 
-        local = {"phonenumbers"}
+        # ftc_dnc reads the complaint corpus in the warehouse and sends nothing.
+        local = {"phonenumbers", "ftc_dnc"}
         assert set(ALL_SOURCES) == DISCLOSING_SOURCES | PREFIX_ONLY_SOURCES | local
 
     @respx.mock

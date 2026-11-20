@@ -70,9 +70,10 @@ def _normalize_type(raw: str) -> str | None:
 def lookup_local(warehouse, npa: str, nxx: str) -> list[dict] | None:
     """Return per-block records from the warehouse, or None if not covered."""
     prefix = warehouse.lookup_prefix(npa, nxx)
-    if prefix is not None and prefix.get("_table") == "cnac_co_codes":
-        # Covered, and there is no block detail to find: Canada does not pool,
-        # so the code holder already on the record is the whole answer. None
+    if prefix is not None and prefix.get("_table"):
+        # Covered, and there is no block detail to find: neither Canada nor
+        # the 5XX codes are pooled, so the code holder already on the record
+        # is the whole answer. None
         # here would send a prefix the warehouse has answered out to a scrape.
         return []
     if prefix is None or not prefix.get("blocks"):
