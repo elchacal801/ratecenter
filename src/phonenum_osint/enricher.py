@@ -14,20 +14,20 @@ from phonenum_osint.cache import ResponseCache
 from phonenum_osint.config import get_config
 from phonenum_osint.http_client import create_client
 from phonenum_osint.models import Disclosure, PhoneEnrichment
-from phonenum_osint.warehouse import Warehouse
 from phonenum_osint.sources import (
+    freecnam,
+    ftc_dnc,
+    ipqs,
     localcallingguide,
+    numverify,
+    phonenumbers_info,
+    robokiller,
     telcodata,
     telnyx,
     twilio_lookup,
-    freecnam,
-    robokiller,
     web_search,
-    phonenumbers_info,
-    ftc_dnc,
-    ipqs,
-    numverify,
 )
+from phonenum_osint.warehouse import Warehouse
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +190,13 @@ async def enrich_number(
             else:
                 result_kwargs.setdefault("block_ocn", lcg_data.get("ocn"))
                 result_kwargs.setdefault("block_carrier", lcg_data.get("company"))
+            # The holder came from the same prefix record as the rate centre,
+            # so it carries the same origin. Left unrecorded, a Canadian
+            # number's carrier had no provenance at all -- there is no block
+            # table behind it to supply one later.
+            for field in ("block_ocn", "block_carrier"):
+                if result_kwargs.get(field) is not None:
+                    provenance.setdefault(field, origin)
 
     # --- 3. Telcodata (prefix-level, pre-fetched) ---
     if "telcodata" in active and telco_data is not None:

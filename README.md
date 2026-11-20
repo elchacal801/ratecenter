@@ -1,6 +1,6 @@
 # phonenum-osint
 
-Enrich US/CA phone numbers with carrier, rate-center, fraud scoring, spam reputation, and business-listing data from 11 open sources, joined against a local warehouse of NANPA and FCC bulk data. Built for OSINT investigators and fraud analysts.
+Enrich US/CA phone numbers with carrier, rate-center, fraud scoring, spam reputation, and business-listing data from 11 open sources, joined against a local warehouse of NANPA, CNAC, and FCC bulk data. Built for OSINT investigators and fraud analysts.
 
 Three sources run by default and disclose nothing about the subject; the other eight transmit an identifier and are opt-in, one flag at a time.
 
@@ -17,6 +17,7 @@ flowchart LR
         direction TB
         N1["NANPA blocks<br/>1.4M thousands-blocks"]
         N2["NANPA CO codes<br/>205K prefixes"]
+        N3["CNAC CO codes<br/>46K Canadian prefixes"]
         F1["FCC RMD<br/>11.4K filings"]
         F2["FCC Form 499<br/>20.7K filers"]
         F3["FCC complaints<br/>1.8M rows"]
@@ -165,7 +166,7 @@ Every run prints what it will disclose before it starts, and the per-number `dis
 Download the authoritative NANPA and FCC bulk files into a local DuckDB warehouse. Once synced, carrier and block lookups are local joins: instant, reproducible, and they disclose nothing to a third party.
 
 ```bash
-phonenum-osint sync                          # the five government bulk files
+phonenum-osint sync                          # the six bulk files from the numbering administrators and the FCC
 phonenum-osint sync --source fcc_rmd         # one dataset (repeatable, comma-tolerant)
 phonenum-osint sync --force                  # ignore freshness, re-download
 phonenum-osint sync --dry-run                # fetch, map columns, write nothing
@@ -178,11 +179,18 @@ phonenum-osint sync --source fcc_rmd --from-file rmd.csv   # load a copy saved b
 |---|---|---|---|
 | `nanpa_blocks` | NANPA thousands-block assignments | ~1.4M | NPA-NXX-X |
 | `nanpa_cocodes` | NANPA CO code assignments | ~205k | NPA-NXX |
+| `cnac_cocodes` | CNAC CO code status — Canada | ~46k | NPA-NXX |
 | `fcc_rmd` | FCC Robocall Mitigation Database | ~11k | FRN |
 | `fcc_499` | FCC Form 499 filer database | ~21k | FRN (CORESID) |
 | `fcc_complaints` | FCC consumer complaints — unwanted calls | ~1.8M | number |
 | `lcg_prefixes` | LocalCallingGuide prefix data (opt-in crawl) | ~231k | NPA-NXX |
 | `fcc_enforcement` | Published FCC orders + cease-and-desist list, and newly discovered orders (opt-in) | ~1.4k | RMD filing ID, FRN, name |
+
+**Canada comes from its own administrator.** NANPA's bulk files stop at the border: Canadian codes are assigned by the Canadian Numbering Administrator, which publishes a nightly export. `cnac_cocodes` loads it — one request, about 46,400 codes of which some 28,800 have a holder — and a Canadian prefix then resolves locally to its holder, OCN, exchange area, and province, with `data_provenance` naming `warehouse:cnac_co_codes` as the table that answered. Three things differ from a US record, and the record does not paper over them:
+
+- **There is no block-level holder.** Canada does not pool thousands-blocks beyond a trial, so the code holder is the holder of every number under the code and `investigate` reports no shared block for Canadian targets rather than inventing one.
+- **The rate centre is CNAC's "exchange area"**, written in full (`Lac Du Bonnet`) rather than in LERG shorthand.
+- **The FCC joins mostly do not apply.** A Canadian carrier appears in the Robocall Mitigation Database or Form 499 only if it also files in the US, so an unresolved `provider_entity` on a Canadian number is the expected result, not a gap in the sync.
 
 `lcg_prefixes` and `fcc_enforcement` are **not** in the default set and must be asked for by name (or with `--source all`). The crawl is hundreds of requests against a free community service; the enforcement loader reads published orders, where a layout it does not understand is a hard failure by design. Neither belongs in a routine refresh that happens by typing `sync`:
 
@@ -692,6 +700,21 @@ Or use a `.env` file — see [.env.example](.env.example) for the template.
 - **Scoring weights are uncalibrated.** They are starting points, not thresholds
   validated against a labelled corpus.
 
+## Related tools
+
+Checked in November 2026. This is where the tool sits, not a ranking.
+
+| Tool | What it does | Where this differs |
+|---|---|---|
+| [PhoneInfoga](https://github.com/sundowndev/phoneinfoga) | The best-known phone OSINT scanner: local parse, Numverify, Google dork links, OVH ranges. Its README describes it as stable but unmaintained. | International and footprint-oriented. No carrier-of-record, OCN, rate centre, or regulatory data, and no offline mode beyond parsing. |
+| [SpiderFoot](https://github.com/smicallef/spiderfoot) | General OSINT automation with phone modules that call Numverify, Twilio, and similar APIs. | A framework that forwards the number to third parties; this is a warehouse that answers without sending it. |
+| [Ignorant](https://github.com/megadose/ignorant), [Moriarty](https://github.com/AzizKpln/Moriarty-Project) | Account-presence and caller-ID-app lookups (Instagram, Snapchat, Truecaller, Telegram). | They answer "who uses this number". This answers "who was it assigned to, by whom, and what has the regulator said about them". |
+| [numint](https://github.com/whoamitang/numint) | A 2026 CLI aggregating validation and fraud APIs. | API aggregation; every lookup discloses the number. |
+| [nanpa_lookup](https://github.com/evidlo/nanpa_lookup), [PhoneScoutNA](https://github.com/AmirAgassi/PhoneScoutNA) | Small projects that load NANPA or CNAC assignment files for local prefix lookups. | The closest in approach. Neither joins the assignment data to FCC filings, enforcement, or complaints, or scores and correlates a set. |
+| Twilio Lookup, Telnyx Number Lookup, IPQS | Paid per-number lookups. | Used here as opt-in verification of what the local joins flagged. They see what bulk data cannot — the carrier after a port, line type, line status — and they are told the number to do it. |
+
+What this project is for is the part nothing above does: a local, reproducible join from a number to its block holder, to that holder's corporate identity, to the enforcement record against it, across a whole list at once and with a log of every identifier that left the machine.
+
 ## Development
 
 ```bash
@@ -700,7 +723,7 @@ pip install -e ".[dev]"
 # Run tests (mocked HTTP, no network)
 pytest tests/ -v
 
-# Lint
+# Lint (the rule set is pinned in pyproject.toml)
 ruff check src/ tests/
 
 # Run against real sources

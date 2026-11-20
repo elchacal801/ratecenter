@@ -7,7 +7,7 @@ import logging
 from urllib.parse import urlparse
 
 import httpx
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from phonenum_osint.config import get_config
 
@@ -23,7 +23,9 @@ _robots_checked: set[str] = set()
 
 
 def _get_user_agent() -> str:
-    return "phonenum-osint/0.2 (+https://github.com/elchacal801/phonenum-osint)"
+    from phonenum_osint import __version__
+
+    return f"phonenum-osint/{__version__} (+https://github.com/elchacal801/phonenum-osint)"
 
 
 def _get_interval(domain: str) -> float:
@@ -46,13 +48,13 @@ async def rate_limit(domain: str) -> None:
     lock = await _get_domain_lock(domain)
     interval = _get_interval(domain)
     async with lock:
-        now = asyncio.get_event_loop().time()
+        now = asyncio.get_running_loop().time()
         last = _domain_last_req.get(domain, 0.0)
         wait = interval - (now - last)
         if wait > 0:
             logger.debug("Rate limiting: sleeping %.1fs for %s", wait, domain)
             await asyncio.sleep(wait)
-        _domain_last_req[domain] = asyncio.get_event_loop().time()
+        _domain_last_req[domain] = asyncio.get_running_loop().time()
 
 
 async def check_robots_txt(client: httpx.AsyncClient, url: str) -> bool:

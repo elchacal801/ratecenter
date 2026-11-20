@@ -4,21 +4,14 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
+import tomllib
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib  # type: ignore[no-redef]
 
 _DEFAULT_CONFIG_DIR = Path.home() / ".phonenum-osint"
 _CONFIG_FILENAME = "config.toml"

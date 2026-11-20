@@ -247,7 +247,7 @@ def _clean_name(raw: str | None, *, has_identifier: bool = False) -> str | None:
     return name
 
 
-def _dedupe_key(candidate: "_Candidate") -> str:
+def _dedupe_key(candidate: _Candidate) -> str:
     """Identity for merging the two extractors' views of the same provider.
 
     The RMD filing ID first: it is what the removal orders actually list, and

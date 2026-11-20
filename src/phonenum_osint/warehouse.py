@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import logging
 import tempfile
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any
 
 import duckdb
 
@@ -52,6 +53,16 @@ CREATE TABLE IF NOT EXISTS co_codes (
     effective_date DATE, assign_date DATE, initial_growth VARCHAR,
     pooled_code BOOLEAN, in_service BOOLEAN,
     loaded_at TIMESTAMP
+);
+
+-- Canadian CO codes, from the CNA. Kept apart from co_codes because a NANPA
+-- reload replaces that table wholesale; a lookup falls through to this one.
+CREATE TABLE IF NOT EXISTS cnac_co_codes (
+    npa VARCHAR, nxx VARCHAR, npa_nxx VARCHAR,
+    ocn VARCHAR, company VARCHAR, company_norm VARCHAR,
+    rate_center VARCHAR, state VARCHAR, status VARCHAR,
+    assign_date DATE, pooled_code BOOLEAN, in_service BOOLEAN,
+    remarks VARCHAR, loaded_at TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS rmd_filings (
@@ -177,6 +188,10 @@ _INDEXES: dict[str, tuple[str, ...]] = {
         "CREATE INDEX IF NOT EXISTS idx_cocodes_prefix ON co_codes (npa, nxx)",
         "CREATE INDEX IF NOT EXISTS idx_cocodes_ocn ON co_codes (ocn)",
         "CREATE INDEX IF NOT EXISTS idx_cocodes_norm ON co_codes (company_norm)",
+    ),
+    "cnac_co_codes": (
+        "CREATE INDEX IF NOT EXISTS idx_cnac_prefix ON cnac_co_codes (npa, nxx)",
+        "CREATE INDEX IF NOT EXISTS idx_cnac_ocn ON cnac_co_codes (ocn)",
     ),
     "rmd_filings": (
         "CREATE INDEX IF NOT EXISTS idx_rmd_frn ON rmd_filings (frn)",
@@ -639,7 +654,7 @@ class Warehouse:
             [npa, nxx],
         )
         if not rows and not blocks:
-            return None
+            return self._lookup_canadian_prefix(npa, nxx)
         prefix = rows[0] if rows else {"npa": npa, "nxx": nxx, "npa_nxx": f"{npa}-{nxx}"}
         if not rows and blocks:
             # No CO code record, but the blocks file covers the prefix.
@@ -654,17 +669,48 @@ class Warehouse:
         prefix["blocks"] = blocks
         return prefix
 
+    def _lookup_canadian_prefix(self, npa: str, nxx: str) -> dict[str, Any] | None:
+        """A Canadian code from the CNA export, shaped like a NANPA one.
+
+        Only a code somebody holds is returned. An unheld code has no carrier
+        to report, and answering with an empty record would stop a caller
+        looking anywhere else.
+
+        `blocks` is empty rather than synthesised: Canada does not pool, so
+        there is no block-level assignment to report and the code holder is
+        the holder throughout. `use_code` and `initial_growth` are NANPA
+        columns with no CNA counterpart.
+        """
+        if not self.has_data("cnac_co_codes"):
+            return None
+        rows = self.query(
+            """
+            SELECT npa, nxx, npa_nxx, ocn, company, company_norm, rate_center, state,
+                   NULL AS use_code, assign_date, NULL AS initial_growth,
+                   pooled_code, in_service, status AS code_status
+            FROM cnac_co_codes
+            WHERE npa = ? AND nxx = ? AND company IS NOT NULL LIMIT 1
+            """,
+            [npa, nxx],
+        )
+        if not rows:
+            return None
+        prefix = rows[0]
+        prefix["blocks"] = []
+        prefix["_table"] = "cnac_co_codes"
+        return prefix
+
     def covers_prefix(self, npa: str, nxx: str) -> bool:
         row = self.query(
             "SELECT 1 AS hit FROM blocks WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
         )
         if row:
             return True
-        return bool(
-            self.query(
-                "SELECT 1 AS hit FROM co_codes WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
-            )
-        )
+        if self.query(
+            "SELECT 1 AS hit FROM co_codes WHERE npa = ? AND nxx = ? LIMIT 1", [npa, nxx]
+        ):
+            return True
+        return self._lookup_canadian_prefix(npa, nxx) is not None
 
     # --- entity resolution: OCN / FRN -> RMD -> Form 499 ---
 

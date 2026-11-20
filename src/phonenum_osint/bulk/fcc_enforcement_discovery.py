@@ -362,13 +362,13 @@ def import_candidate(wh, candidate: Candidate) -> int:
 
     Returns the number of rows stored.
     """
+    from phonenum_osint.bulk.columns import normalize_company
     from phonenum_osint.bulk.fcc_enforcement import (
         Document,
         _parse_date,
         parse_document,
         store,
     )
-    from phonenum_osint.bulk.columns import normalize_company
 
     document = Document(
         document_id=candidate.document_id,

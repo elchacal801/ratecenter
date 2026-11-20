@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 import phonenumbers
-from phonenumbers import carrier, geocoder, timezone, PhoneNumberType
+from phonenumbers import PhoneNumberType, carrier, geocoder, timezone
 
 logger = logging.getLogger(__name__)
 

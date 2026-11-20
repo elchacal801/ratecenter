@@ -8,7 +8,6 @@ import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 import typer
 from rich.console import Console
@@ -16,8 +15,26 @@ from rich.logging import RichHandler
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
+from phonenum_osint.analysis import (
+    open_investigation_warehouse,
+    run_block_investigation,
+    run_warehouse_correlation,
+)
+from phonenum_osint.bulk import DATASETS
+from phonenum_osint.bulk import fcc_enforcement_discovery as discovery
+from phonenum_osint.bulk.fcc_enforcement import (
+    ACTIONS,
+    load_cease_and_desist,
+    load_file,
+    read_manifest,
+)
+from phonenum_osint.bulk.fcc_enforcement import (
+    Document as EnforcementDocument,
+)
+from phonenum_osint.bulk.rate_center_coords import load_from_file as load_coords
 from phonenum_osint.cache import ResponseCache
 from phonenum_osint.config import get_config
+from phonenum_osint.deep_scan import run_deep_scan
 from phonenum_osint.enricher import (
     ALL_SOURCES,
     DEFAULT_SOURCES,
@@ -25,30 +42,20 @@ from phonenum_osint.enricher import (
     enrich_batch,
     parse_phone,
 )
-from phonenum_osint.analysis import (
-    open_investigation_warehouse,
-    run_block_investigation,
-    run_warehouse_correlation,
-)
-from phonenum_osint.deep_scan import run_deep_scan
 from phonenum_osint.graph import build_graph, write_graph
+from phonenum_osint.http_client import create_client
+from phonenum_osint.llm import client_from_config as llm_client_from_config
 from phonenum_osint.scoring import parse_claimed_location, score_record
 from phonenum_osint.sync import DEFAULT_MAX_AGE_DAYS, resolve_sources, sync_datasets
 from phonenum_osint.twilio_sample import twilio_sample_from_scan
-from phonenum_osint.verify import load_candidates, project_cost, select_by_band, summarize, verify_targets
-from phonenum_osint.warehouse import Warehouse
-from phonenum_osint.bulk import DATASETS
-from phonenum_osint.bulk.rate_center_coords import load_from_file as load_coords
-from phonenum_osint.bulk import fcc_enforcement_discovery as discovery
-from phonenum_osint.llm import client_from_config as llm_client_from_config
-from phonenum_osint.http_client import create_client
-from phonenum_osint.bulk.fcc_enforcement import (
-    ACTIONS,
-    Document as EnforcementDocument,
-    load_cease_and_desist,
-    load_file,
-    read_manifest,
+from phonenum_osint.verify import (
+    load_candidates,
+    project_cost,
+    select_by_band,
+    summarize,
+    verify_targets,
 )
+from phonenum_osint.warehouse import Warehouse
 
 app = typer.Typer(name="phonenum-osint", help="Enrich US/CA phone numbers from open sources.")
 console = Console(stderr=True)
@@ -76,7 +83,7 @@ def _default_output(suffix: str) -> str:
 def _write_csv(jsonl_path: Path, csv_path: Path) -> None:
     """Flatten JSONL to CSV with proper escaping."""
     rows: list[dict] = []
-    with open(jsonl_path, "r") as f:
+    with open(jsonl_path) as f:
         for line in f:
             line = line.strip()
             if line:
@@ -326,7 +333,7 @@ def config(
 
 @app.command()
 def sync(
-    sources: Optional[list[str]] = typer.Option(
+    sources: list[str] | None = typer.Option(
         None,
         "--source",
         "-s",
@@ -337,8 +344,8 @@ def sync(
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Fetch and map columns, report the plan, write nothing"
     ),
-    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
-    from_file: Optional[Path] = typer.Option(
+    db_path: Path | None = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    from_file: Path | None = typer.Option(
         None,
         "--from-file",
         help="Load a single named --source from this file instead of downloading it",
@@ -457,10 +464,10 @@ def import_coords(
     files: list[Path] = typer.Argument(
         ..., help="Coordinate file(s): NPA-NXX + lat/lon, or place name + state + lat/lon"
     ),
-    source_name: Optional[str] = typer.Option(
+    source_name: str | None = typer.Option(
         None, "--source-name", help="Label recorded on every row (default: the file name)"
     ),
-    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    db_path: Path | None = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Load analyst-supplied rate-centre coordinates into the warehouse.
@@ -517,16 +524,16 @@ def import_coords(
 
 @app.command("discover-enforcement")
 def discover_enforcement(
-    year: Optional[int] = typer.Option(
+    year: int | None = typer.Option(
         None, "--year", help="Publication year to walk (default: the current one)"
     ),
     prefix: str = typer.Option(
         "DA", "--prefix", help="Document series: DA (bureau) or FCC (Commission)"
     ),
-    start: Optional[int] = typer.Option(
+    start: int | None = typer.Option(
         None, "--from", help="First document number (default: after the last one seen)"
     ),
-    limit: Optional[int] = typer.Option(
+    limit: int | None = typer.Option(
         None, "--limit", help="Stop after fetching this many documents"
     ),
     classify: str = typer.Option(
@@ -537,7 +544,7 @@ def discover_enforcement(
     do_import: bool = typer.Option(
         False, "--import", help="Import what classification confirms as enforcement"
     ),
-    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    db_path: Path | None = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Find FCC enforcement documents the manifest does not list yet.
@@ -669,16 +676,16 @@ def discover_enforcement(
 
 @app.command("import-enforcement")
 def import_enforcement(
-    files: Optional[list[Path]] = typer.Argument(
+    files: list[Path] | None = typer.Argument(
         None, help="FCC notice file(s) to import (.txt preferred, .pdf works)"
     ),
-    letters: Optional[bool] = typer.Option(
+    letters: bool | None = typer.Option(
         None,
         "--letters/--no-letters",
         help="Also load the shipped cease-and-desist recipient list. "
         "On by default when no files are given.",
     ),
-    document_id: Optional[str] = typer.Option(
+    document_id: str | None = typer.Option(
         None, "--document-id", help="FCC document number (default: the file stem)"
     ),
     action: str = typer.Option(
@@ -686,15 +693,15 @@ def import_enforcement(
         "--action",
         help="removal | cease_and_desist | blocking_order | other",
     ),
-    action_date: Optional[str] = typer.Option(
+    action_date: str | None = typer.Option(
         None, "--date", help="Date of the order, YYYY-MM-DD"
     ),
-    expected_rows: Optional[int] = typer.Option(
+    expected_rows: int | None = typer.Option(
         None,
         "--expect",
         help="Provider count the notice states. Extraction below half of it fails.",
     ),
-    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    db_path: Path | None = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Import FCC enforcement notices from downloaded files.
@@ -814,8 +821,8 @@ def _parse_iso_date(raw: str | None):
 @app.command("rmd-changes")
 def rmd_changes(
     limit: int = typer.Option(50, "--limit", "-n", help="Rows to show per section"),
-    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Write JSON here"),
-    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Write JSON here"),
+    db_path: Path | None = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Show which providers entered or left the Robocall Mitigation Database.
@@ -897,11 +904,11 @@ def rmd_changes(
 
 @app.command()
 def enrich(
-    input_file: Optional[Path] = typer.Option(None, "--input", "-i", help="Newline-delimited phone numbers"),
-    number: Optional[str] = typer.Option(None, "--number", "-n", help="Single phone number to enrich"),
-    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSONL path"),
+    input_file: Path | None = typer.Option(None, "--input", "-i", help="Newline-delimited phone numbers"),
+    number: str | None = typer.Option(None, "--number", "-n", help="Single phone number to enrich"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output JSONL path"),
     fmt: str = typer.Option("jsonl", "--format", "-f", help="Output format: jsonl, json, csv"),
-    sources: Optional[str] = typer.Option(None, "--source", "-s", help="Comma-separated sources to use"),
+    sources: str | None = typer.Option(None, "--source", "-s", help="Comma-separated sources to use"),
     no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip Twilio lookup"),
     no_scrape: bool = typer.Option(False, "--no-scrape", help="Skip all scraped sources"),
     allow_network: bool = typer.Option(
@@ -910,13 +917,13 @@ def enrich(
         help="Opt in to sources that transmit the subject's number off-box. "
         "Without it only local joins and prefix-level lookups run.",
     ),
-    claimed_location: Optional[str] = typer.Option(
+    claimed_location: str | None = typer.Option(
         None,
         "--claimed-location",
         help="Where the subject claims to be: 'lat,lon', a ZIP, or 'Denver, CO'. "
         "Enables the geographic-inconsistency signal.",
     ),
-    cache_dir: Optional[Path] = typer.Option(None, "--cache-dir", help="Cache directory"),
+    cache_dir: Path | None = typer.Option(None, "--cache-dir", help="Cache directory"),
     concurrency: int = typer.Option(5, "--concurrency", "-c", help="Max concurrent requests"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
@@ -1161,8 +1168,8 @@ def _print_investigation_signals(report: dict) -> None:
 @app.command()
 def investigate(
     input_file: Path = typer.Option(..., "--input", "-i", help="Newline-delimited phone numbers"),
-    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSON report path"),
-    cache_dir: Optional[Path] = typer.Option(None, "--cache-dir", help="Cache directory"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output JSON report path"),
+    cache_dir: Path | None = typer.Option(None, "--cache-dir", help="Cache directory"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Investigate phone numbers for IOC correlation: block scans, carrier mapping, cross-references."""
@@ -1292,13 +1299,13 @@ def investigate(
 
 @app.command()
 def graph(
-    report: Optional[Path] = typer.Option(
+    report: Path | None = typer.Option(
         None, "--report", "-r", help="Investigation JSON to export"
     ),
-    input_file: Optional[Path] = typer.Option(
+    input_file: Path | None = typer.Option(
         None, "--input", "-i", help="Newline-delimited numbers (correlates first)"
     ),
-    output: Optional[Path] = typer.Option(
+    output: Path | None = typer.Option(
         None, "--output", "-o", help="Output path; extension is set by --format"
     ),
     fmt: str = typer.Option(
@@ -1307,7 +1314,7 @@ def graph(
     no_callbacks: bool = typer.Option(
         False, "--no-callbacks", help="Skip caller-ID/callback edges from complaint data"
     ),
-    db_path: Optional[Path] = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
+    db_path: Path | None = typer.Option(None, "--db-path", help="DuckDB warehouse path"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Export an investigation as a node/edge graph for external analysis."""
@@ -1431,7 +1438,7 @@ def graph(
 @app.command()
 def deep_scan(
     input_file: Path = typer.Option(..., "--input", "-i", help="Newline-delimited phone numbers"),
-    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSON report path"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output JSON report path"),
     no_neighbors: bool = typer.Option(False, "--no-neighbors", help="Skip adjacent thousands-block scanning"),
     no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip Twilio verification of hits"),
     concurrency: int = typer.Option(5, "--concurrency", "-c", help="Max concurrent requests"),
@@ -1587,10 +1594,10 @@ def deep_scan(
 
 @app.command()
 def verify_sample(
-    report: Optional[Path] = typer.Option(
+    report: Path | None = typer.Option(
         None, "--report", "-r", help="Investigation JSON (or enrich JSONL) to select from"
     ),
-    bands: Optional[list[str]] = typer.Option(
+    bands: list[str] | None = typer.Option(
         None, "--band", "-b", help="Score band to verify: high, medium, low (repeatable)"
     ),
     include_unmeasured: bool = typer.Option(
@@ -1598,17 +1605,17 @@ def verify_sample(
     ),
     no_telnyx: bool = typer.Option(False, "--no-telnyx", help="Skip the Telnyx LRN dip"),
     no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip the Twilio lookup"),
-    max_cost: Optional[float] = typer.Option(
+    max_cost: float | None = typer.Option(
         None, "--max-cost", help="Refuse to run if the projection exceeds this many USD"
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the cost confirmation prompt"),
-    scan_file: Optional[Path] = typer.Option(
+    scan_file: Path | None = typer.Option(
         None, "--scan", "-s", help="Deep scan JSON — legacy stratified sampling path"
     ),
-    per_block: Optional[int] = typer.Option(
+    per_block: int | None = typer.Option(
         None, "--per-block", "-n", help="Legacy: lookups per thousands block (needs --scan)"
     ),
-    output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output JSON report path"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output JSON report path"),
     concurrency: int = typer.Option(5, "--concurrency", "-c", help="Max concurrent requests"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:

@@ -80,6 +80,7 @@ def extract_single_member(data: bytes, dataset: str) -> tuple[str, bytes]:
 
 
 from phonenum_osint.bulk import (  # noqa: E402
+    cnac_cocodes,
     fcc_499,
     fcc_complaints,
     fcc_enforcement,
@@ -92,6 +93,7 @@ from phonenum_osint.bulk import (  # noqa: E402
 DATASETS = {
     nanpa_blocks.NAME: nanpa_blocks,
     nanpa_cocodes.NAME: nanpa_cocodes,
+    cnac_cocodes.NAME: cnac_cocodes,
     fcc_rmd.NAME: fcc_rmd,
     fcc_499.NAME: fcc_499,
     fcc_complaints.NAME: fcc_complaints,
@@ -100,7 +102,7 @@ DATASETS = {
 }
 
 # Datasets a bare `sync` runs. Everything here is a single bulk file from a
-# government publisher.
+# government publisher or, for Canada, from the numbering administrator.
 #
 # `lcg_prefixes` is deliberately excluded: it is hundreds of requests against a
 # free community service, so it has to be asked for by name (or with
@@ -118,6 +120,7 @@ __all__ = [
     "DEFAULT_DATASETS",
     "LoadResult",
     "Payload",
+    "cnac_cocodes",
     "download",
     "extract_single_member",
     "fcc_499",

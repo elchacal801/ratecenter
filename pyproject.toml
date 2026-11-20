@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "phonenum-osint"
-version = "0.3.0"
+version = "0.4.0"
 description = "Enrich US/CA phone numbers with carrier, rate-center, scam-reputation, and business-listing data from open sources"
 readme = "README.md"
 license = {text = "MIT"}
@@ -56,6 +56,7 @@ dev = [
 Homepage = "https://github.com/elchacal801/phonenum-osint"
 Repository = "https://github.com/elchacal801/phonenum-osint"
 Issues = "https://github.com/elchacal801/phonenum-osint/issues"
+Changelog = "https://github.com/elchacal801/phonenum-osint/blob/master/CHANGELOG.md"
 
 [project.scripts]
 phonenum-osint = "phonenum_osint.cli:app"
@@ -71,3 +72,9 @@ pythonpath = ["src"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+
+[tool.ruff.lint]
+# Named explicitly: ruff's default selection changes between releases, and a
+# lint run that passes or fails depending on the installed version says
+# nothing about the code.
+select = ["E4", "E7", "E9", "F", "I", "UP"]

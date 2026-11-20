@@ -5,12 +5,11 @@ from __future__ import annotations
 import logging
 import re
 
+import httpx
 from bs4 import BeautifulSoup
 
 from phonenum_osint.http_client import fetch
 from phonenum_osint.models import BusinessListing
-
-import httpx
 
 logger = logging.getLogger(__name__)
 

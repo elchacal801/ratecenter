@@ -2,8 +2,7 @@
 
 from pathlib import Path
 
-
-from phonenum_osint.config import Config, load_config, set_config, get_config
+from phonenum_osint.config import Config, get_config, load_config, set_config
 
 
 class TestConfigDefaults:

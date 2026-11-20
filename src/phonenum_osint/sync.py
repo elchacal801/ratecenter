@@ -7,11 +7,11 @@ source never aborts the others, and every attempt lands in `sync_log`.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from time import perf_counter
-from typing import Callable
 
 from phonenum_osint.bulk import DATASETS, DEFAULT_DATASETS, Payload
 from phonenum_osint.exceptions import BulkError, BulkFetchError

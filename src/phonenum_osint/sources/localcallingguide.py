@@ -20,10 +20,10 @@ from __future__ import annotations
 import logging
 from xml.etree import ElementTree
 
+import httpx
+
 from phonenum_osint.cache import ResponseCache
 from phonenum_osint.http_client import fetch
-
-import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,11 @@ def lookup_local(warehouse, npa: str, nxx: str) -> dict | None:
         logger.exception("Warehouse LCG lookup failed for %s-%s", npa, nxx)
     lcg = lcg or {}
 
-    provenance = "warehouse:co_codes+blocks"
+    provenance = (
+        "warehouse:cnac_co_codes"
+        if prefix.get("_table") == "cnac_co_codes"
+        else "warehouse:co_codes+blocks"
+    )
     if lcg:
         provenance += "+lcg_prefixes"
 

@@ -6,11 +6,10 @@ import logging
 import re
 from datetime import date, datetime
 
+import httpx
 from bs4 import BeautifulSoup
 
 from phonenum_osint.http_client import fetch_with_robots_check
-
-import httpx
 
 logger = logging.getLogger(__name__)
 

@@ -13,8 +13,9 @@ import io
 import logging
 import re
 import zipfile
+from collections.abc import Iterator
 from datetime import UTC, date, datetime
-from typing import Any, Iterator
+from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup

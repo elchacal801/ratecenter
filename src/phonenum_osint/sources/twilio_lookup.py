@@ -20,7 +20,7 @@ a generic failure — an analyst needs to see "not entitled for CA" rather than
 from __future__ import annotations
 
 import logging
-from typing import Sequence
+from collections.abc import Sequence
 
 import httpx
 

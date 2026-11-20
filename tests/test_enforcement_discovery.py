@@ -178,7 +178,7 @@ class TestWalk:
         import asyncio
 
         with pytest.raises(ValueError, match="unknown document prefix"):
-            asyncio.get_event_loop().run_until_complete(go())
+            asyncio.run(go())
 
 
 class TestClassification:

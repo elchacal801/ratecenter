@@ -17,6 +17,7 @@ BULK_FIXTURES = Path(__file__).parent / "fixtures" / "bulk"
 # contamination flags, multi-line RMD addresses, and dirty other_frns text.
 BLOCKS_FIXTURE = BULK_FIXTURES / "nanpa_blocks_sample.txt"
 COCODES_FIXTURE = BULK_FIXTURES / "nanpa_cocodes_sample.txt"
+CNAC_FIXTURE = BULK_FIXTURES / "cnac_cocodes_sample.csv"
 RMD_FIXTURE = BULK_FIXTURES / "fcc_rmd_sample.csv"
 FORM499_FIXTURE = BULK_FIXTURES / "fcc_499_sample.csv"
 COMPLAINTS_FIXTURE = BULK_FIXTURES / "fcc_complaints_sample.csv"
@@ -45,6 +46,11 @@ def isolated_config(tmp_path, monkeypatch):
 
     cfg = Config()
     cfg.warehouse.db_path = tmp_path / "no-such-warehouse.duckdb"
+    # Nothing here reaches a real host, so waiting between mocked requests
+    # protects nobody and was most of the suite's five minutes. A test about
+    # the limiter itself sets the interval it wants.
+    cfg.rate_limits.default_interval = 0.0
+    cfg.rate_limits.robokiller_interval = 0.0
     monkeypatch.delenv("PHONENUM_OSINT_DB_PATH", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     set_config(cfg)

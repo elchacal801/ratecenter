@@ -59,15 +59,31 @@ f499_by_name AS (
         PARTITION BY legal_name_norm ORDER BY last_filing DESC NULLS LAST
     ) = 1
 ),
+cnac_held AS (
+    SELECT * FROM {cnac_source} WHERE company IS NOT NULL
+    QUALIFY row_number() OVER (
+        PARTITION BY npa, nxx ORDER BY assign_date DESC NULLS LAST
+    ) = 1
+),
 resolved AS (
     SELECT
         t.e164, t.npa, t.nxx, t.block,
-        b.npa_nxx_x, b.ocn, b.company, b.company_norm, b.status, b.status_desc,
+        b.npa_nxx_x,
+        -- A Canadian target has no block row: the CNA does not pool, so the
+        -- code holder is the holder and stands in for the block assignee.
+        coalesce(b.ocn, k.ocn) AS ocn,
+        coalesce(b.company, k.company) AS company,
+        coalesce(b.company_norm, k.company_norm) AS company_norm,
+        b.status, b.status_desc,
         b.date_assigned, b.contaminated,
-        coalesce(b.rate_center, c.rate_center) AS rate_center,
-        coalesce(b.state, c.state) AS state,
-        b.region, c.ocn AS code_holder_ocn, c.company AS code_holder_company,
-        c.assign_date AS code_assign_date, c.pooled_code, c.in_service,
+        coalesce(b.rate_center, c.rate_center, k.rate_center) AS rate_center,
+        coalesce(b.state, c.state, k.state) AS state,
+        b.region,
+        coalesce(c.ocn, k.ocn) AS code_holder_ocn,
+        coalesce(c.company, k.company) AS code_holder_company,
+        coalesce(c.assign_date, k.assign_date) AS code_assign_date,
+        coalesce(c.pooled_code, k.pooled_code) AS pooled_code,
+        coalesce(c.in_service, k.in_service) AS in_service,
         r.filing_id AS rmd_id, r.frn, r.business_name, r.foreign_provider,
         r.country, r.implementation,
         r.role_voice_service, r.role_gateway, r.role_intermediate,
@@ -84,11 +100,30 @@ resolved AS (
     FROM targets t
     LEFT JOIN blocks b ON b.npa = t.npa AND b.nxx = t.nxx AND b.block = t.block
     LEFT JOIN co_codes c ON c.npa = t.npa AND c.nxx = t.nxx
-    LEFT JOIN rmd_pick r ON r.business_name_norm = b.company_norm
+    LEFT JOIN cnac_held k ON k.npa = t.npa AND k.nxx = t.nxx
+    LEFT JOIN rmd_pick r
+        ON r.business_name_norm = coalesce(b.company_norm, k.company_norm)
     LEFT JOIN f499_by_frn ff ON ff.coresid = r.frn
-    LEFT JOIN f499_by_name fn ON fn.legal_name_norm = b.company_norm
+    LEFT JOIN f499_by_name fn
+        ON fn.legal_name_norm = coalesce(b.company_norm, k.company_norm)
 )
 """
+
+
+# What `cnac_held` reads when the warehouse predates the Canadian dataset and
+# was opened read-only, so the table could not be created: the same columns,
+# no rows.
+_NO_CNAC = (
+    "(SELECT NULL::VARCHAR AS npa, NULL::VARCHAR AS nxx, NULL::VARCHAR AS ocn, "
+    "NULL::VARCHAR AS company, NULL::VARCHAR AS company_norm, "
+    "NULL::VARCHAR AS rate_center, NULL::VARCHAR AS state, NULL::DATE AS assign_date, "
+    "NULL::BOOLEAN AS pooled_code, NULL::BOOLEAN AS in_service WHERE false)"
+)
+
+
+def _base_cte(wh: Warehouse, targets_cte: str) -> str:
+    source = "cnac_co_codes" if wh.has_data("cnac_co_codes") else _NO_CNAC
+    return _BASE_CTE.format(targets_cte=targets_cte, cnac_source=source)
 
 
 async def scan_thousands_block(
@@ -194,7 +229,7 @@ def _grouped(
     `extra` holds aggregate expressions for context columns, so it is selected
     but never grouped on.
     """
-    sql = _BASE_CTE.format(targets_cte=targets_cte) + f"""
+    sql = _base_cte(wh, targets_cte) + f"""
         SELECT {keys}, {extra + ', ' if extra else ''}
                count(DISTINCT e164) AS number_count,
                list(DISTINCT e164) AS numbers
@@ -216,7 +251,7 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
     targets_cte, params = _targets_cte(targets)
 
     resolved = wh.query(
-        _BASE_CTE.format(targets_cte=targets_cte) + " SELECT * FROM resolved ORDER BY e164",
+        _base_cte(wh, targets_cte) + " SELECT * FROM resolved ORDER BY e164",
         list(params),
     )
 
@@ -258,7 +293,7 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
     }
 
     foreign = wh.query(
-        _BASE_CTE.format(targets_cte=targets_cte) + """
+        _base_cte(wh, targets_cte) + """
             SELECT business_name AS provider, country, count(DISTINCT e164) AS number_count,
                    list(DISTINCT e164) AS numbers
             FROM resolved WHERE foreign_provider = 'Yes'
@@ -272,7 +307,7 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
     # incomplete STIR/SHAKEN attestation on a provider that carries gateway or
     # intermediate traffic.
     stir_gaps = wh.query(
-        _BASE_CTE.format(targets_cte=targets_cte) + """
+        _base_cte(wh, targets_cte) + """
             SELECT business_name AS provider, implementation,
                    bool_or(role_gateway) AS gateway,
                    bool_or(role_intermediate) AS intermediate,
@@ -329,7 +364,7 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
 
 def _distribution(wh: Warehouse, targets_cte: str, params: list, column: str) -> dict:
     rows = wh.query(
-        _BASE_CTE.format(targets_cte=targets_cte) + f"""
+        _base_cte(wh, targets_cte) + f"""
             SELECT {column} AS key, count(DISTINCT e164) AS number_count
             FROM resolved WHERE {column} IS NOT NULL
             GROUP BY 1 ORDER BY number_count DESC, key
@@ -524,7 +559,7 @@ def _build_warehouse_report(wh: Warehouse, targets: list[dict]) -> dict:
             "age_days": round(s.age_days, 1) if s.age_days is not None else None,
             "source_as_of": s.source_as_of,
         }
-        for s in wh.freshness(["nanpa_blocks", "nanpa_cocodes", "fcc_rmd", "fcc_499"])
+        for s in wh.freshness(["nanpa_blocks", "nanpa_cocodes", "cnac_cocodes", "fcc_rmd", "fcc_499"])
     }
 
     scored = {row["e164"]: _score_resolved(wh, row) for row in resolved}

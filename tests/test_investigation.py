@@ -160,7 +160,7 @@ class TestReportShape:
     async def test_warehouse_freshness_is_recorded(self, report):
         data, _ = report
         assert set(data["warehouse"]) == {
-            "nanpa_blocks", "nanpa_cocodes", "fcc_rmd", "fcc_499"
+            "nanpa_blocks", "nanpa_cocodes", "cnac_cocodes", "fcc_rmd", "fcc_499"
         }
 
 

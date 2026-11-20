@@ -1,9 +1,9 @@
 """Tests for API-based sources (FTC, IPQS, NumVerify) with mocked HTTP."""
 
 
+import httpx
 import pytest
 import respx
-import httpx
 
 from phonenum_osint.cache import ResponseCache
 from phonenum_osint.config import set_config

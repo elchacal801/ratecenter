@@ -256,8 +256,9 @@ class TestEnrichmentIntegration:
 
     @pytest.mark.parametrize("field", ["provider_entity", "provider_parent"])
     async def test_fields_default_to_none_without_a_warehouse(self, field, tmp_cache):
-        from phonenum_osint.models import PhoneEnrichment
         from datetime import UTC, datetime
+
+        from phonenum_osint.models import PhoneEnrichment
 
         record = PhoneEnrichment(
             e164="+12252240001", npa="225", nxx="224", block="0",

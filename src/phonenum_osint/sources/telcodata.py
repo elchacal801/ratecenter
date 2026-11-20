@@ -15,12 +15,11 @@ from __future__ import annotations
 import logging
 from datetime import date
 
+import httpx
 from bs4 import BeautifulSoup
 
 from phonenum_osint.cache import ResponseCache
 from phonenum_osint.http_client import fetch_with_robots_check
-
-import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +70,11 @@ def _normalize_type(raw: str) -> str | None:
 def lookup_local(warehouse, npa: str, nxx: str) -> list[dict] | None:
     """Return per-block records from the warehouse, or None if not covered."""
     prefix = warehouse.lookup_prefix(npa, nxx)
+    if prefix is not None and prefix.get("_table") == "cnac_co_codes":
+        # Covered, and there is no block detail to find: Canada does not pool,
+        # so the code holder already on the record is the whole answer. None
+        # here would send a prefix the warehouse has answered out to a scrape.
+        return []
     if prefix is None or not prefix.get("blocks"):
         return None
 
