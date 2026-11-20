@@ -1,5 +1,8 @@
 # Local session handoff
 
+> Historical: written in August 2026, before the rename from `phonenum-osint`
+> and before 0.4.0 and 0.5.0. `CHANGELOG.md` has what changed since.
+
 Written at the end of the remote session that produced commits through
 `30d1146`. Read this first if you are picking the project up locally; it says
 what is proven, what is assumed, and what to do about the difference.
@@ -127,8 +130,10 @@ ratecenter import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.t
    make `provider_resolution` report `frn` instead of `ocn_name`. NECA assigns
    OCNs and publishes no full crosswalk; the FCC rural/nonrural OCN lists would
    improve the *name* bridge but not give FRNs.
-3. **FTC DNC daily bulk files are not ingested.** They would add complaint
-   velocity at corpus scale rather than per-number through the API.
+3. **The FTC corpus is ingested through the API, not the daily files**
+   (`sync --source ftc_complaints`). It is a window that grows with each sync;
+   the daily CSVs would give full history, but their host refuses automated
+   clients.
 4. **Enforcement notices before 2021** are not in the manifest.
    `discover-enforcement --year 2020` and earlier will walk them; the `.txt`
    URL derives from the document number.

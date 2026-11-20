@@ -284,8 +284,16 @@ supply two signals that were previously unfillable:
 - **block complaint density** — distinct complained-about numbers per thousands block
 - **spoofing indicator** — appears as a Caller ID number but never as a callback number
 
-The FTC DNC daily bulk files remain un-ingested; they would add complaint
-velocity at corpus scale rather than per-number via the API.
+**The FTC corpus is ingested as of 0.5.0**, and the reason it had to be is
+worse than the gap recorded here. The per-number FTC lookup never worked: the
+API accepts a `phone_number` parameter and ignores it, so every lookup
+reported a page of unrelated complaints as the subject's count. `ftc_complaints`
+pulls the corpus by date into the warehouse and the count is a local join.
+
+The daily CSV files remain unread. `www.ftc.gov` refuses automated clients the
+way `www.fcc.gov` does, so the API -- 50 complaints a request -- is the only
+route, and the corpus is a window that grows with each sync rather than the
+full history.
 
 ## 6. `line_status` / `sim_swap` — closed
 
@@ -378,3 +386,32 @@ Reachable without trouble: `reports.nanpa.com`, `docs.fcc.gov`,
 The Census gazetteer, which the refresh workflow fetches by year with a
 fallback to the previous one, resolves on the fallback: the 2026 directory is
 a genuine 404 and 2025 serves both the place and county-subdivision files.
+
+## 9. Beyond US geographic numbers — closed in 0.4.0 and 0.5.0
+
+Measured on a full live sync, 20 November 2026 (412 MB of warehouse, 98 MB
+gzipped): the NANPA CO code and block files contain no Canadian prefix and no
+5XX code at all. Of 46,400 CNAC codes and 30,400 5XX codes, none appears in
+`co_codes` or `blocks`, so before these datasets a Canadian or non-geographic
+number resolved to nothing locally.
+
+- `cnac_cocodes` — Canadian CO codes from the Canadian Numbering Administrator.
+- `nanpa_5xx` — the non-geographic codes.
+- `nanpa_npas` — the area code database for the whole plan. Every NPA in the
+  CO code file is present in it and in service, which is the cross-check that
+  the two NANPA files agree.
+
+Still open: the Caribbean and Pacific members of the plan. NANPA publishes
+their area codes and nothing below that, so `npa_country` is the whole local
+answer for them.
+
+## 10. Looked at and left out
+
+- **STI-PA authorized provider list** (STIR/SHAKEN): an HTML list of company
+  names with no identifier and no download. It could only ever join by name,
+  and `provider_stir_shaken` already comes from each provider's own RMD filing.
+- **Toll-free ownership** (RespOrg): Somos sells it; there is no free bulk file.
+- **NANPA Part 3 disconnects**: about 130 upcoming code disconnects. Real, but
+  too small to change an answer.
+- **Reassigned Numbers Database**: per-query, paid, and its terms are aimed at
+  callers checking their own lists.
