@@ -735,6 +735,40 @@ async def fetch_payload(client, url: str, *, warehouse=None, discover: bool = Fa
 _SEPARATOR = b"\n<!--fcc-enforcement-boundary-->\n"
 
 
+def _rows_from_discovered(content: bytes, document: Document, *, is_text: bool) -> list[dict]:
+    """Rows from a document the walk found, or none if it is not plainly a list.
+
+    A manifest document was put there by a person who read it, so a layout
+    the extractor cannot read is a hard failure. A discovered document got
+    here because it contains the word "robocall", which most documents that
+    do so are not provider lists: read live against 2026, one such document
+    aborted the whole dataset and another yielded six "providers" out of its
+    prose.
+
+    So a discovered document is imported only when every row carries an exact
+    identifier -- an RMD filing ID or an FRN, which no sentence does. Anything
+    else stays recorded as seen, for `discover-enforcement` and a person to
+    decide. A wrong provider in this table is worse than a missing one.
+    """
+    try:
+        rows = parse_document(content, document, is_text=is_text)
+    except BulkSchemaError as exc:
+        logger.info(
+            "%s: %s mentions robocalls but is not a provider list (%s); left for review",
+            NAME, document.document_id, exc.message.split(":", 1)[-1].strip()[:80],
+        )
+        return []
+    unidentified = [r for r in rows if not (r.get("rmd_id") or r.get("frn"))]
+    if unidentified:
+        logger.info(
+            "%s: %s yielded %d row(s) without an RMD ID or FRN, so none were imported; "
+            "review it with discover-enforcement",
+            NAME, document.document_id, len(unidentified),
+        )
+        return []
+    return rows
+
+
 def load(wh, payload: Payload, *, dry_run: bool = False) -> LoadResult:
     by_id = {d.document_id: d for d in read_manifest()}
     total = 0
@@ -742,6 +776,7 @@ def load(wh, payload: Payload, *, dry_run: bool = False) -> LoadResult:
         document_id, _, content = part.partition(b"\n")
         doc_id = document_id.decode(errors="replace").strip()
         document = by_id.get(doc_id)
+        discovered = document is None
         if document is None and doc_id:
             # Not in the manifest: this is a document the walk found. What is
             # known about it lives in the discovery record rather than in the
@@ -759,9 +794,13 @@ def load(wh, payload: Payload, *, dry_run: bool = False) -> LoadResult:
                 )
         if document is None or not content:
             continue
-        rows = parse_document(
-            content, document, is_text=not content.lstrip().startswith(b"%PDF")
-        )
+        is_text = not content.lstrip().startswith(b"%PDF")
+        if discovered:
+            rows = _rows_from_discovered(content, document, is_text=is_text)
+            if not rows:
+                continue
+        else:
+            rows = parse_document(content, document, is_text=is_text)
         total += len(rows) if dry_run else store(wh, rows)
     if not dry_run:
         # The shipped letter list rides along: it is the only record of the

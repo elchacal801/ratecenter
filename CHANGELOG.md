@@ -29,6 +29,16 @@ this file says when it does.
   any `ftc_*` field in output produced by 0.4.0 or earlier should be
   disregarded.
 
+- **A plain `sync --source fcc_enforcement` could record prose as sanctioned
+  providers.** The walk for newly released documents imported anything that
+  mentioned robocalls. Read against 2026, one document yielded six
+  "providers" that were section headings (`Disclaimer of Warranties`,
+  `Limitation of Liability`), and another aborted the whole dataset. A
+  discovered document is now imported only when every row carries an RMD
+  filing ID or an FRN; anything else stays recorded for review with
+  `discover-enforcement`. If you synced `fcc_enforcement` with discovery on
+  0.3.0 or 0.4.0, check for rows with `action = 'other'` and no identifier.
+
 ### Added
 
 - **`sync --source ftc_complaints`**: the FTC Do Not Call complaint corpus,
