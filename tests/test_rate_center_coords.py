@@ -7,7 +7,7 @@ is that the signal works offline.
 
 import pytest
 
-from phonenum_osint.bulk.rate_center_coords import (
+from ratecenter.bulk.rate_center_coords import (
     load_aliases,
     load_from_file,
     lookup_keys,
@@ -15,8 +15,8 @@ from phonenum_osint.bulk.rate_center_coords import (
     place_keys,
     rate_center_keys,
 )
-from phonenum_osint.exceptions import BulkSchemaError
-from phonenum_osint.sources.localcallingguide import lookup_local
+from ratecenter.exceptions import BulkSchemaError
+from ratecenter.sources.localcallingguide import lookup_local
 
 PREFIX_FILE = """npa,nxx,latitude,longitude
 225,224,30.4515,-91.1871
@@ -172,7 +172,7 @@ class TestGeographicSignalFiresOffline:
     def _record(self, coords):
         from datetime import UTC, datetime
 
-        from phonenum_osint.models import PhoneEnrichment
+        from ratecenter.models import PhoneEnrichment
 
         return PhoneEnrichment(
             e164="+12252240777",
@@ -186,8 +186,8 @@ class TestGeographicSignalFiresOffline:
         )
 
     def _geo(self, record, claimed):
-        from phonenum_osint.config import ScoringConfig
-        from phonenum_osint.scoring import parse_claimed_location, score_synthetic_identity
+        from ratecenter.config import ScoringConfig
+        from ratecenter.scoring import parse_claimed_location, score_synthetic_identity
 
         return score_synthetic_identity(
             record,

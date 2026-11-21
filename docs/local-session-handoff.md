@@ -1,5 +1,8 @@
 # Local session handoff
 
+> Historical: written in August 2026, before the rename from `phonenum-osint`
+> and before 0.4.0 and 0.5.0. `CHANGELOG.md` has what changed since.
+
 Written at the end of the remote session that produced commits through
 `30d1146`. Read this first if you are picking the project up locally; it says
 what is proven, what is assumed, and what to do about the difference.
@@ -72,7 +75,7 @@ files supplied by hand. **All of it has since been run with real access, on
 
 ### Found while running the sequence, not on the list
 
-- **`phonenum-osint config` crashed unconditionally.** It called a method
+- **`ratecenter config` crashed unconditionally.** It called a method
   that does not exist. No test invoked the command, so a full green run said
   nothing about it.
 - **`fcc_rmd` could not download at all.** It resolved its link from
@@ -92,10 +95,10 @@ files supplied by hand. **All of it has since been run with real access, on
 ## Build the warehouse
 
 ```bash
-phonenum-osint sync                          # ~3 min, government bulk files
-phonenum-osint sync --source lcg_prefixes    # ~16 min, opt-in; LATA + real coordinates
-phonenum-osint sync --source fcc_enforcement -v   # published orders + letter list
-phonenum-osint config                        # confirm what loaded
+ratecenter sync                          # ~3 min, government bulk files
+ratecenter sync --source lcg_prefixes    # ~16 min, opt-in; LATA + real coordinates
+ratecenter sync --source fcc_enforcement -v   # published orders + letter list
+ratecenter config                        # confirm what loaded
 ```
 
 Measured end to end on 21 August 2026: 399 MB of warehouse, and the two long
@@ -114,7 +117,7 @@ additive -- a prefix-keyed coordinate wins over a place-name match:
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_cousubs_national.zip
 unzip -o '2025_Gaz_*.zip'
-phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
+ratecenter import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
 ```
 
 ## Known open work, roughly by value
@@ -127,8 +130,10 @@ phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_nation
    make `provider_resolution` report `frn` instead of `ocn_name`. NECA assigns
    OCNs and publishes no full crosswalk; the FCC rural/nonrural OCN lists would
    improve the *name* bridge but not give FRNs.
-3. **FTC DNC daily bulk files are not ingested.** They would add complaint
-   velocity at corpus scale rather than per-number through the API.
+3. **The FTC corpus is ingested through the API, not the daily files**
+   (`sync --source ftc_complaints`). It is a window that grows with each sync;
+   the daily CSVs would give full history, but their host refuses automated
+   clients.
 4. **Enforcement notices before 2021** are not in the manifest.
    `discover-enforcement --year 2020` and earlier will walk them; the `.txt`
    URL derives from the document number.

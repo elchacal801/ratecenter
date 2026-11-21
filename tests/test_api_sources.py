@@ -1,12 +1,12 @@
 """Tests for API-based sources (FTC, IPQS, NumVerify) with mocked HTTP."""
 
 
+import httpx
 import pytest
 import respx
-import httpx
 
-from phonenum_osint.cache import ResponseCache
-from phonenum_osint.config import set_config
+from ratecenter.cache import ResponseCache
+from ratecenter.config import set_config
 
 
 @pytest.fixture(autouse=True)
@@ -23,61 +23,6 @@ def tmp_cache(tmp_path):
     cache.close()
 
 
-# --- FTC DNC Tests ---
-
-class TestFtcDnc:
-    @pytest.fixture(autouse=True)
-    def setup_ftc_config(self, monkeypatch):
-        monkeypatch.setenv("FTC_DATA_GOV_API_KEY", "test_ftc_key")
-        set_config(None)  # Force reload
-
-    @respx.mock
-    @pytest.mark.asyncio
-    async def test_ftc_with_complaints(self, tmp_cache):
-        from phonenum_osint.sources.ftc_dnc import lookup
-
-        respx.get("https://api.ftc.gov/v0/dnc-complaints").respond(200, json={
-            "data": [
-                {"attributes": {"created_date": "2024-01-15T00:00:00", "subject": "Robocalls"}},
-                {"attributes": {"created_date": "2024-03-20T00:00:00", "subject": "Telemarketing"}},
-                {"attributes": {"created_date": "2024-06-01T00:00:00", "subject": "Robocalls"}},
-            ]
-        })
-
-        async with httpx.AsyncClient() as client:
-            result = await lookup(client, tmp_cache, "+12185525559")
-
-        assert result["ftc_complaint_count"] == 3
-        assert result["ftc_first_complaint"] == "2024-01-15"
-        assert result["ftc_last_complaint"] == "2024-06-01"
-        assert "Robocalls" in result["ftc_subjects"]
-        assert "Telemarketing" in result["ftc_subjects"]
-
-    @respx.mock
-    @pytest.mark.asyncio
-    async def test_ftc_no_complaints(self, tmp_cache):
-        from phonenum_osint.sources.ftc_dnc import lookup
-
-        respx.get("https://api.ftc.gov/v0/dnc-complaints").respond(200, json={"data": []})
-
-        async with httpx.AsyncClient() as client:
-            result = await lookup(client, tmp_cache, "+12185525559")
-
-        assert result["ftc_complaint_count"] == 0
-
-    @pytest.mark.asyncio
-    async def test_ftc_skipped_without_key(self, tmp_cache, monkeypatch):
-        from phonenum_osint.sources.ftc_dnc import lookup
-
-        monkeypatch.delenv("FTC_DATA_GOV_API_KEY", raising=False)
-        set_config(None)
-
-        async with httpx.AsyncClient() as client:
-            result = await lookup(client, tmp_cache, "+12185525559")
-
-        assert result["_skipped"] is True
-
-
 # --- IPQS Tests ---
 
 class TestIpqs:
@@ -89,7 +34,7 @@ class TestIpqs:
     @respx.mock
     @pytest.mark.asyncio
     async def test_ipqs_high_risk(self, tmp_cache):
-        from phonenum_osint.sources.ipqs import lookup
+        from ratecenter.sources.ipqs import lookup
 
         respx.get(url__startswith="https://ipqualityscore.com/api/json/phone/").respond(200, json={
             "success": True,
@@ -113,7 +58,7 @@ class TestIpqs:
     @respx.mock
     @pytest.mark.asyncio
     async def test_ipqs_low_risk(self, tmp_cache):
-        from phonenum_osint.sources.ipqs import lookup
+        from ratecenter.sources.ipqs import lookup
 
         respx.get(url__startswith="https://ipqualityscore.com/api/json/phone/").respond(200, json={
             "success": True,
@@ -133,7 +78,7 @@ class TestIpqs:
     @respx.mock
     @pytest.mark.asyncio
     async def test_ipqs_api_error(self, tmp_cache):
-        from phonenum_osint.sources.ipqs import lookup
+        from ratecenter.sources.ipqs import lookup
 
         respx.get(url__startswith="https://ipqualityscore.com/api/json/phone/").respond(200, json={
             "success": False,
@@ -157,7 +102,7 @@ class TestNumverify:
     @respx.mock
     @pytest.mark.asyncio
     async def test_numverify_valid(self, tmp_cache):
-        from phonenum_osint.sources.numverify import lookup
+        from ratecenter.sources.numverify import lookup
 
         respx.get("http://apilayer.net/api/validate").respond(200, json={
             "valid": True,
@@ -177,7 +122,7 @@ class TestNumverify:
     @respx.mock
     @pytest.mark.asyncio
     async def test_numverify_error_response(self, tmp_cache):
-        from phonenum_osint.sources.numverify import lookup
+        from ratecenter.sources.numverify import lookup
 
         respx.get("http://apilayer.net/api/validate").respond(200, json={
             "error": {"type": "invalid_access_key", "info": "bad key"},

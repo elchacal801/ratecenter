@@ -4,7 +4,7 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.sources import localcallingguide, telcodata
+from ratecenter.sources import localcallingguide, telcodata
 
 # From the fixtures: 225-224-0 is a Bandwidth block that resolves all the way
 # to a Form 499 filer; 504-224-3 is MetroPCS, which has no matching filing.
@@ -198,7 +198,7 @@ class TestEnrichmentIntegration:
     async def test_enrichment_fills_provider_fields_offline(
         self, loaded_warehouse, tmp_cache
     ):
-        from phonenum_osint.enricher import enrich_batch
+        from ratecenter.enricher import enrich_batch
 
         results = await enrich_batch(
             ["+12252240001"],
@@ -222,7 +222,7 @@ class TestEnrichmentIntegration:
     async def test_provenance_records_where_each_value_came_from(
         self, loaded_warehouse, tmp_cache
     ):
-        from phonenum_osint.enricher import enrich_batch
+        from ratecenter.enricher import enrich_batch
 
         results = await enrich_batch(
             ["+12252240001"],
@@ -240,7 +240,7 @@ class TestEnrichmentIntegration:
     async def test_unresolved_provider_leaves_fields_none(
         self, loaded_warehouse, tmp_cache
     ):
-        from phonenum_osint.enricher import enrich_batch
+        from ratecenter.enricher import enrich_batch
 
         results = await enrich_batch(
             ["+15042243001"],  # 504-224-3, MetroPCS: no matching FCC filing
@@ -256,8 +256,9 @@ class TestEnrichmentIntegration:
 
     @pytest.mark.parametrize("field", ["provider_entity", "provider_parent"])
     async def test_fields_default_to_none_without_a_warehouse(self, field, tmp_cache):
-        from phonenum_osint.models import PhoneEnrichment
         from datetime import UTC, datetime
+
+        from ratecenter.models import PhoneEnrichment
 
         record = PhoneEnrichment(
             e164="+12252240001", npa="225", nxx="224", block="0",

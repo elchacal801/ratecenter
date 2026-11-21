@@ -6,9 +6,9 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.config import Config, set_config
-from phonenum_osint.sources import freecnam, telnyx
-from phonenum_osint.verify import (
+from ratecenter.config import Config, set_config
+from ratecenter.sources import freecnam, telnyx
+from ratecenter.verify import (
     load_candidates,
     project_cost,
     select_by_band,
@@ -191,7 +191,7 @@ class TestFreecnam:
         assert result["_skipped"] is True
 
     def test_rate_limited_more_conservatively_than_other_sources(self, fast_config):
-        from phonenum_osint.http_client import _get_interval
+        from ratecenter.http_client import _get_interval
 
         cfg = Config()
         set_config(cfg)

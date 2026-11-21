@@ -1,11 +1,33 @@
-# phonenum-osint
+# ratecenter
 
-Enrich US/CA phone numbers with carrier, rate-center, fraud scoring, spam reputation, and business-listing data from 11 open sources, joined against a local warehouse of NANPA and FCC bulk data. Built for OSINT investigators and fraud analysts.
+**Offline telecom intelligence for US and Canadian phone numbers.** Who a number was assigned to, the company behind that carrier, and what the regulator has said about it — answered from a local warehouse of public numbering and FCC data, without sending the number anywhere.
 
-Three sources run by default and disclose nothing about the subject; the other eight transmit an identifier and are opt-in, one flag at a time.
-
+[![CI](https://github.com/elchacal801/ratecenter/actions/workflows/ci.yml/badge.svg)](https://github.com/elchacal801/ratecenter/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/ratecenter.svg)](https://pypi.org/project/ratecenter/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+```bash
+pip install ratecenter
+ratecenter sync --prebuilt              # a finished warehouse, checksum-verified
+ratecenter enrich -n "218-552-5559"     # answered locally; nothing is transmitted
+```
+
+Built for OSINT investigators and fraud analysts. Four of its eleven sources run by default and disclose nothing about the subject; the other seven transmit an identifier and are opt-in, one flag at a time, with every disclosure logged per number.
+
+## Why a local warehouse
+
+Almost every phone lookup tool works the same way: it forwards the number to somebody's API and prints what comes back. That costs money per number, tells a third party who you are investigating, and returns an answer you cannot reproduce next month.
+
+The authoritative data underneath those APIs is mostly public. The numbering administrators publish who holds every block of numbers; the FCC publishes who those carriers are, what they have certified about their robocall controls, who it has ordered removed, and the complaints it has received. Held locally and joined, that data answers questions no per-number API is built to answer:
+
+- **It discloses nothing.** A lookup is a SQL join on your machine. For work where the subject must not learn they are being looked at, and where a vendor's query log is itself a liability, that is the difference between usable and not.
+- **It works on a list, not a number.** Eight of forty numbers sitting in blocks held by one carrier that appears in a 2025 FCC removal order is a finding. No single lookup can see it, and at API prices nobody runs the join.
+- **It follows the carrier past its name.** Number → block holder → corporate filer → holding company → enforcement record. Two carriers with different names and one parent are one actor.
+- **It is reproducible and dated.** Every dataset records when it was fetched and what the publisher dated it. A finding can be re-derived from the same warehouse, and a later one compared against it.
+- **It costs nothing per number**, so screening an entire list is the default first step and paid lookups become verification of the handful the local joins flagged.
+
+What it cannot see is anything that changed after assignment: a number ported to another carrier, its line type, whether it is live. Those need a paid lookup, and the tool treats them that way — opt-in, selective, and logged.
 
 ## How it works
 
@@ -17,6 +39,7 @@ flowchart LR
         direction TB
         N1["NANPA blocks<br/>1.4M thousands-blocks"]
         N2["NANPA CO codes<br/>205K prefixes"]
+        N3["CNAC CO codes<br/>46K Canadian prefixes"]
         F1["FCC RMD<br/>11.4K filings"]
         F2["FCC Form 499<br/>20.7K filers"]
         F3["FCC complaints<br/>1.8M rows"]
@@ -50,14 +73,14 @@ Run stage one over the entire list — it costs nothing and sends nothing. The s
 ## Install
 
 ```bash
-pip install phonenum-osint
+pip install ratecenter
 ```
 
-Or from source:
+Python 3.11 or newer. Or from source:
 
 ```bash
-git clone https://github.com/elchacal801/phonenum-osint.git
-cd phonenum-osint
+git clone https://github.com/elchacal801/ratecenter.git
+cd ratecenter
 pip install -e ".[dev]"
 ```
 
@@ -66,25 +89,29 @@ pip install -e ".[dev]"
 Nothing below needs an API key, and nothing below sends a number anywhere.
 
 ```bash
-# 1. Build the local warehouse (NANPA + FCC bulk files, a few minutes)
-phonenum-osint sync
+# 0. The short way: download the warehouse the project publishes weekly.
+#    Verified against a published checksum. Skip to step 4 if you do this.
+ratecenter sync --prebuilt
+
+# 1. Or build it yourself from the publishers (a few minutes)
+ratecenter sync
 
 # 2. Add LATA, the switch, and true rate-centre coordinates.
 #    ~16 minutes, deliberately slow, monthly at most.
-phonenum-osint sync --source lcg_prefixes
+ratecenter sync --source lcg_prefixes
 
 # 3. Load the published enforcement orders and the cease-and-desist list
-phonenum-osint sync --source fcc_enforcement
+ratecenter sync --source fcc_enforcement
 
 # 4. Confirm what is loaded and which sources are configured
-phonenum-osint config
+ratecenter config
 
 # 5. Score a number, or a list, entirely offline
-phonenum-osint enrich --number "218-552-5559"
-phonenum-osint enrich -i candidates.txt --claimed-location "Denver, CO"
+ratecenter enrich --number "218-552-5559"
+ratecenter enrich -i candidates.txt --claimed-location "Denver, CO"
 
 # 6. Correlate a set of targets against each other
-phonenum-osint investigate -i targets.txt -o report.json
+ratecenter investigate -i targets.txt -o report.json
 ```
 
 Steps 1 to 3 are the whole setup, and on a measured run they produce a ~400 MB warehouse: 1.4M thousands-blocks, 205k prefixes, 11.4k RMD filings, 20.7k Form 499 filers, 1.8M complaints, 231k LCG prefixes, 1,363 enforcement rows. Everything after them is a local join.
@@ -95,7 +122,7 @@ If the crawl in step 2 is not an option, the Census gazetteer is the fallback �
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_cousubs_national.zip
 unzip -o '2025_Gaz_*.zip'
-phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
+ratecenter import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
 ```
 
 ### Adding paid sources
@@ -107,16 +134,18 @@ Paid sources are **selective verification of what the local joins already flagge
 | 1 | `TELNYX_API_KEY` | ~$0.0015/number | The switch **actually serving** the number today, plus ported flag and current SPID. Porting away from the original block assignee is the one discrepancy the warehouse structurally cannot see. |
 | 2 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` | ~$0.008/number | Line Type Intelligence. **`non_fixed_voip` is the highest-weighted synthetic-identity signal (3.0)** and no free source reports line type — this is the single biggest lift for DPRK detection. |
 | 3 | (same Twilio key) | ~$0.01/number | Caller Name (CNAM), feeding the `no_cnam` signal. The free `freecnam` dip runs first and a hit skips the paid call. |
-| 4 | `IPQS_API_KEY`, `NUMVERIFY_API_KEY`, `FTC_DATA_GOV_API_KEY` | free tiers | Fraud score, VoIP/prepaid flags, basic validation, per-number DNC complaints. Largely redundant with tiers 1–3 and the warehouse, so lowest priority. |
+| 4 | `IPQS_API_KEY`, `NUMVERIFY_API_KEY` | free tiers | Fraud score, VoIP/prepaid flags, basic validation. Largely redundant with tiers 1–3 and the warehouse, so lowest priority. |
+
+`FTC_DATA_GOV_API_KEY` is different in kind: it is not a per-number lookup. It lets `sync --source ftc_complaints` pull the FTC complaint corpus into the warehouse, after which complaint counts are local joins. See [the FTC corpus](#the-ftc-complaint-corpus).
 
 ```bash
 export TELNYX_API_KEY=...
 export TWILIO_ACCOUNT_SID=...  TWILIO_AUTH_TOKEN=...
-export IPQS_API_KEY=...  NUMVERIFY_API_KEY=...  FTC_DATA_GOV_API_KEY=...
-phonenum-osint config          # confirms which keys resolved, never prints them
+export IPQS_API_KEY=...  NUMVERIFY_API_KEY=...
+ratecenter config          # confirms which keys resolved, never prints them
 ```
 
-Keys can also live in `~/.phonenum-osint/config.toml` (see [Configuration](#configuration)). Store that file readable only by you — it holds credentials in plain text.
+Keys can also live in `~/.ratecenter/config.toml` (see [Configuration](#configuration)). Store that file readable only by you — it holds credentials in plain text.
 
 **Entitlements are separate from keys, on both paid tiers.** A working key is not the same as an account allowed to use the feature:
 
@@ -135,19 +164,19 @@ Enrich one or more phone numbers with carrier, rate-centre, reputation, and enti
 
 ```bash
 # Offline: local joins only, discloses nothing
-phonenum-osint enrich -n "+12185525559"
+ratecenter enrich -n "+12185525559"
 
 # Opt in to every source that transmits the number
-phonenum-osint enrich -i numbers.txt --allow-network
+ratecenter enrich -i numbers.txt --allow-network
 
 # Or opt in to specific ones — naming a source is itself the opt-in
-phonenum-osint enrich -n "218-552-5559" --source phonenumbers,localcallingguide,twilio
+ratecenter enrich -n "218-552-5559" --source phonenumbers,localcallingguide,twilio
 
 # Score against a claimed residence (the geographic DPRK signal)
-phonenum-osint enrich -i candidates.txt --claimed-location "Denver, CO"
+ratecenter enrich -i candidates.txt --claimed-location "Denver, CO"
 
 # JSON or CSV instead of JSONL
-phonenum-osint enrich -i numbers.txt -f json -o results.json
+ratecenter enrich -i numbers.txt -f json -o results.json
 ```
 
 Every run prints what it will disclose before it starts, and the per-number `disclosures` array records which third party received which identifier and when.
@@ -165,11 +194,12 @@ Every run prints what it will disclose before it starts, and the per-number `dis
 Download the authoritative NANPA and FCC bulk files into a local DuckDB warehouse. Once synced, carrier and block lookups are local joins: instant, reproducible, and they disclose nothing to a third party.
 
 ```bash
-phonenum-osint sync                          # the five government bulk files
-phonenum-osint sync --source fcc_rmd         # one dataset (repeatable, comma-tolerant)
-phonenum-osint sync --force                  # ignore freshness, re-download
-phonenum-osint sync --dry-run                # fetch, map columns, write nothing
-phonenum-osint sync --source fcc_rmd --from-file rmd.csv   # load a copy saved by hand
+ratecenter sync --prebuilt               # download the published warehouse instead of building one
+ratecenter sync                          # the eight bulk files from the numbering administrators and the FCC
+ratecenter sync --source fcc_rmd         # one dataset (repeatable, comma-tolerant)
+ratecenter sync --force                  # ignore freshness, re-download
+ratecenter sync --dry-run                # fetch, map columns, write nothing
+ratecenter sync --source fcc_rmd --from-file rmd.csv   # load a copy saved by hand
 ```
 
 `--from-file` exists because a publisher can refuse an automated client: the RMD welcome page answers httpx and curl alike with 403 whatever User-Agent they send. The export itself is fetched from the endpoint that serves it, and `--from-file` is the fallback for the next host that does this. It takes exactly one `--source`, and the path it read is recorded in `sync_log` the way a download URL would be.
@@ -178,23 +208,68 @@ phonenum-osint sync --source fcc_rmd --from-file rmd.csv   # load a copy saved b
 |---|---|---|---|
 | `nanpa_blocks` | NANPA thousands-block assignments | ~1.4M | NPA-NXX-X |
 | `nanpa_cocodes` | NANPA CO code assignments | ~205k | NPA-NXX |
+| `cnac_cocodes` | CNAC CO code status — Canada | ~46k | NPA-NXX |
+| `nanpa_npas` | NANPA area code database — the whole numbering plan | 800 | NPA |
+| `nanpa_5xx` | NANPA non-geographic 5XX codes | ~30k | NPA-NXX |
+| `ftc_complaints` | FTC Do Not Call complaints (opt-in, needs a free key) | ~5k/day | number |
 | `fcc_rmd` | FCC Robocall Mitigation Database | ~11k | FRN |
 | `fcc_499` | FCC Form 499 filer database | ~21k | FRN (CORESID) |
 | `fcc_complaints` | FCC consumer complaints — unwanted calls | ~1.8M | number |
 | `lcg_prefixes` | LocalCallingGuide prefix data (opt-in crawl) | ~231k | NPA-NXX |
 | `fcc_enforcement` | Published FCC orders + cease-and-desist list, and newly discovered orders (opt-in) | ~1.4k | RMD filing ID, FRN, name |
 
-`lcg_prefixes` and `fcc_enforcement` are **not** in the default set and must be asked for by name (or with `--source all`). The crawl is hundreds of requests against a free community service; the enforcement loader reads published orders, where a layout it does not understand is a hard failure by design. Neither belongs in a routine refresh that happens by typing `sync`:
+**Canada comes from its own administrator.** NANPA's bulk files stop at the border: Canadian codes are assigned by the Canadian Numbering Administrator, which publishes a nightly export. `cnac_cocodes` loads it — one request, about 46,400 codes of which some 28,800 have a holder — and a Canadian prefix then resolves locally to its holder, OCN, exchange area, and province, with `data_provenance` naming `warehouse:cnac_co_codes` as the table that answered. Three things differ from a US record, and the record does not paper over them:
+
+- **There is no block-level holder.** Canada does not pool thousands-blocks beyond a trial, so the code holder is the holder of every number under the code and `investigate` reports no shared block for Canadian targets rather than inventing one.
+- **The rate centre is CNAC's "exchange area"**, written in full (`Lac Du Bonnet`) rather than in LERG shorthand.
+- **The FCC joins mostly do not apply.** A Canadian carrier appears in the Robocall Mitigation Database or Form 499 only if it also files in the US, so an unresolved `provider_entity` on a Canadian number is the expected result, not a gap in the sync.
+
+#### `--prebuilt`: start from a finished warehouse
+
+A first sync is a few minutes of downloads, and the optional crawl is sixteen more. The project's [Warehouse workflow](.github/workflows/warehouse.yml) does that weekly and publishes the result; `sync --prebuilt` downloads it.
+
+- **It is verified.** A SHA-256 is published beside the file. A download that does not match, or a release with no checksum, installs nothing.
+- **It never replaces your warehouse** unless you pass `--force`. Yours holds things a download cannot give back: your own history of RMD snapshots, your FTC complaint window, your record of which enforcement documents have been read.
+- **It is a head start, not a dependency.** The checksum proves the file arrived intact, not what is in it. The contents are public bulk data, and every table is rebuilt from the publisher the next time you `sync` that dataset.
+
+To publish your own — for a team, or an air-gapped network — run the workflow in a fork, or host the gzipped warehouse and its `.sha256` anywhere and set `warehouse.prebuilt_url`.
+
+#### The whole numbering plan, not only US geographic numbers
+
+Two small NANPA files cover what the CO code files leave out:
+
+- **`nanpa_npas`** is the area code database for every member of the plan. It is what says `+1 876` — which dials like a domestic call — is Jamaica, that 800 is toll-free and 900 premium-rate, and that an area code is not in service at all. The record carries `npa_country`, `npa_location`, `npa_service`, and `npa_in_service`.
+- **`nanpa_5xx`** is the non-geographic codes (500, 521–529, 532, 533, 538, 542–544, 566, 577, 588). They are assigned a prefix at a time and appear in neither the CO code nor the block file; they carry machine-to-machine and forwarding services. They resolve to their holder with no rate centre, because they have none.
+
+#### The FTC complaint corpus
 
 ```bash
-phonenum-osint sync --source lcg_prefixes
+export FTC_DATA_GOV_API_KEY=...             # free: https://api.data.gov/signup/
+ratecenter sync --source ftc_complaints     # first run: the last 7 days
+ratecenter sync --source ftc_complaints     # later runs: only what is new
+```
+
+The FTC's complaint API cannot be asked about a number. It filters by date, state, area code, and subject; a `phone_number` parameter is accepted and ignored. So complaints are pulled by date into the warehouse and counted there, which also means **no subject's number is ever sent to the FTC**. The key is sent in a header, never in a URL.
+
+Three things follow from building the corpus a day at a time:
+
+- **The count is a count within a window**, and the window is on the record as `ftc_window_start` / `ftc_window_end`.
+- **A zero needs a long window to mean anything.** No complaints in nine days of data is not a clean history, and the synthetic-identity scorer scores on exactly that absence. Until the corpus spans `scoring.complaint_window_min_days` (90 by default), a zero is reported *unmeasured*. A complaint that exists is evidence whatever the window.
+- **It grows with every sync.** A day is several thousand complaints at 50 a request. A standard key allows 1,000 requests an hour; `sources.ftc.max_requests` (900) stops a run before the limit does, and the next sync resumes from the day it stopped on. `sources.ftc.backfill_days` sets how far back a first run reaches.
+
+About one complaint in twelve names no number, and a few name something that is not one. They are counted in the log and not stored.
+
+`lcg_prefixes`, `fcc_enforcement`, and `ftc_complaints` are **not** in the default set and must be asked for by name (or with `--source all`). The crawl is hundreds of requests against a free community service; the enforcement loader reads published orders, where a layout it does not understand is a hard failure by design. Neither belongs in a routine refresh that happens by typing `sync`:
+
+```bash
+ratecenter sync --source lcg_prefixes
 ```
 
 It is the only free source carrying **LATA** and **true rate-centre coordinates**, neither of which appears in any NANPA bulk file — so it closes both remaining gaps in the local data outright. It crawls by area code rather than by prefix, which is ~455 requests instead of ~205,000, and runs them one at a time with a delay, honouring robots.txt. LocalCallingGuide is a free service run for the community: **do not run this more often than monthly**, which is also more often than LERG data actually changes. The shipped GitHub Actions workflow schedules it monthly for exactly that reason.
 
 Once synced, `lata`, `switch_clli`, and `ilec_ocn` are served from the warehouse, and its prefix-keyed coordinates outrank anything `import-coords` loaded — a gazetteer only ever offers the coordinates of a place whose *name* matches, where LCG gives the rate centre's own.
 
-Datasets are skipped when the last successful sync is under 30 days old (`warehouse.max_age_days`) or when the downloaded content hash is unchanged. Each attempt is recorded in a `sync_log` table; `phonenum-osint config` shows per-dataset freshness.
+Datasets are skipped when the last successful sync is under 30 days old (`warehouse.max_age_days`) or when the downloaded content hash is unchanged. Each attempt is recorded in a `sync_log` table; `ratecenter config` shows per-dataset freshness.
 
 ### Where `provider_enforcement` gets its basis
 
@@ -219,14 +294,14 @@ The FCC removes providers from the Robocall Mitigation Database by order, but pu
 So every `sync` of `fcc_rmd` records which FRNs were present. Comparing the two most recent exports surfaces removals with nothing scraped:
 
 ```bash
-phonenum-osint sync --source fcc_rmd     # each run records who was listed
-phonenum-osint rmd-changes               # what moved since the previous export
-phonenum-osint rmd-changes -o changes.json
+ratecenter sync --source fcc_rmd     # each run records who was listed
+ratecenter rmd-changes               # what moved since the previous export
+ratecenter rmd-changes -o changes.json
 ```
 
 This is what fills `provider_enforcement`, the highest-weighted fraud signal (3.0). Three properties make it usable in a case file:
 
-- **One export proves nothing.** Until two have been observed the signal reports itself *uncollected*, never clean — `phonenum-osint config` shows the count. The value accrues from whenever you start; it says nothing about the past.
+- **One export proves nothing.** Until two have been observed the signal reports itself *uncollected*, never clean — `ratecenter config` shows the count. The value accrues from whenever you start; it says nothing about the past.
 - **A removed provider still resolves.** It is gone from `rmd_filings`, so entity resolution falls back to retained identity and returns `provider_resolution: "rmd_history"` with the name intact.
 - **The record states the observation, not a conclusion.** Removal follows an FCC order but can also be a re-filing, a merger, or an exit, so `provider_enforcement_basis` says exactly what was seen and leaves the inference to you.
 
@@ -240,13 +315,13 @@ Documents themselves are served by number, and numbers run sequentially within a
 
 ```bash
 # Free: walk, keep what mentions robocalls, record what was seen
-phonenum-osint discover-enforcement --year 2026
+ratecenter discover-enforcement --year 2026
 
 # Resume where the last walk stopped, cap the work
-phonenum-osint discover-enforcement --limit 200
+ratecenter discover-enforcement --limit 200
 
 # Opt in to classification, and import what it confirms
-phonenum-osint discover-enforcement --classify llm --import
+ratecenter discover-enforcement --classify llm --import
 ```
 
 A number that was never released answers **200 with a short HTML stub**, not 404, so a missing document is recognised by shape rather than by status — reading that stub as a document would file an error page as an enforcement order. A run of them ends the walk; a transport failure raises instead, because an outage must not be mistaken for the end of the year.
@@ -300,11 +375,11 @@ Verified against the published record: on DA 24-1081 this returns `Identidad Adv
 
 ```bash
 # Fetch what the manifest lists (derives each .txt URL)
-phonenum-osint sync --source fcc_enforcement
+ratecenter sync --source fcc_enforcement
 
 # Or import a downloaded copy — no network at all
-phonenum-osint import-enforcement DA-25-694.txt
-phonenum-osint import-enforcement notice.pdf --action blocking_order --date 2023-05-08 --expect 185
+ratecenter import-enforcement DA-25-694.txt
+ratecenter import-enforcement notice.pdf --action blocking_order --date 2023-05-08 --expect 185
 ```
 
 A file named after its FCC document number picks up that notice's action, date, and stated provider count from the shipped manifest (`data/fcc_enforcement_documents.csv`) automatically. Anything else needs the flags. `.txt` is read as text, `.pdf` as a PDF, and a file with neither extension is sniffed.
@@ -312,7 +387,7 @@ A file named after its FCC document number picks up that notice's action, date, 
 **Cease-and-desist letters ship with the tool.** Run `import-enforcement` with no arguments to load 36 recipients across 15 notices, 2021–2024, transcribed from the [FCC's own index](https://www.fcc.gov/robocall-facilitators-must-cease-and-desist):
 
 ```bash
-phonenum-osint import-enforcement          # loads the letter list, no network
+ratecenter import-enforcement          # loads the letter list, no network
 ```
 
 It is a reviewed transcription, not a scrape: that index is an HTML page whose link text names each recipient (`Vultik Letter`, `Avid Telecom Letter`), and mining company names out of headlines automatically would produce guesses. Four 2024 notices name no recipient in their link text and are **deliberately absent rather than invented**. These letters carry no RMD filing ID and no FRN, so they can only ever match on company name — and every row says so.
@@ -344,16 +419,16 @@ Everything downstream assumes extraction is noisy:
 
 A published order outranks an inferred disappearance in `provider_enforcement`: it is dated, attributable to a document and page, and needs no second snapshot. The basis records how the provider was matched — **by FRN (exact), or by company name (not an exact identifier)** — so you can weigh a name match yourself.
 
-Needs the PDF extra: `pip install 'phonenum-osint[pdf]'`.
+Needs the PDF extra: `pip install 'ratecenter[pdf]'`.
 
 ### `import-coords` — Rate-centre coordinates
 
 Neither NANPA bulk file carries coordinates, so a warehouse-served prefix has a rate-centre *name* and nothing to measure a distance against. Without them the geographic-inconsistency signal — a candidate claiming Denver whose number sits in a New York rate centre — reports itself as an uncollected input rather than as clean.
 
 ```bash
-phonenum-osint import-coords 2026_Gaz_place_national.txt        # place-keyed gazetteer
-phonenum-osint import-coords npanxx_coords.csv                  # prefix-keyed, more precise
-phonenum-osint import-coords a.csv b.csv --db-path ./telecom.duckdb
+ratecenter import-coords 2026_Gaz_place_national.txt        # place-keyed gazetteer
+ratecenter import-coords npanxx_coords.csv                  # prefix-keyed, more precise
+ratecenter import-coords a.csv b.csv --db-path ./telecom.duckdb
 ```
 
 Two file shapes are accepted, and both can be loaded side by side:
@@ -380,7 +455,7 @@ Nothing is fetched and nothing is geocoded over the network — you supply the f
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_place_national.zip
 curl -O https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2025_Gazetteer/2025_Gaz_cousubs_national.zip
 unzip -o '2025_Gaz_*.zip'
-phonenum-osint import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
+ratecenter import-coords 2025_Gaz_place_national.txt 2025_Gaz_cousubs_national.txt
 ```
 
 The tract, congressional-district, and CBSA gazetteers do **not** work: the first two carry no place name to join on and are rejected with an explicit error, and CBSA names are metro areas (`Susanville, CA Micro Area`), far too coarse for a rate centre. Commercial NPA-NXX databases carry true rate-centre coordinates and would replace all of this.
@@ -390,7 +465,7 @@ The tract, congressional-district, and CBSA gazetteers do **not** work: the firs
 Correlate a set of target numbers over the local warehouse: shared thousands block, shared OCN, shared carrier, shared corporate parent, rate-center distribution, and provider entity resolution (OCN → RMD → Form 499).
 
 ```bash
-phonenum-osint investigate -i target_numbers.txt -o report.json
+ratecenter investigate -i target_numbers.txt -o report.json
 ```
 
 Shared-block is the strongest signal in the set: a thousands block is 1,000 consecutive numbers assigned to one carrier at one rate center, so two unrelated subjects landing in the same block is unlikely and three is not chance.
@@ -416,8 +491,8 @@ flowchart LR
 Note the polarity: a long complaint history raises `fraud_score`, while *no* complaint history raises `synthetic_identity_score`. The same fact pushes opposite ways, which is why collapsing them into one number would make a purpose-built clean number look good.
 
 ```bash
-phonenum-osint enrich -i targets.txt --claimed-location "Denver, CO"
-phonenum-osint enrich -n 225-224-0001 --claimed-location "39.7392,-104.9903"
+ratecenter enrich -i targets.txt --claimed-location "Denver, CO"
+ratecenter enrich -n 225-224-0001 --claimed-location "39.7392,-104.9903"
 ```
 
 `--claimed-location` accepts `lat,lon`, a ZIP, or a place name. Coordinates enable the great-circle distance check; a place name with a state still enables the state-level mismatch check offline. ZIP and place-name lookups need a local gazetteer (`scoring.gazetteer_path`) — the US Census national places gazetteer works. Nothing is geocoded over the network.
@@ -440,16 +515,45 @@ A low score because a signal was clean is a different finding from a low score b
 
 **Read the band with its coverage.** A score normalizes over the signals that *could* be evaluated, so a number with two of eleven signals available can land in `medium` on the strength of one of them. That is deliberate — sparse enrichment must not flatten to low-risk — but it means `band` alone is not interpretable. `coverage.signals_evaluated` is in every record and in the summary table for exactly this reason.
 
-**The default weights are starting points, not validated thresholds.** Nothing here has been calibrated against a labelled corpus. Tune them in `config.toml` before treating a band as a conclusion.
+**The default weights are starting points, not validated thresholds.** Nothing here has been calibrated against a labelled corpus, because that corpus is yours and not the project's. `calibrate` measures them against it.
+
+### `calibrate` — Measure the weights against cases you have closed
+
+```bash
+ratecenter enrich -i closed_cases.txt -o enriched.jsonl
+ratecenter calibrate enriched.jsonl labels.csv --model fraud
+ratecenter calibrate enriched.jsonl labels.csv --model synthetic --toml weights.toml
+```
+
+`labels.csv` is `number,label`, one row per number whose answer you already know (`1`/`0`, `fraud`/`clean`, `true`/`false`). For each signal the report shows how often it fired on your positives and on your negatives, how often it could not be evaluated at all, and the weight that evidence supports:
+
+The figures below are an illustration of the layout, not a measurement:
+
+```
+Signal                 Fired on positives  Fired on negatives  Unmeasured  Weight  Suggested
+complaint_count              41/48 (85%)          3/52 (6%)            0       2       4.1
+provider_enforcement         19/48 (40%)          1/52 (2%)            0       3       4.6
+provider_foreign             12/48 (25%)         9/52 (17%)            0     1.5       0.7
+sim_swap_recent                        -                  -          100       2      kept
+```
+
+It changes nothing. `--toml` writes the suggestion as a `config.toml` section for you to review and paste.
+
+What it is and is not:
+
+- **A signal is only re-weighted when there is evidence.** Below `--min-support` evaluated cases in each class (10 by default) the current weight is kept and the row says so. A signal that fires no more often on positives than negatives goes to zero.
+- **The total weight is held fixed**, so scores stay comparable before and after: weight moves between signals rather than inflating.
+- **It is not a trained model.** Each signal is weighed alone, as a log-likelihood ratio, as if signals were independent. They are not — a number with complaint velocity has a complaint count — so correlated signals are each credited with the same evidence.
+- **The reported improvement is an upper bound.** AUC under the suggested weights is measured on the cases they were derived from. Hold cases back and score those before adopting anything.
 
 ### `graph` — Export an investigation as a graph
 
 Flattens an investigation into nodes and edges for Gephi, Neo4j, Cytoscape, or anything else that reads GraphML.
 
 ```bash
-phonenum-osint graph --report investigation.json -o case42
-phonenum-osint graph --input targets.txt --format graphml
-phonenum-osint graph --report investigation.json --no-callbacks
+ratecenter graph --report investigation.json -o case42
+ratecenter graph --input targets.txt --format graphml
+ratecenter graph --report investigation.json --no-callbacks
 ```
 
 | Nodes | Edges |
@@ -482,10 +586,10 @@ Relationships are deduplicated: ten numbers in one block produce ten `assigned_t
 Verifies the numbers the local joins flagged, not a stratified sample of everything scanned. `investigate` scores every target from warehouse data alone (no paid dip spent), and this command selects on those bands and shows the projected cost before spending anything.
 
 ```bash
-phonenum-osint verify-sample --report investigation.json                 # high band
-phonenum-osint verify-sample --report investigation.json -b high -b medium
-phonenum-osint verify-sample --report investigation.json --max-cost 5.00
-phonenum-osint verify-sample --report investigation.json --no-twilio     # LRN only
+ratecenter verify-sample --report investigation.json                 # high band
+ratecenter verify-sample --report investigation.json -b high -b medium
+ratecenter verify-sample --report investigation.json --max-cost 5.00
+ratecenter verify-sample --report investigation.json --no-twilio     # LRN only
 ```
 
 The projection is itemized per source and per package, and the run stops for confirmation before spending (`--yes` to skip, `--max-cost` to refuse outright). Numbers whose scores had no inputs at all are **excluded** by default rather than silently treated as low risk — `--include-unmeasured` opts them in.
@@ -493,7 +597,7 @@ The projection is itemized per source and per package, and the run stops for con
 The old stratified path is still there as a fallback:
 
 ```bash
-phonenum-osint verify-sample --scan deep_scan.json --per-block 25
+ratecenter verify-sample --scan deep_scan.json --per-block 25
 ```
 
 ### `deep-scan` — Exhaustive block scanning
@@ -501,8 +605,8 @@ phonenum-osint verify-sample --scan deep_scan.json --per-block 25
 Scan every number in target thousands blocks (1000 per block) + neighbors via RoboKiller, then optionally Twilio-verify all hits.
 
 ```bash
-phonenum-osint deep-scan -i targets.txt -o scan.json
-phonenum-osint deep-scan -i targets.txt --no-neighbors --no-twilio
+ratecenter deep-scan -i targets.txt -o scan.json
+ratecenter deep-scan -i targets.txt --no-neighbors --no-twilio
 ```
 
 ### `verify-sample` — Cost-controlled Twilio verification
@@ -510,7 +614,7 @@ phonenum-osint deep-scan -i targets.txt --no-neighbors --no-twilio
 Stratified sampling from a deep-scan to verify carrier data without burning through Twilio credits.
 
 ```bash
-phonenum-osint verify-sample --scan scan.json --per-block 25
+ratecenter verify-sample --scan scan.json --per-block 25
 ```
 
 ### `config` — Show configuration
@@ -518,20 +622,20 @@ phonenum-osint verify-sample --scan scan.json --per-block 25
 Display current config, cache status, and API key availability.
 
 ```bash
-phonenum-osint config
-phonenum-osint config -v  # verbose — show rate limits
+ratecenter config
+ratecenter config -v  # verbose — show rate limits
 ```
 
 ## Data Sources
 
-The tool queries up to 9 sources in priority order. All are optional — the tool works with zero API keys using free/open sources.
+Per-number sources, in the order they run. The first four are answered from the warehouse and transmit nothing about the subject; the rest are opt-in. Everything works with zero API keys.
 
 | # | Source | Data Returned | Auth Required | Free Tier | Cache |
 |---|--------|--------------|---------------|-----------|-------|
 | 1 | **phonenumbers** (local) | Carrier, geo, timezone, number type | None | Unlimited | N/A |
 | 2 | **LocalCallingGuide** | Rate center, LATA, coordinates, OCN, blocks | None | Unlimited | 30 days |
 | 3 | **Telcodata.us** | Block-level carrier, type (CLEC/WIRELESS/etc), FRN | None (scrape) | Unlimited | 30 days |
-| 4 | **FTC DNC** | Complaint count, date range, subject categories | Data.gov API key | Unlimited | 7 days |
+| 4 | **FTC DNC** | Complaint count, date range, subjects — from the local corpus | None per lookup (key for the sync) | Unlimited | N/A |
 | 5 | **NumVerify** | Carrier validation, line type, location | API key | 100/month | 30 days |
 | 6 | **IPQS** | Fraud score, VoIP, prepaid, active, leaked, abuse | API key | 5,000/month | 1 day |
 | 7 | **freecnam** | CNAM (community mirror, best-effort) | None | Rate-limited | 30 days |
@@ -585,7 +689,7 @@ Sources 2 and 3 are served from the local warehouse when `sync` has been run; th
 
 ### Config file + environment variables
 
-Create `~/.phonenum-osint/config.toml` for defaults:
+Create `~/.ratecenter/config.toml` for defaults:
 
 ```toml
 [scoring]
@@ -689,8 +793,50 @@ Or use a `.env` file — see [.env.example](.env.example) for the template.
 - **`provider_enforcement` needs two RMD exports** before a disappearance can be
   detected. Until then it reports uncollected, never clean; `config` prints the
   snapshot count. Published orders fill the gap backwards.
-- **Scoring weights are uncalibrated.** They are starting points, not thresholds
-  validated against a labelled corpus.
+- **Scoring weights are uncalibrated as shipped.** They are starting points, not
+  thresholds validated against a labelled corpus. `calibrate` measures them
+  against your own closed cases.
+- **Assignment is not service.** The warehouse knows who a block was assigned
+  to. A number ported away is still shown under its original holder unless a
+  paid LRN lookup says otherwise, and the record says which of the two it is
+  reporting.
+- **The FTC corpus is a window.** It starts when you first sync it and reaches
+  back `backfill_days`. The FTC also publishes daily CSV files of the same
+  data, which this tool does not read: the host serving them refuses automated
+  clients.
+- **Outside the US and Canada, only the area code resolves.** Caribbean and
+  Pacific members of the numbering plan publish no assignment data NANPA
+  carries, so `npa_country` is the whole local answer for them.
+
+## Data and its terms
+
+Everything in the warehouse is published by its source for public use. Nothing is redistributed in this repository beyond small test fixtures; `sync` fetches each file from its publisher.
+
+| Dataset | Publisher | Terms |
+|---|---|---|
+| Thousands-block and CO code assignments, area code database, 5XX codes | [NANPA](https://www.nanpa.com/reports) (administrator under FCC contract) | Public reports |
+| Canadian CO code status | [Canadian Numbering Administrator](https://cnac.ca/co_codes/co_code_status.htm) | Published "for the general public"; see CNA terms of use |
+| Robocall Mitigation Database, Form 499 filers, consumer complaints, enforcement orders | [FCC](https://www.fcc.gov/) | US Government works |
+| Do Not Call complaints | [FTC](https://www.ftc.gov/policy-notices/open-government/data-sets/do-not-call-data) via api.data.gov | US Government work; complaints are unverified consumer reports |
+| Prefix LATA, switch, and coordinates | [LocalCallingGuide](https://localcallingguide.com/) | A free community service: crawl it monthly at most |
+| Place coordinates | [US Census gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) | US Government work |
+
+A complaint is an allegation by a member of the public, not a finding; an enforcement order is a finding against a carrier, not against its customers. The tool reports what each source said and where it said it. What that amounts to about a person is the analyst's judgement and responsibility — including compliance with whatever law governs your use of it.
+
+## Related tools
+
+Checked in November 2026. This is where the tool sits, not a ranking.
+
+| Tool | What it does | Where this differs |
+|---|---|---|
+| [PhoneInfoga](https://github.com/sundowndev/phoneinfoga) | The best-known phone OSINT scanner: local parse, Numverify, Google dork links, OVH ranges. Its README describes it as stable but unmaintained. | International and footprint-oriented. No carrier-of-record, OCN, rate centre, or regulatory data, and no offline mode beyond parsing. |
+| [SpiderFoot](https://github.com/smicallef/spiderfoot) | General OSINT automation with phone modules that call Numverify, Twilio, and similar APIs. | A framework that forwards the number to third parties; this is a warehouse that answers without sending it. |
+| [Ignorant](https://github.com/megadose/ignorant), [Moriarty](https://github.com/AzizKpln/Moriarty-Project) | Account-presence and caller-ID-app lookups (Instagram, Snapchat, Truecaller, Telegram). | They answer "who uses this number". This answers "who was it assigned to, by whom, and what has the regulator said about them". |
+| [numint](https://github.com/whoamitang/numint) | A 2026 CLI aggregating validation and fraud APIs. | API aggregation; every lookup discloses the number. |
+| [nanpa_lookup](https://github.com/evidlo/nanpa_lookup), [PhoneScoutNA](https://github.com/AmirAgassi/PhoneScoutNA) | Small projects that load NANPA or CNAC assignment files for local prefix lookups. | The closest in approach. Neither joins the assignment data to FCC filings, enforcement, or complaints, or scores and correlates a set. |
+| Twilio Lookup, Telnyx Number Lookup, IPQS | Paid per-number lookups. | Used here as opt-in verification of what the local joins flagged. They see what bulk data cannot — the carrier after a port, line type, line status — and they are told the number to do it. |
+
+What this project is for is the part nothing above does: a local, reproducible join from a number to its block holder, to that holder's corporate identity, to the enforcement record against it, across a whole list at once and with a log of every identifier that left the machine.
 
 ## Development
 
@@ -700,11 +846,11 @@ pip install -e ".[dev]"
 # Run tests (mocked HTTP, no network)
 pytest tests/ -v
 
-# Lint
+# Lint (the rule set is pinned in pyproject.toml)
 ruff check src/ tests/
 
 # Run against real sources
-phonenum-osint enrich -n "218-552-5559" -v
+ratecenter enrich -n "218-552-5559" -v
 ```
 
 ## License

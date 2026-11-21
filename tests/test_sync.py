@@ -6,13 +6,24 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.bulk import fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes
-from phonenum_osint.config import Config, set_config
-from phonenum_osint.sync import resolve_sources, sync_datasets
+from ratecenter.bulk import (
+    cnac_cocodes,
+    fcc_499,
+    fcc_rmd,
+    nanpa_5xx,
+    nanpa_blocks,
+    nanpa_cocodes,
+    nanpa_npas,
+)
+from ratecenter.config import Config, set_config
+from ratecenter.sync import resolve_sources, sync_datasets
 from tests.conftest import (
     BLOCKS_FIXTURE,
+    CNAC_FIXTURE,
     COCODES_FIXTURE,
+    CODES_5XX_FIXTURE,
     COMPLAINTS_FIXTURE,
+    NPAS_FIXTURE,
     RMD_FIXTURE,
     xlsx_bytes,
     zip_bytes,
@@ -60,6 +71,17 @@ def mock_all(router: respx.Router, *, rmd_status: int = 200) -> None:
             ),
         )
     )
+    router.get(cnac_cocodes.URL).mock(
+        return_value=httpx.Response(
+            200, content=zip_bytes("COCodeStatus_ALL.csv", CNAC_FIXTURE.read_bytes())
+        )
+    )
+    router.get(nanpa_npas.URL).mock(
+        return_value=httpx.Response(200, content=NPAS_FIXTURE.read_bytes())
+    )
+    router.get(nanpa_5xx.URL).mock(
+        return_value=httpx.Response(200, content=CODES_5XX_FIXTURE.read_bytes())
+    )
     router.head(fcc_rmd.EXPORT_URL).mock(return_value=httpx.Response(200))
     router.get(fcc_rmd.EXPORT_URL).mock(
         return_value=httpx.Response(rmd_status, content=RMD_FIXTURE.read_bytes())
@@ -80,6 +102,9 @@ class TestSourceSelection:
         assert set(resolve_sources(None)) == {
             "nanpa_blocks",
             "nanpa_cocodes",
+            "cnac_cocodes",
+            "nanpa_5xx",
+            "nanpa_npas",
             "fcc_rmd",
             "fcc_499",
             "fcc_complaints",
@@ -100,7 +125,10 @@ class TestSyncAll:
         mock_all(respx.mock)
         outcomes = await sync_datasets(warehouse, resolve_sources(None))
 
-        assert [o.status for o in outcomes] == ["ok"] * 5
+        assert [o.status for o in outcomes] == ["ok"] * 8
+        assert warehouse.table_count("npas") > 10
+        assert warehouse.table_count("codes_5xx") > 50
+        assert warehouse.table_count("cnac_co_codes") > 100
         assert warehouse.table_count("blocks") > 200
         assert warehouse.table_count("co_codes") > 100
         assert warehouse.table_count("rmd_filings") > 100
@@ -282,7 +310,7 @@ class TestFailureIsolation:
 
 def mock_manifest_documents(router):
     """Serve the two documents the shipped manifest lists, from the fixtures."""
-    from phonenum_osint.bulk.fcc_enforcement import read_manifest, text_url_for
+    from ratecenter.bulk.fcc_enforcement import read_manifest, text_url_for
 
     fixtures = pathlib.Path(__file__).parent / "fixtures" / "enforcement"
     for doc in read_manifest():
@@ -302,7 +330,7 @@ class TestEnforcementDiscoveryInSync:
 
     @respx.mock
     async def test_a_new_document_mentioning_robocalls_is_read(self, warehouse):
-        from phonenum_osint.bulk import fcc_enforcement_discovery as disc
+        from ratecenter.bulk import fcc_enforcement_discovery as disc
 
         mock_all(respx.mock)
         mock_manifest_documents(respx.mock)

@@ -1,4 +1,4 @@
-# phonenum-osint Design Spec
+# ratecenter Design Spec
 
 **Date:** 2026-05-01
 **Status:** Approved (user-provided spec)

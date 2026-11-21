@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from phonenum_osint.cache import ResponseCache
+from ratecenter.cache import ResponseCache
 
 BULK_FIXTURES = Path(__file__).parent / "fixtures" / "bulk"
 
@@ -17,6 +17,9 @@ BULK_FIXTURES = Path(__file__).parent / "fixtures" / "bulk"
 # contamination flags, multi-line RMD addresses, and dirty other_frns text.
 BLOCKS_FIXTURE = BULK_FIXTURES / "nanpa_blocks_sample.txt"
 COCODES_FIXTURE = BULK_FIXTURES / "nanpa_cocodes_sample.txt"
+CNAC_FIXTURE = BULK_FIXTURES / "cnac_cocodes_sample.csv"
+NPAS_FIXTURE = BULK_FIXTURES / "nanpa_npas_sample.csv"
+CODES_5XX_FIXTURE = BULK_FIXTURES / "nanpa_5xx_sample.txt"
 RMD_FIXTURE = BULK_FIXTURES / "fcc_rmd_sample.csv"
 FORM499_FIXTURE = BULK_FIXTURES / "fcc_499_sample.csv"
 COMPLAINTS_FIXTURE = BULK_FIXTURES / "fcc_complaints_sample.csv"
@@ -41,13 +44,24 @@ def isolated_config(tmp_path, monkeypatch):
     So every test starts from stock configuration pointed at a warehouse that
     does not exist. A test wanting one asks for the `warehouse` fixture.
     """
-    from phonenum_osint.config import Config, set_config
+    from ratecenter.config import Config, set_config
 
     cfg = Config()
     cfg.warehouse.db_path = tmp_path / "no-such-warehouse.duckdb"
+    # Nothing here reaches a real host, so waiting between mocked requests
+    # protects nobody and was most of the suite's five minutes. A test about
+    # the limiter itself sets the interval it wants.
+    cfg.rate_limits.default_interval = 0.0
+    cfg.rate_limits.robokiller_interval = 0.0
+    monkeypatch.delenv("RATECENTER_DB_PATH", raising=False)
     monkeypatch.delenv("PHONENUM_OSINT_DB_PATH", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     set_config(cfg)
+    # The area-code fixture is cut down from the real 800 rows, and the
+    # loader refuses a file that short as a truncated download.
+    from ratecenter.bulk import nanpa_npas
+
+    monkeypatch.setattr(nanpa_npas, "MIN_ROWS", 10)
     yield cfg
     set_config(Config())
 
@@ -88,7 +102,7 @@ def xlsx_bytes(csv_path: Path = FORM499_FIXTURE, sheet_name: str = FORM499_SHEET
 @pytest.fixture
 def warehouse(tmp_path):
     """Empty warehouse backed by a temp DuckDB file."""
-    from phonenum_osint.warehouse import Warehouse
+    from ratecenter.warehouse import Warehouse
 
     wh = Warehouse(tmp_path / "telecom.duckdb")
     wh.con  # force connect + schema
@@ -99,7 +113,7 @@ def warehouse(tmp_path):
 @pytest.fixture
 def loaded_warehouse(warehouse):
     """Warehouse with all four bulk datasets loaded from fixtures."""
-    from phonenum_osint.bulk import (
+    from ratecenter.bulk import (
         Payload,
         fcc_499,
         fcc_complaints,

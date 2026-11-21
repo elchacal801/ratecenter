@@ -12,8 +12,8 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.exceptions import SourceAuthError, SourceParseError
-from phonenum_osint.llm import LLMClient, LLMError, LLMRetryable, Usage
+from ratecenter.exceptions import SourceAuthError, SourceParseError
+from ratecenter.llm import LLMClient, LLMError, LLMRetryable, Usage
 
 SCHEMA = {
     "type": "object",

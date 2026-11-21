@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: https://github.com/elchacal801/ratecenter/security/advisories/new
+    about: A number or key reaching somewhere it should not have. Reported privately.

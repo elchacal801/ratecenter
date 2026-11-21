@@ -6,8 +6,8 @@ cover the quirks that actually exist rather than an idealized CSV.
 
 import pytest
 
-from phonenum_osint.bulk import Payload, fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes
-from phonenum_osint.bulk.columns import (
+from ratecenter.bulk import Payload, fcc_499, fcc_rmd, nanpa_blocks, nanpa_cocodes
+from ratecenter.bulk.columns import (
     ColumnSpec,
     match_columns,
     normalize_company,
@@ -15,7 +15,7 @@ from phonenum_osint.bulk.columns import (
     normalize_ocn,
     parse_bool,
 )
-from phonenum_osint.exceptions import BulkSchemaError
+from ratecenter.exceptions import BulkSchemaError
 from tests.conftest import (
     BLOCKS_FIXTURE,
     COCODES_FIXTURE,
@@ -179,7 +179,7 @@ class TestNanpaCoCodes:
     def test_code_holder_can_differ_from_block_assignee(self, loaded, warehouse):
         """Pooled codes: the NXX belongs to one carrier, the block to another."""
         wh, _ = loaded
-        from phonenum_osint.bulk import Payload, nanpa_blocks
+        from ratecenter.bulk import Payload, nanpa_blocks
         from tests.conftest import BLOCKS_FIXTURE
 
         nanpa_blocks.load(wh, Payload(url="test://b", content=BLOCKS_FIXTURE.read_bytes()))
@@ -316,7 +316,7 @@ class TestFcc499:
         assert row["extra"]
 
     def test_legacy_xls_binary_is_rejected_loudly(self, warehouse):
-        from phonenum_osint.exceptions import BulkFetchError
+        from ratecenter.exceptions import BulkFetchError
 
         with pytest.raises(BulkFetchError):
             fcc_499.load(warehouse, Payload(url="test://x", content=b"\xd0\xcf\x11\xe0legacy"))

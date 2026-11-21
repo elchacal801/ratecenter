@@ -13,7 +13,7 @@ than clean.
 import csv
 import io
 
-from phonenum_osint.bulk import Payload, fcc_rmd
+from ratecenter.bulk import Payload, fcc_rmd
 from tests.conftest import RMD_FIXTURE
 
 
@@ -191,8 +191,8 @@ class TestScoringIntegration:
     def test_a_removed_provider_scores_on_the_enforcement_signal(self, warehouse):
         from datetime import UTC, datetime
 
-        from phonenum_osint.models import PhoneEnrichment
-        from phonenum_osint.scoring import score_fraud
+        from ratecenter.models import PhoneEnrichment
+        from ratecenter.scoring import score_fraud
 
         load_rmd(warehouse)
         gone = frns(warehouse)[0]
@@ -214,8 +214,8 @@ class TestScoringIntegration:
     def test_the_signal_is_reported_uncollected_before_two_exports(self, warehouse):
         from datetime import UTC, datetime
 
-        from phonenum_osint.models import PhoneEnrichment
-        from phonenum_osint.scoring import score_fraud
+        from ratecenter.models import PhoneEnrichment
+        from ratecenter.scoring import score_fraud
 
         load_rmd(warehouse)
         resolved = warehouse.resolve_provider(frn=frns(warehouse)[0])
@@ -235,7 +235,7 @@ class TestModelCarriesTheFields:
     def test_the_new_fields_serialize(self):
         from datetime import UTC, datetime
 
-        from phonenum_osint.models import PhoneEnrichment
+        from ratecenter.models import PhoneEnrichment
 
         record = PhoneEnrichment(
             e164="+12128675309", npa="212", nxx="867", block="5",

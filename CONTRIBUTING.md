@@ -1,12 +1,12 @@
-# Contributing to phonenum-osint
+# Contributing to ratecenter
 
 Thanks for your interest in contributing! This tool is built for OSINT investigators and fraud analysts who need reliable phone number intelligence.
 
 ## Development Setup
 
 ```bash
-git clone https://github.com/elchacal801/phonenum-osint.git
-cd phonenum-osint
+git clone https://github.com/elchacal801/ratecenter.git
+cd ratecenter
 python -m venv .venv
 source .venv/bin/activate  # or .venv\Scripts\activate on Windows
 pip install -e ".[dev]"
@@ -29,12 +29,43 @@ ruff format src/ tests/
 
 ## Adding a New Data Source
 
-1. Create `src/phonenum_osint/sources/your_source.py`
+1. Create `src/ratecenter/sources/your_source.py`
 2. Implement an async function that takes `(client, cache, ...)` and returns a dict
 3. Add fields to `PhoneEnrichment` model in `models.py`
 4. Wire it into the pipeline in `enricher.py`
 5. Add mock-based tests in `tests/test_your_source.py`
 6. Document the source in README.md
+
+## Adding a Bulk Dataset
+
+A dataset is one module in `src/ratecenter/bulk/` exposing `NAME`, `TABLE`,
+`resolve_url()`, `fetch_payload()`, and `load()`, registered in
+`bulk/__init__.py`. `cnac_cocodes.py` is the shortest complete example.
+
+1. **Read the real file first.** Download it, look at the header, the line
+   endings, the rows that are not data, and the values that are not what the
+   column name promises. Every loader here encodes something learned that way.
+2. Match columns with `match_columns`, so a renamed required column is a hard
+   failure and a new one is reported instead of silently ignored.
+3. Add the table to `_SCHEMA_SQL` in `warehouse.py`.
+4. Commit a fixture cut from the real file — a few hundred rows, including the
+   awkward ones — and test against that, not against rows you typed.
+5. Decide whether it belongs in a bare `sync`. A single bulk file from an
+   official publisher does. Anything that needs a key, makes many requests, or
+   can fail on a layout it does not understand is asked for by name.
+6. Run it against the live publisher once before opening the pull request, and
+   say in the description what you saw.
+
+## Releasing
+
+1. Move the changelog's entries under a new version heading and set the same
+   version in `pyproject.toml`.
+2. Merge to `master` and wait for CI.
+3. Tag it: `git tag v0.5.0 && git push origin v0.5.0`.
+
+The Release workflow checks that the tag matches the package version, runs the
+tests, publishes to PyPI by trusted publishing, and creates the GitHub release
+from that version's changelog entry. No token is stored in the repository.
 
 ## Guidelines
 

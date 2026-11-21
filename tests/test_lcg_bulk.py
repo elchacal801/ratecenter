@@ -8,10 +8,10 @@ import httpx
 import pytest
 import respx
 
-from phonenum_osint.bulk import DATASETS, DEFAULT_DATASETS, Payload, lcg_prefixes
-from phonenum_osint.exceptions import BulkFetchError, BulkSchemaError
-from phonenum_osint.sources.localcallingguide import lookup_local
-from phonenum_osint.sync import resolve_sources
+from ratecenter.bulk import DATASETS, DEFAULT_DATASETS, Payload, lcg_prefixes
+from ratecenter.exceptions import BulkFetchError, BulkSchemaError
+from ratecenter.sources.localcallingguide import lookup_local
+from ratecenter.sync import resolve_sources
 
 NPA_INDEX = """<html><body><table>
 <tr><th>NPA</th><th>Region</th></tr>
@@ -101,7 +101,7 @@ def no_delay(monkeypatch):
 @pytest.fixture(autouse=True)
 def fresh_robots():
     """robots.txt is cached per domain; a stale verdict would leak between tests."""
-    from phonenum_osint import http_client
+    from ratecenter import http_client
 
     http_client._robots_cache.clear()
     http_client._robots_checked.clear()
@@ -349,7 +349,7 @@ class TestClosesTheGaps:
         so the source returned them and pydantic discarded them on the way
         into the model.
         """
-        from phonenum_osint.enricher import enrich_batch
+        from ratecenter.enricher import enrich_batch
 
         lcg_prefixes.load(loaded_warehouse, payload_of(XML_225))
         results = await enrich_batch(
@@ -367,7 +367,7 @@ class TestClosesTheGaps:
 
     async def test_they_survive_serialisation(self, loaded_warehouse, tmp_cache):
         # The case file is the JSONL, not the object.
-        from phonenum_osint.enricher import enrich_batch
+        from ratecenter.enricher import enrich_batch
 
         lcg_prefixes.load(loaded_warehouse, payload_of(XML_225))
         results = await enrich_batch(
@@ -392,7 +392,7 @@ class TestClosesTheGaps:
         )
 
     def test_lcg_coordinates_outrank_a_gazetteer_guess(self, loaded_warehouse, tmp_path):
-        from phonenum_osint.bulk.rate_center_coords import load_from_file
+        from ratecenter.bulk.rate_center_coords import load_from_file
 
         gaz = tmp_path / "gaz.csv"
         gaz.write_text("name,usps,latitude,longitude\nBaton Rouge city,LA,1.0,2.0\n")
@@ -409,7 +409,7 @@ class TestClosesTheGaps:
     def test_the_gazetteer_still_answers_prefixes_lcg_did_not_cover(
         self, loaded_warehouse, tmp_path
     ):
-        from phonenum_osint.bulk.rate_center_coords import load_from_file
+        from ratecenter.bulk.rate_center_coords import load_from_file
 
         gaz = tmp_path / "gaz.csv"
         gaz.write_text("name,usps,latitude,longitude\nJersey City city,NJ,40.7,-74.0\n")
@@ -424,7 +424,7 @@ class TestClosesTheGaps:
     def test_recrawling_replaces_lcg_rows_without_touching_the_gazetteer(
         self, loaded_warehouse, tmp_path
     ):
-        from phonenum_osint.bulk.rate_center_coords import load_from_file
+        from ratecenter.bulk.rate_center_coords import load_from_file
 
         gaz = tmp_path / "gaz.csv"
         gaz.write_text("name,usps,latitude,longitude\nJersey City city,NJ,40.7,-74.0\n")

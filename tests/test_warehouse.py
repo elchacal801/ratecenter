@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta
 import duckdb
 import pytest
 
-from phonenum_osint.bulk import Payload, nanpa_blocks
-from phonenum_osint.warehouse import SCHEMA_VERSION, SyncStatus, Warehouse, open_warehouse
+from ratecenter.bulk import Payload, nanpa_blocks
+from ratecenter.warehouse import SCHEMA_VERSION, SyncStatus, Warehouse, open_warehouse
 from tests.conftest import BLOCKS_FIXTURE
 
 

@@ -5,8 +5,8 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from phonenum_osint.analysis import run_warehouse_correlation
-from phonenum_osint.graph import (
+from ratecenter.analysis import run_warehouse_correlation
+from ratecenter.graph import (
     Evidence,
     Graph,
     build_graph,

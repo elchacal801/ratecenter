@@ -1,0 +1,46 @@
+name: Bug report
+description: Something gave a wrong answer, crashed, or behaved other than documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste a number from a live investigation.** Reproduce with a
+        number that is safe to publish, or replace the last four digits.
+        If the problem is that a number or an API key reached somewhere it
+        should not have, report it privately instead: see SECURITY.md.
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command, with `--verbose`
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Output or traceback. Check it for API keys before pasting.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`pip show ratecenter`, plus Python version and OS"
+    validations:
+      required: true
+  - type: textarea
+    id: warehouse
+    attributes:
+      label: Warehouse state
+      description: The "Bulk data" table from `ratecenter config`, if the problem involves local data
+      render: text
