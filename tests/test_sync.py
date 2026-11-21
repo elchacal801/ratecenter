@@ -370,6 +370,69 @@ class TestEnforcementDiscoveryInSync:
         # And the walk remembers where it stopped, so the next run resumes.
         assert warehouse.last_enforcement_document("DA", 2026) >= 500
 
+    async def _sync_with_discovered(self, warehouse, text: str):
+        from ratecenter.bulk import fcc_enforcement_discovery as disc
+
+        mock_all(respx.mock)
+        mock_manifest_documents(respx.mock)
+        warehouse.record_enforcement_document({
+            "document_id": "DA-26-499", "prefix": "DA", "year": 2026, "number": 499,
+            "url": "u", "matched_keywords": None, "classification": "unclassified",
+            "action": None, "action_date": None, "confidence": None, "reasoning": None,
+            "basis": "keywords", "recipients_found": 0, "rows_imported": 0,
+            "status": "not_relevant", "found_at": None,
+        })
+        respx.mock.get(disc.text_url_for("DA-26-500")).mock(
+            return_value=httpx.Response(200, text=text)
+        )
+        respx.mock.get(url__startswith="https://docs.fcc.gov/").mock(
+            return_value=httpx.Response(200, content=b"<!DOCTYPE HTML><html></html>")
+        )
+        return await sync_datasets(warehouse, ["fcc_enforcement"], discover=True)
+
+    @respx.mock
+    async def test_a_document_that_only_mentions_robocalls_costs_nothing(self, warehouse):
+        # Read live against 2026: a document like this aborted the whole
+        # dataset, manifest orders included, because a short extraction is a
+        # hard failure. It should be for a document a person listed. This one
+        # is here because of a word.
+        prose = (
+            "Federal Communications Commission DA 26-500\n"
+            "PUBLIC NOTICE  Released: June 2, 2026\n"
+            "The Bureau seeks comment on robocall mitigation practices and on the "
+            "Robocall Mitigation Database. Comments are due thirty days after "
+            "publication. For further information contact the Bureau.\n"
+        )
+        outcomes = await self._sync_with_discovered(warehouse, prose)
+
+        assert outcomes[0].status == "ok"
+        assert warehouse.table_count("fcc_enforcement") > 0
+        assert warehouse.query(
+            "SELECT count(*) AS n FROM fcc_enforcement WHERE document_id = 'DA-26-500'"
+        )[0]["n"] == 0
+        # Still on the record, so a person can review it.
+        assert warehouse.discovered_document("DA-26-500")["status"] == "seen"
+
+    @respx.mock
+    async def test_names_without_an_identifier_are_not_imported(self, warehouse):
+        # The same run produced six "providers" from one document's prose,
+        # none with an RMD ID or FRN. An exact identifier is what no sentence
+        # carries, so it is the bar a discovered document has to clear.
+        names_only = (
+            "Federal Communications Commission DA 26-500\n"
+            "ORDER  Released: June 2, 2026\n"
+            "Robocall Mitigation Database. The following are noted.\n"
+            "APPENDIX A\n"
+            "1. Alpha Voice LLC\n2. Beta Telecom Inc\n3. Gamma Networks LLC\n"
+            "4. Delta Comms LLC\n5. Epsilon Voice LLC\n6. Zeta Telecom Inc\n"
+        )
+        outcomes = await self._sync_with_discovered(warehouse, names_only)
+
+        assert outcomes[0].status == "ok"
+        assert warehouse.query(
+            "SELECT count(*) AS n FROM fcc_enforcement WHERE document_id = 'DA-26-500'"
+        )[0]["n"] == 0
+
     @respx.mock
     async def test_no_discover_walks_nothing(self, warehouse):
         mock_all(respx.mock)

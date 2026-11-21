@@ -326,7 +326,7 @@ ratecenter discover-enforcement --classify llm --import
 
 A number that was never released answers **200 with a short HTML stub**, not 404, so a missing document is recognised by shape rather than by status — reading that stub as a document would file an error page as an enforcement order. A run of them ends the walk; a transport failure raises instead, because an outage must not be mistaken for the end of the year.
 
-Every document fetched is recorded in `enforcement_documents`, so the next run resumes rather than re-reading the year, and a decision about a document can be audited instead of repeated. `sync --source fcc_enforcement` walks too, since walking is free; `--no-discover` turns that off.
+Every document fetched is recorded in `enforcement_documents`, so the next run resumes rather than re-reading the year, and a decision about a document can be audited instead of repeated. `sync --source fcc_enforcement` walks too, since walking is free; `--no-discover` turns that off. What a walk during `sync` finds is imported only when every row carries an RMD filing ID or an FRN — the one thing no sentence carries. A document that merely mentions robocalls is recorded as seen and left for this command and a person to decide.
 
 #### What the model does, and what it is not allowed to do
 
