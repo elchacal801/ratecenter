@@ -425,6 +425,7 @@ def score_fraud(
             record.provider_enforcement,
             record.provider_enforcement_basis
             or "provider removed from the Robocall Mitigation Database",
+            scale=cfg.reinstated_scale if record.provider_reinstated else 1.0,
         )
 
     if record.provider_foreign is None:

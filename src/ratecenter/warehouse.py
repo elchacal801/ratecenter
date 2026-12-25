@@ -852,6 +852,7 @@ class Warehouse:
                 snapshot = self.latest_rmd_snapshot()
                 as_of = f" as of {_day(snapshot['snapshot_at'])}" if snapshot else ""
                 enforcement["provider_enforcement_basis"] += f"; listed there again{as_of}"
+                enforcement["provider_reinstated"] = len(actions) == 1
             return {**resolved, **enforcement}
 
         status = self.rmd_provider_status(

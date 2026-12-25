@@ -68,8 +68,12 @@ this file says when it does.
 - **A provider removed from the Robocall Mitigation Database and listed again
   now says so.** `provider_enforcement_basis` gave the removal and stopped
   there, which read as "not registered". Of the 1,335 companies removed by the
-  orders this ships with, 245 were registered again in December 2026. The
-  removal still counts in `fraud_score`.
+  orders this ships with, 245 were registered again in December 2026.
+- **One removal, since reversed, counts half in `fraud_score`.** Applies when
+  a single removal is all there is on record and the provider is registered
+  again; a second removal or a cease-and-desist keeps the full weight. The
+  record says so in `provider_reinstated`, and `scoring.reinstated_scale`
+  changes the share.
 
 - The `sync --prebuilt` summary showed the largest row count a dataset had
   ever had rather than its latest.

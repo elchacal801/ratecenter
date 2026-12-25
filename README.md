@@ -419,6 +419,8 @@ Everything downstream assumes extraction is noisy:
 
 A published order outranks an inferred disappearance in `provider_enforcement`: it is dated, attributable to a document and page, and needs no second snapshot. The basis records how the provider was matched — **by FRN (exact), or by company name (not an exact identifier)** — so you can weigh a name match yourself.
 
+**A provider can be removed and come back.** The FCC reinstated many of those it removed in August 2025. The basis says when a removed provider is listed again, and if that one removal is all there is on record, `provider_reinstated` is true and the signal counts half (`scoring.reinstated_scale`). A second removal, or a cease-and-desist, keeps the full weight.
+
 Needs the PDF extra: `pip install 'ratecenter[pdf]'`.
 
 ### `import-coords` — Rate-centre coordinates
