@@ -464,13 +464,15 @@ The tract, congressional-district, and CBSA gazetteers do **not** work: the firs
 
 ### `investigate` — IOC correlation
 
-Correlate a set of target numbers over the local warehouse: shared thousands block, shared OCN, shared carrier, shared corporate parent, rate-center distribution, and provider entity resolution (OCN → RMD → Form 499).
+Correlate a set of target numbers over the local warehouse: shared thousands block, shared OCN, shared carrier, shared corporate parent, carriers with an FCC enforcement record, rate-center distribution, and provider entity resolution (OCN → RMD → Form 499).
 
 ```bash
 ratecenter investigate -i target_numbers.txt -o report.json
 ```
 
 Shared-block is the strongest signal in the set: a thousands block is 1,000 consecutive numbers assigned to one carrier at one rate center, so two unrelated subjects landing in the same block is unlikely and three is not chance.
+
+`enforcement_providers` lists each carrier named in an FCC order once, with every one of your numbers under it. It resolves carriers the same way `enrich` does, so a carrier that was removed and is gone from every current table is still found, and the two commands cannot disagree. An empty list with no orders loaded says so in `notes` rather than reading as clean.
 
 With a warehouse present the command runs entirely offline. Without one it falls back to the original network path (LCG + Telcodata + RoboKiller sampling).
 
@@ -807,6 +809,13 @@ Or use a `.env` file — see [.env.example](.env.example) for the template.
 - **Scoring weights are uncalibrated as shipped.** They are starting points, not
   thresholds validated against a labelled corpus. `calibrate` measures them
   against your own closed cases.
+- **Carriers are linked to FCC filings by name.** The numbering files identify a
+  carrier by OCN and the FCC by FRN, and nobody publishes a crosswalk. Two names
+  match only when they are the same apart from legal form, punctuation, and
+  spacing. That reaches about 80% of assigned US blocks through the Robocall
+  Mitigation Database alone. A company that files under a different name is left
+  unresolved, and when several filers share a name the record gives the count in
+  `provider_same_name_filers`. An enforcement basis reached through a name says so.
 - **Assignment is not service.** The warehouse knows who a block was assigned
   to. A number ported away is still shown under its original holder unless a
   paid LRN lookup says otherwise, and the record says which of the two it is

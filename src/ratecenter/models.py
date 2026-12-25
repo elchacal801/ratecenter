@@ -100,6 +100,9 @@ class PhoneEnrichment(BaseModel):
     provider_call_role: str | None = None
     # "frn" (direct join, reliable) | "ocn_name" (name bridge) | None
     provider_resolution: str | None = None
+    # How many registered companies carry the name a carrier was matched on.
+    # Above one, the entity shown is the most recently updated of them.
+    provider_same_name_filers: int | None = None
 
     # Additional entity detail available from the same join
     provider_stir_shaken: str | None = None

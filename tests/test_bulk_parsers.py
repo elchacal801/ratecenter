@@ -90,6 +90,48 @@ class TestNormalizers:
             normalize_company("GCI Communication Corp.")
         )
 
+    # Names as the publishers write them, from the December 2026 files.
+    @pytest.mark.parametrize(
+        ("carrier", "filer"),
+        [
+            ("LEVEL 3 OF TELECOM OF TEXAS, LLC - TX", "Level 3 Telecom of Texas, LLC"),
+            ("MONMOUTH TELEPHONE AND TELEGRAPH, INC. - NJ", "Monmouth Telephone & Telegraph"),
+            ("N.E. COLORADO CELLULAR, INC.", "NE Colorado Cellular Inc"),
+            ("GRID 4 COMMUNICATIONS, INC. - MI", "GRID4 COMMUNICATIONS"),
+            ("U.S. TELEPACIFIC CORP. DBA TPX COMMUNICATIONS",
+             "U.S. TelePacific Corp. d/b/a TPx Communications"),
+            ("MCLEODUSA TELECOMMUNICATION SERVICES, INC. - SD",
+             "McLeodUSA Telecommunications Services, LLC"),
+        ],
+    )
+    def test_the_same_name_written_two_ways_is_one_company(self, carrier, filer):
+        assert normalize_company(carrier) == normalize_company(filer)
+
+    @pytest.mark.parametrize(
+        ("carrier", "somebody_else"),
+        [
+            # The first of each pair used to inherit the second's FCC record.
+            ("COMMUNICATIONS CORP. OF INDIANA", "Indiana Telephone Company, Inc."),
+            ("MOBI, INC.", "Mobi Telecom LLC"),
+            ("CORE COMMUNICATIONS, INC. - PA", "Core Telecom Ltd"),
+            ("SIERRA COMMUNICATIONS, INC. - NM", "Sierra Telephone Company, Inc."),
+            ("IDT AMERICA, CORP. - NY", "IDT Corp."),
+        ],
+    )
+    def test_names_that_differ_by_an_industry_word_are_two_companies(
+        self, carrier, somebody_else
+    ):
+        assert normalize_company(carrier) != normalize_company(somebody_else)
+
+    def test_the_sql_and_python_keys_agree(self, loaded_warehouse):
+        for table, raw, key in (
+            ("blocks", "company", "company_norm"),
+            ("co_codes", "company", "company_norm"),
+            ("rmd_filings", "business_name", "business_name_norm"),
+        ):
+            for row in loaded_warehouse.query(f"SELECT DISTINCT {raw} AS r, {key} AS k FROM {table}"):
+                assert normalize_company(row["r"]) == row["k"], row
+
     @pytest.mark.parametrize(
         "raw,expected",
         [("Y", True), ("yes", True), ("N", False), ("no", False), ("N/A", None), ("", None)],

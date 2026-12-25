@@ -328,6 +328,8 @@ def build_graph(
                         call_role=row.get("provider_call_role"),
                         comm_type=row.get("provider_comm_type"),
                         agent=row.get("provider_agent"),
+                        enforcement=row.get("provider_enforcement"),
+                        enforcement_basis=row.get("provider_enforcement_basis"),
                     )
                     resolution = row.get("provider_resolution") or "unknown"
                     graph.add_edge(

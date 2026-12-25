@@ -78,12 +78,89 @@ class TestOtherCorrelations:
         # LATA is not in the bulk data; the gap is declared, not faked.
         assert dist["lata"] == {}
 
-    def test_enforcement_list_is_empty_and_explained(self, correlation):
+    def test_an_empty_enforcement_list_says_no_orders_are_loaded(self, correlation):
+        # Empty because nothing was looked at is not empty because it is clean.
         assert correlation["enforcement_providers"] == []
-        assert any("government-action" in note for note in correlation["notes"])
+        assert any("No published FCC orders are loaded" in n for n in correlation["notes"])
 
     def test_lata_gap_is_documented(self, correlation):
         assert any("LATA" in note for note in correlation["notes"])
+
+
+class TestEnforcementAcrossAList:
+    """Several numbers under one carrier named in an FCC order.
+
+    It is the finding a list gives that no single lookup can, and the reason
+    to hold this data locally, and `investigate` used to say nothing about it.
+    """
+
+    BANDWIDTH = {"+12252240001", "+12252240777", "+12252240999"}
+
+    def _order(self, wh, *documents: tuple[str, str]) -> None:
+        from datetime import date
+
+        from ratecenter.bulk import fcc_enforcement as fe
+
+        filing = wh.resolve_provider(ocn="153F")["provider_rmd_id"]
+        for document_id, action in documents:
+            fe.store(wh, fe._accept(
+                [fe._Candidate(filing, None, "As The Order Names It LLC", "x")],
+                fe.Document(document_id, action, date(2025, 8, 25)), 0, None, set(),
+            ))
+
+    def test_the_carrier_is_listed_once_with_every_number(self, loaded_warehouse):
+        self._order(loaded_warehouse, ("DA-25-737", "removal"), ("DA-23-1", "cease_and_desist"))
+        result = run_warehouse_correlation(loaded_warehouse, TARGETS)
+        [hit] = result["enforcement_providers"]
+        assert hit["ocn"] == "153F"
+        assert set(hit["numbers"]) == self.BANDWIDTH and hit["number_count"] == 3
+        assert "DA-25-737" in hit["basis"]
+        assert "linked to that filing by company name" in hit["basis"]
+        assert hit["reinstated"] is False
+        signal = next(s for s in result["signals"] if s["signal"] == "provider_enforcement")
+        assert signal["number_count"] == 3
+
+    def test_one_removal_since_reversed_ranks_lower(self, loaded_warehouse):
+        self._order(loaded_warehouse, ("DA-25-737", "removal"))
+        result = run_warehouse_correlation(loaded_warehouse, TARGETS)
+        assert result["enforcement_providers"][0]["reinstated"] is True
+        names = {s["signal"] for s in result["signals"]}
+        assert "provider_reinstated" in names and "provider_enforcement" not in names
+        assert SIGNAL_WEIGHTS["provider_reinstated"] * 2 == SIGNAL_WEIGHTS["provider_enforcement"]
+
+    def test_a_carrier_gone_from_every_current_table_is_still_found(self, loaded_warehouse):
+        from datetime import date
+
+        from ratecenter.bulk import fcc_enforcement as fe
+
+        name = loaded_warehouse.query(
+            "SELECT any_value(company) AS c FROM blocks WHERE ocn = '153F'"
+        )[0]["c"]
+        loaded_warehouse.con.execute("DELETE FROM rmd_filings")
+        loaded_warehouse.con.execute("DELETE FROM form499")
+        fe.store(loaded_warehouse, fe._accept(
+            [fe._Candidate("RMD0999999", None, name, "x")],
+            fe.Document("DA-25-737", "removal", date(2025, 8, 25)), 0, None, set(),
+        ))
+        [hit] = run_warehouse_correlation(loaded_warehouse, TARGETS)["enforcement_providers"]
+        assert set(hit["numbers"]) == self.BANDWIDTH
+        assert "matched by company name" in hit["basis"]
+
+    async def test_it_reaches_the_report_and_the_score(
+        self, loaded_warehouse, tmp_cache, tmp_path
+    ):
+        self._order(loaded_warehouse, ("DA-25-737", "removal"), ("DA-23-1", "removal"))
+        report = await run_block_investigation(
+            TARGETS, tmp_cache, tmp_path / "r.json", warehouse=loaded_warehouse
+        )
+        rows = {p["e164"]: p for p in report["providers"]}
+        hit = rows["+12252240001"]
+        assert hit["provider_enforcement"] is True
+        assert "provider_enforcement" in {
+            c["signal"] for c in hit["fraud_score"]["contributions"]
+        }
+        assert rows["+15042943100"]["provider_enforcement"] is not True
+        assert report["enforcement_providers"]
 
 
 class TestCoverage:
@@ -160,7 +237,8 @@ class TestReportShape:
     async def test_warehouse_freshness_is_recorded(self, report):
         data, _ = report
         assert set(data["warehouse"]) == {
-            "nanpa_blocks", "nanpa_cocodes", "cnac_cocodes", "fcc_rmd", "fcc_499"
+            "nanpa_blocks", "nanpa_cocodes", "cnac_cocodes", "fcc_rmd", "fcc_499",
+            "fcc_enforcement",
         }
 
 

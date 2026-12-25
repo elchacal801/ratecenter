@@ -960,3 +960,51 @@ class TestListedAgain:
         ]
         assert "cease-and-desist" in basis
         assert "listed there again" not in basis
+
+
+class TestHowTheCarrierWasLinked:
+    """"Matched by RMD filing ID" is exact about the order and the filing. The
+    step from the carrier to that filing is made on a name."""
+
+    def _setup(self, warehouse) -> dict:
+        filing = warehouse.query(
+            "SELECT filing_id, frn, business_name_norm FROM rmd_filings "
+            "WHERE frn IS NOT NULL AND business_name_norm IS NOT NULL LIMIT 1"
+        )[0]
+        document = fcc_enforcement.Document("DA-25-737", "removal", date(2025, 8, 25))
+        fcc_enforcement.store(
+            warehouse,
+            fcc_enforcement._accept(
+                [fcc_enforcement._Candidate(filing["filing_id"], None, None, "x")],
+                document, 0, None, set(),
+            ),
+        )
+        return filing
+
+    def test_a_link_by_name_is_stated(self, loaded_warehouse):
+        filing = self._setup(loaded_warehouse)
+        basis = loaded_warehouse.resolve_provider(
+            company_norm=filing["business_name_norm"]
+        )["provider_enforcement_basis"]
+        assert "matched by RMD filing ID" in basis
+        assert "the carrier was linked to that filing by company name" in basis
+
+    def test_a_link_by_frn_needs_no_caveat(self, loaded_warehouse):
+        filing = self._setup(loaded_warehouse)
+        basis = loaded_warehouse.resolve_provider(frn=filing["frn"])[
+            "provider_enforcement_basis"
+        ]
+        assert "by company name" not in basis
+
+    def test_a_name_several_companies_share_says_how_many(self, loaded_warehouse):
+        filing = self._setup(loaded_warehouse)
+        loaded_warehouse.con.execute(
+            "INSERT INTO rmd_filings (filing_id, frn, business_name, business_name_norm) "
+            "VALUES ('RMD0999998', '0999999998', 'Same Name', ?)",
+            [filing["business_name_norm"]],
+        )
+        resolved = loaded_warehouse.resolve_provider(
+            company_norm=filing["business_name_norm"]
+        )
+        assert resolved["provider_same_name_filers"] == 2
+        assert "which 2 registered companies share" in resolved["provider_enforcement_basis"]

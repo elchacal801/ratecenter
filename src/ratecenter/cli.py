@@ -1170,7 +1170,7 @@ def _print_investigation_signals(report: dict) -> None:
         table.add_column("Numbers", justify="right")
         table.add_column("Members", style="dim")
         for s in signals[:25]:
-            style = "[red]" if s["signal"] == "shared_block" else ""
+            style = "[red]" if s["signal"] in ("shared_block", "provider_enforcement") else ""
             close = "[/]" if style else ""
             members = ", ".join(s["numbers"][:4])
             if len(s["numbers"]) > 4:
@@ -1209,6 +1209,17 @@ def _print_investigation_signals(report: dict) -> None:
                 p["provider_call_role"] or "-",
                 p["provider_resolution"] or "unresolved",
             )
+        console.print(table)
+        console.print()
+
+    enforcement = report.get("enforcement_providers") or []
+    if enforcement:
+        table = Table(title="Carriers With an FCC Enforcement Record", style="red")
+        table.add_column("Carrier")
+        table.add_column("Numbers", justify="right")
+        table.add_column("What is on record")
+        for e in enforcement:
+            table.add_row(e["carrier"] or e["provider"], str(e["number_count"]), e["basis"])
         console.print(table)
         console.print()
 

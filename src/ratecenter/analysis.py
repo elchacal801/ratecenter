@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 # center, where a shared rate center only means "same town".
 SIGNAL_WEIGHTS = {
     "shared_block": 10,
+    "provider_enforcement": 8,
+    # Removed once and registered again. Worth knowing, and half the weight,
+    # as in the per-number score.
+    "provider_reinstated": 4,
     "shared_ocn": 6,
     "shared_parent": 5,
     "shared_carrier": 4,
@@ -272,6 +276,7 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
         _base_cte(wh, targets_cte) + " SELECT * FROM resolved ORDER BY e164",
         list(params),
     )
+    enforcement = _attach_enforcement(wh, resolved)
 
     correlations = {
         "shared_block": _grouped(
@@ -320,10 +325,8 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
         list(params),
     )
 
-    # The RMD export has no government-action column, so an enforcement list
-    # cannot be built from it. The closest real signal it does carry is an
-    # incomplete STIR/SHAKEN attestation on a provider that carries gateway or
-    # intermediate traffic.
+    # An incomplete STIR/SHAKEN attestation on a provider that carries gateway
+    # or intermediate traffic.
     stir_gaps = wh.query(
         _base_cte(wh, targets_cte) + """
             SELECT business_name AS provider, implementation,
@@ -350,14 +353,14 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
     unresolved = [r["e164"] for r in resolved if r["ocn"] is None]
     no_provider = [r["e164"] for r in resolved if r["ocn"] and not r["legal_name"]]
 
-    signals = _rank_signals(correlations, foreign, stir_gaps)
+    signals = _rank_signals(correlations, foreign, stir_gaps, enforcement)
 
     return {
         "resolved_targets": resolved,
         "correlations": correlations,
         "foreign_providers": foreign,
         "stir_shaken_gaps": stir_gaps,
-        "enforcement_providers": [],
+        "enforcement_providers": enforcement,
         "distributions": distributions,
         "signals": signals,
         "coverage": {
@@ -370,14 +373,72 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
             "LATA is not published in the NANPA bulk files; it is only available "
             "from LocalCallingGuide over the network, so the LATA distribution is "
             "empty for warehouse-served investigations.",
-            "The FCC Robocall Mitigation Database export carries no "
-            "government-action/investigation column, so enforcement_providers is "
-            "always empty; stir_shaken_gaps is the closest signal the data supports.",
+            _enforcement_note(wh),
             "Providers are resolved from OCN through the normalized carrier name "
             "because this RMD export has no OCN column; an FRN-based match is only "
             "possible when a live Telcodata lookup supplied the FRN.",
         ],
     }
+
+
+_ENFORCEMENT_FIELDS = (
+    "provider_enforcement",
+    "provider_enforcement_basis",
+    "provider_enforcement_actions",
+    "provider_reinstated",
+)
+
+
+def _attach_enforcement(wh: Warehouse, resolved: list[dict]) -> list[dict]:
+    """Put what is on record against each carrier on its targets, and list it.
+
+    Resolved through the same call `enrich` makes, so a list and a lookup
+    cannot disagree about a carrier, and so a provider removed and gone from
+    every current table is still found: it is in no join above.
+    """
+    by_carrier: dict[tuple, list[dict]] = {}
+    for row in resolved:
+        row.update(dict.fromkeys(_ENFORCEMENT_FIELDS))
+        if row["ocn"]:
+            by_carrier.setdefault((row["ocn"], row["company_norm"]), []).append(row)
+
+    found: list[dict] = []
+    for (ocn, company_norm), rows in by_carrier.items():
+        provider = wh.resolve_provider(ocn=ocn, company_norm=company_norm)
+        if provider is None:
+            continue
+        for row in rows:
+            row.update({f: provider.get(f) for f in _ENFORCEMENT_FIELDS})
+        if provider.get("provider_enforcement") is not True:
+            continue
+        numbers = sorted({row["e164"] for row in rows})
+        found.append(
+            {
+                "provider": provider.get("provider_entity") or rows[0]["company"],
+                "carrier": rows[0]["company"],
+                "ocn": ocn,
+                "basis": provider["provider_enforcement_basis"],
+                "reinstated": bool(provider.get("provider_reinstated")),
+                "actions": provider.get("provider_enforcement_actions") or [],
+                "number_count": len(numbers),
+                "numbers": numbers,
+            }
+        )
+    found.sort(key=lambda f: (f["reinstated"], -f["number_count"], f["ocn"]))
+    return found
+
+
+def _enforcement_note(wh: Warehouse) -> str:
+    if wh.has_data("fcc_enforcement"):
+        return (
+            "enforcement_providers comes from published FCC orders and from providers "
+            "that left the Robocall Mitigation Database between observed exports. A "
+            "carrier is linked to its filing by company name; each basis says so."
+        )
+    return (
+        "No published FCC orders are loaded, so an empty enforcement_providers says "
+        "nothing about these carriers. Run `sync --source fcc_enforcement`."
+    )
 
 
 def _distribution(wh: Warehouse, targets_cte: str, params: list, column: str) -> dict:
@@ -392,9 +453,25 @@ def _distribution(wh: Warehouse, targets_cte: str, params: list, column: str) ->
     return {r["key"]: r["number_count"] for r in rows}
 
 
-def _rank_signals(correlations: dict, foreign: list[dict], stir_gaps: list[dict]) -> list[dict]:
+def _rank_signals(
+    correlations: dict,
+    foreign: list[dict],
+    stir_gaps: list[dict],
+    enforcement: list[dict] | None = None,
+) -> list[dict]:
     """Flatten every hit into one weighted, ranked list."""
     signals: list[dict] = []
+    for row in enforcement or []:
+        name = "provider_reinstated" if row["reinstated"] else "provider_enforcement"
+        signals.append(
+            {
+                "signal": name,
+                "weight": SIGNAL_WEIGHTS[name],
+                "key": f"{row['provider']}: {row['basis']}",
+                "number_count": row["number_count"],
+                "numbers": row["numbers"],
+            }
+        )
     for name, rows in correlations.items():
         for row in rows:
             signals.append(
@@ -577,7 +654,9 @@ def _build_warehouse_report(wh: Warehouse, targets: list[dict]) -> dict:
             "age_days": round(s.age_days, 1) if s.age_days is not None else None,
             "source_as_of": s.source_as_of,
         }
-        for s in wh.freshness(["nanpa_blocks", "nanpa_cocodes", "cnac_cocodes", "fcc_rmd", "fcc_499"])
+        for s in wh.freshness(
+            ["nanpa_blocks", "nanpa_cocodes", "cnac_cocodes", "fcc_rmd", "fcc_499", "fcc_enforcement"]
+        )
     }
 
     scored = {row["e164"]: _score_resolved(wh, row) for row in resolved}
@@ -606,6 +685,9 @@ def _build_warehouse_report(wh: Warehouse, targets: list[dict]) -> dict:
                 "provider_agent": r["dc_agent"],
                 "provider_stir_shaken": r["implementation"],
                 "provider_resolution": r["provider_resolution"],
+                "provider_enforcement": r["provider_enforcement"],
+                "provider_enforcement_basis": r["provider_enforcement_basis"],
+                "provider_reinstated": r["provider_reinstated"],
                 "rate_center": r["rate_center"],
                 "state": r["state"],
                 "block_status": r["status_desc"],
@@ -658,6 +740,10 @@ def _score_resolved(wh: Warehouse, row: dict) -> dict:
         provider_call_role=_call_role(row),
         provider_resolution=row.get("provider_resolution"),
         provider_stir_shaken=row.get("implementation"),
+        provider_enforcement=row.get("provider_enforcement"),
+        provider_enforcement_basis=row.get("provider_enforcement_basis"),
+        provider_enforcement_actions=row.get("provider_enforcement_actions") or [],
+        provider_reinstated=row.get("provider_reinstated"),
         fetched_at=datetime.now(UTC),
     )
     return score_record(record, warehouse=wh)
