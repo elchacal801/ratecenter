@@ -129,6 +129,34 @@ jobs:
           files=(*_Gaz_place_national.txt *_Gaz_cousubs_national.txt)
           ratecenter import-coords "${files[@]}"
 
+      - name: Reclaim the space earlier builds left behind
+        # Each build rewrites tables inside the file it was handed, and DuckDB
+        # keeps the freed blocks. A quarter of the second published file was
+        # empty space. A copy holds the same tables, rows and indexes.
+        run: |
+          python - <<'PY'
+          import os, duckdb
+          path = os.environ["RATECENTER_DB_PATH"]
+          con = duckdb.connect()
+          con.execute(f"ATTACH '{path}' AS built (READ_ONLY)")
+          con.execute(f"ATTACH '{path}.compact' AS compact")
+          con.execute("COPY FROM DATABASE built TO compact")
+          def shape(name):
+              tables = [t for (t,) in con.execute(
+                  "SELECT table_name FROM duckdb_tables() WHERE database_name = ? ORDER BY 1", [name]
+              ).fetchall()]
+              rows = {t: con.execute(f"SELECT count(*) FROM {name}.{t}").fetchone()[0] for t in tables}
+              indexes = con.execute(
+                  "SELECT count(*) FROM duckdb_indexes() WHERE database_name = ?", [name]
+              ).fetchone()[0]
+              return rows, indexes
+          assert shape("built") == shape("compact"), "the copy does not match the original"
+          con.close()
+          before = os.path.getsize(path)
+          os.replace(f"{path}.compact", path)
+          print(f"{before / 1e6:.0f} MB -> {os.path.getsize(path) / 1e6:.0f} MB")
+          PY
+
       - name: Report what landed
         # The CLI writes its tables to stderr, so that piping results to a file
         # stays clean. Without the redirect this file is empty, and GitHub

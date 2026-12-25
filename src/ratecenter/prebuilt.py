@@ -146,7 +146,7 @@ def _inspect(path: Path) -> dict:
         try:
             blocks = con.execute("SELECT count(*) FROM blocks").fetchone()[0]
             rows = con.execute(
-                "SELECT source, max(fetched_at), max(row_count) FROM sync_log "
+                "SELECT source, max(fetched_at), arg_max(row_count, fetched_at) FROM sync_log "
                 "WHERE status IN ('ok', 'unchanged') GROUP BY source ORDER BY source"
             ).fetchall()
         except duckdb.Error as exc:

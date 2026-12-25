@@ -71,6 +71,9 @@ this file says when it does.
   orders this ships with, 245 were registered again in December 2026. The
   removal still counts in `fraud_score`.
 
+- The `sync --prebuilt` summary showed the largest row count a dataset had
+  ever had rather than its latest.
+
 ### Added
 
 - **`sync --source ftc_complaints`**: the FTC Do Not Call complaint corpus,
