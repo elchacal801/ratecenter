@@ -114,7 +114,7 @@ ratecenter enrich -i candidates.txt --claimed-location "Denver, CO"
 ratecenter investigate -i targets.txt -o report.json
 ```
 
-Steps 1 to 3 are the whole setup, and on a measured run they produce a ~400 MB warehouse: 1.4M thousands-blocks, 205k prefixes, 11.4k RMD filings, 20.7k Form 499 filers, 1.8M complaints, 231k LCG prefixes, 1,363 enforcement rows. Everything after them is a local join.
+Steps 1 to 3 are the whole setup, and on a measured run they produce a ~400 MB warehouse: 1.4M thousands-blocks, 205k prefixes, 11.4k RMD filings, 20.7k Form 499 filers, 1.8M complaints, 231k LCG prefixes, 1,385 enforcement rows. Everything after them is a local join.
 
 If the crawl in step 2 is not an option, the Census gazetteer is the fallback — it reaches 78.2% of prefixes where the crawl reaches 99.9% of the in-service ones, and the two can both be loaded:
 
@@ -326,7 +326,7 @@ ratecenter discover-enforcement --classify llm --import
 
 A number that was never released answers **200 with a short HTML stub**, not 404, so a missing document is recognised by shape rather than by status — reading that stub as a document would file an error page as an enforcement order. A run of them ends the walk; a transport failure stops the walk with an error instead, because an outage must not be mistaken for the end of the year. A gateway error is retried first, and whatever was read before a walk stops is recorded, so the next one resumes there. When the year turns, `sync` finishes the one it was walking before starting the new one.
 
-Every document fetched is recorded in `enforcement_documents`, so the next run resumes rather than re-reading the year, and a decision about a document can be audited instead of repeated. `sync --source fcc_enforcement` walks too, since walking is free; `--no-discover` turns that off. What a walk during `sync` finds is imported only when every row carries an RMD filing ID or an FRN — the one thing no sentence carries. A document that merely mentions robocalls is recorded as seen and left for this command and a person to decide.
+Every document fetched is recorded in `enforcement_documents`, so the next run resumes rather than re-reading the year, and a decision about a document can be audited instead of repeated. `sync --source fcc_enforcement` walks too, since walking is free; `--no-discover` turns that off. What a walk during `sync` finds is imported only when the order's first sentence says it *removes* certifications, and then only the companies in its Appendix A, by filing ID. Being listed is not being sanctioned: DA 26-282 lists 35 companies the same way and directs them to correct their filings, and most did. Anything else is recorded as seen and left for this command and a person to decide.
 
 #### What the model does, and what it is not allowed to do
 

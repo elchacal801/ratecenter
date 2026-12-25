@@ -424,8 +424,9 @@ class TestEnforcementDiscoveryInSync:
         order = (
             "Federal Communications Commission DA 26-500\n"
             "ORDER  Released: June 2, 2026\n"
-            "The Enforcement Bureau removes the providers listed in Appendix A from "
-            "the Robocall Mitigation Database under section 64.6305.\n"
+            "1. By this Order, the Enforcement Bureau removes the certifications of "
+            "the six companies identified in Appendix A from the Robocall Mitigation "
+            "Database.\n"
             "APPENDIX A\n"
             "RMD0090001 Alpha Voice LLC\nRMD0090002 Beta Telecom Inc\n"
             "RMD0090003 Gamma Networks\nRMD0090004 Delta Comms LLC\n"

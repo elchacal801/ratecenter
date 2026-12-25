@@ -33,11 +33,17 @@ this file says when it does.
   providers.** The walk for newly released documents imported anything that
   mentioned robocalls. Read against 2026, one document yielded six
   "providers" that were section headings (`Disclaimer of Warranties`,
-  `Limitation of Liability`), and another aborted the whole dataset. A
-  discovered document is now imported only when every row carries an RMD
-  filing ID or an FRN; anything else stays recorded for review with
-  `discover-enforcement`. If you synced `fcc_enforcement` with discovery on
-  0.3.0 or 0.4.0, check for rows with `action = 'other'` and no identifier.
+  `Limitation of Liability`), and another aborted the whole dataset. A third,
+  DA 26-282, lists 35 companies by filing ID and orders them to correct their
+  filings; importing it marked 20 companies that did so, and are registered
+  still, as sanctioned. A discovered document is now imported only when its
+  first sentence says it removes certifications, and then only the companies
+  in its Appendix A, each with an exact identifier. Anything else stays
+  recorded for review with `discover-enforcement`. The next
+  `sync --source fcc_enforcement` drops rows imported the old way.
+- **Two 2026 removal orders are in the manifest**: DA 26-872 (14 companies)
+  and DA 26-1226 (8). Their text puts each name on the line below its ID,
+  which the extractor now reads, so the companies are named.
 
 - **`fcc_complaints` stopped downloading in December 2026.** The export it
   read was retired by the publisher's platform and answers 410 Gone. It now
