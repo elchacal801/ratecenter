@@ -50,6 +50,14 @@ this file says when it does.
   The failure says so and gives the fix: save the file in a browser and load
   it with `sync --source fcc_499 --from-file`. Filers already in the warehouse
   are kept.
+- **One `503` threw away an entire enforcement walk.** Nothing read before the
+  error was recorded, so each `sync` started the year again. Gateway errors
+  are retried, and a walk that still stops keeps what it read and resumes
+  there. `discover-enforcement` does the same and exits 1, where it used to
+  end in a traceback.
+- **Documents released between the last walk of a year and 1 January were
+  never read**, because the walk followed the calendar to the new year's
+  numbering. `sync` now finishes the year it was walking first.
 
 ### Added
 

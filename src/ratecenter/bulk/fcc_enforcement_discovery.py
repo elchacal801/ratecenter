@@ -136,18 +136,32 @@ def document_id(prefix: str, year: int, number: int) -> str:
     return f"{prefix}-{year % 100:02d}-{number}"
 
 
+# A gateway saying "not now". Over the thousand-odd requests a year takes, one
+# of these is likely, and it says nothing about the document asked for.
+_TRANSIENT = frozenset({429, 502, 503, 504})
+RETRY_DELAYS = (5.0, 15.0, 45.0)
+
+
 async def fetch_document(client: httpx.AsyncClient, doc_id: str) -> str | None:
     """The document's text, or None if that number has not been released.
 
     A transport failure is not a missing document and is not silently treated
     as one: it raises, so a walk cannot mistake an outage for the end of the
-    year.
+    year. A gateway error is waited out first, because it usually passes.
     """
     url = text_url_for(doc_id)
-    try:
-        resp = await fetch(client, url)
-    except Exception as exc:
-        raise BulkFetchError(NAME, f"{doc_id}: {exc}") from exc
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            resp = await fetch(client, url)
+            break
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status not in _TRANSIENT or delay is None:
+                raise BulkFetchError(NAME, f"{doc_id}: {exc}") from exc
+            logger.info("%s: %s answered %d, retrying in %.0fs", NAME, doc_id, status, delay)
+            await asyncio.sleep(delay)
+        except Exception as exc:
+            raise BulkFetchError(NAME, f"{doc_id}: {exc}") from exc
     if is_missing_document(resp.content):
         return None
     return resp.text
@@ -168,6 +182,10 @@ async def walk(
     Stops after `max_misses` consecutive unreleased numbers, or once `limit`
     documents have been fetched. Everything fetched is reported; only what the
     keyword pass matches is marked relevant.
+
+    `on_progress` receives each document as it is read. A caller that wants to
+    keep what was read before a failure collects them there, because a walk
+    that raises returns nothing.
     """
     if prefix not in PREFIXES:
         raise ValueError(f"unknown document prefix {prefix!r}; expected one of {PREFIXES}")

@@ -130,7 +130,15 @@ jobs:
           ratecenter import-coords "${files[@]}"
 
       - name: Report what landed
-        run: ratecenter config | tee warehouse-report.txt
+        # The CLI writes its tables to stderr, so that piping results to a file
+        # stays clean. Without the redirect this file is empty, and GitHub
+        # refuses an empty release asset.
+        shell: bash # with pipefail
+        env:
+          COLUMNS: "140"
+        run: |
+          ratecenter config 2>&1 | tee warehouse-report.txt
+          test -s warehouse-report.txt
 
       - name: Refuse to publish a warehouse with no block data
         run: |

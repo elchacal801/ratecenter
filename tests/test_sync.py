@@ -328,6 +328,84 @@ class TestEnforcementDiscoveryInSync:
     money is spent only when asked for by `discover-enforcement --classify llm`.
     """
 
+    @pytest.fixture(autouse=True)
+    def in_2026(self, monkeypatch):
+        # The documents mocked here are numbered DA-26-. Read off the clock,
+        # these tests would start failing on the first of January.
+        from ratecenter.bulk import fcc_enforcement
+        from ratecenter.bulk import fcc_enforcement_discovery as disc
+
+        monkeypatch.setattr(fcc_enforcement, "_current_year", lambda: 2026)
+        monkeypatch.setattr(disc, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(disc, "RETRY_DELAYS", (0, 0, 0))
+
+    def _walked(self, warehouse, year: int, number: int) -> None:
+        warehouse.record_enforcement_document({
+            "document_id": f"DA-{year % 100}-{number}", "prefix": "DA", "year": year,
+            "number": number, "url": "u", "matched_keywords": None,
+            "classification": "unclassified", "action": None, "action_date": None,
+            "confidence": None, "reasoning": None, "basis": "keywords",
+            "recipients_found": 0, "rows_imported": 0, "status": "not_relevant",
+            "found_at": None,
+        })
+
+    @respx.mock
+    async def test_a_walk_that_breaks_keeps_what_it_had_read(self, warehouse):
+        # Read live: a 503 at document 193 threw away the 192 before it, so
+        # every later sync would have started the year again.
+        from ratecenter.bulk import fcc_enforcement_discovery as disc
+
+        mock_all(respx.mock)
+        mock_manifest_documents(respx.mock)
+        for n in (1, 2, 3):
+            respx.mock.get(disc.text_url_for(f"DA-26-{n}")).mock(
+                return_value=httpx.Response(200, text=f"DA 26-{n}\nA broadcast licence.\n")
+            )
+        respx.mock.get(disc.text_url_for("DA-26-4")).mock(return_value=httpx.Response(503))
+
+        outcomes = await sync_datasets(warehouse, ["fcc_enforcement"], discover=True)
+
+        assert outcomes[0].status == "ok"
+        assert warehouse.last_enforcement_document("DA", 2026) == 3
+
+    @respx.mock
+    async def test_january_finishes_the_year_that_was_being_walked(
+        self, warehouse, monkeypatch
+    ):
+        from ratecenter.bulk import fcc_enforcement
+        from ratecenter.bulk import fcc_enforcement_discovery as disc
+
+        monkeypatch.setattr(fcc_enforcement, "_current_year", lambda: 2027)
+        mock_all(respx.mock)
+        mock_manifest_documents(respx.mock)
+        self._walked(warehouse, 2026, 1300)
+        for doc in ("DA-26-1301", "DA-27-1"):
+            respx.mock.get(disc.text_url_for(doc)).mock(
+                return_value=httpx.Response(200, text=f"{doc}\nA broadcast licence.\n")
+            )
+        respx.mock.get(url__startswith="https://docs.fcc.gov/").mock(
+            return_value=httpx.Response(200, content=b"<!DOCTYPE HTML><html></html>")
+        )
+
+        await sync_datasets(warehouse, ["fcc_enforcement"], discover=True)
+
+        assert warehouse.last_enforcement_document("DA", 2026) == 1301
+        assert warehouse.last_enforcement_document("DA", 2027) == 1
+
+    @respx.mock
+    async def test_a_year_nobody_walked_is_not_started(self, warehouse):
+        # A fresh warehouse begins with this year, not last year as well.
+        mock_all(respx.mock)
+        mock_manifest_documents(respx.mock)
+        earlier = respx.mock.get(
+            url__startswith="https://docs.fcc.gov/public/attachments/DA-25-1A1"
+        )
+        respx.mock.get(url__startswith="https://docs.fcc.gov/").mock(
+            return_value=httpx.Response(200, content=b"<!DOCTYPE HTML><html></html>")
+        )
+        await sync_datasets(warehouse, ["fcc_enforcement"], discover=True)
+        assert earlier.call_count == 0
+
     @respx.mock
     async def test_a_new_document_mentioning_robocalls_is_read(self, warehouse):
         from ratecenter.bulk import fcc_enforcement_discovery as disc
