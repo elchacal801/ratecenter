@@ -43,6 +43,7 @@ from ratecenter.enricher import (
     enrich_batch,
     parse_phone,
 )
+from ratecenter.exceptions import BulkFetchError
 from ratecenter.graph import build_graph, write_graph
 from ratecenter.http_client import create_client
 from ratecenter.llm import client_from_config as llm_client_from_config
@@ -670,6 +671,7 @@ def discover_enforcement(
 
     async def run() -> dict:
         found: list = []
+        stopped: str | None = None
         with Warehouse(resolved_db) as wh:
             first = start
             if first is None:
@@ -680,9 +682,14 @@ def discover_enforcement(
                 f"{first}, classification: {classify}"
             )
             async with create_client() as client:
-                found = await discovery.walk(
-                    client, prefix=prefix, year=resolved_year, start=first, limit=limit
-                )
+                try:
+                    await discovery.walk(
+                        client, prefix=prefix, year=resolved_year, start=first,
+                        limit=limit, on_progress=found.append,
+                    )
+                except BulkFetchError as exc:
+                    # Everything read before this is still worth recording.
+                    stopped = str(exc)
                 relevant = [c for c in found if c.is_relevant]
                 imported = 0
                 for candidate in relevant:
@@ -716,7 +723,7 @@ def discover_enforcement(
                 for candidate in found:
                     if candidate not in relevant:
                         discovery.record(wh, candidate, status="not_relevant")
-        return {"found": found, "imported": imported}
+        return {"found": found, "imported": imported, "stopped": stopped}
 
     result = asyncio.run(run())
     found = result["found"]
@@ -757,6 +764,12 @@ def discover_enforcement(
             "[dim]Nothing was imported. Re-run with --import to load what "
             "classification confirms.[/]"
         )
+    if result["stopped"]:
+        console.print(
+            f"\n[red]The walk stopped early: {result['stopped']}[/]\n"
+            "What was read is recorded; run the same command again to resume."
+        )
+        raise typer.Exit(1)
 
 
 @app.command("import-enforcement")

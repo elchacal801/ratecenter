@@ -83,6 +83,7 @@ def mock_docs(router, documents: dict[str, str]):
 @pytest.fixture(autouse=True)
 def no_delay(monkeypatch):
     monkeypatch.setattr(disc, "REQUEST_DELAY", 0)
+    monkeypatch.setattr(disc, "RETRY_DELAYS", (0, 0, 0))
 
 
 class TestMissingDocumentDetection:
@@ -160,6 +161,38 @@ class TestWalk:
         async with httpx.AsyncClient() as client:
             with pytest.raises(BulkFetchError, match="DA-26-101"):
                 await disc.walk(client, prefix="DA", year=2026, start=101)
+
+    @respx.mock
+    async def test_a_gateway_error_that_passes_does_not_end_the_walk(self):
+        # Read live: one 503 at DA 26-193 ended a walk of the whole year. The
+        # document answered 200 when asked again.
+        respx.mock.get(disc.text_url_for("DA-26-101")).mock(
+            side_effect=[httpx.Response(503), httpx.Response(200, text=REMOVAL_ORDER)]
+        )
+        mock_docs(respx.mock, {"DA-26-102": CEASE_AND_DESIST})
+        async with httpx.AsyncClient() as client:
+            found = await disc.walk(client, prefix="DA", year=2026, start=101, max_misses=3)
+        assert [c.document_id for c in found] == ["DA-26-101", "DA-26-102"]
+
+    @respx.mock
+    async def test_a_gateway_error_that_stays_raises(self):
+        route = respx.mock.get(disc.text_url_for("DA-26-101")).mock(
+            return_value=httpx.Response(503)
+        )
+        async with httpx.AsyncClient() as client:
+            with pytest.raises(BulkFetchError, match="DA-26-101"):
+                await disc.walk(client, prefix="DA", year=2026, start=101)
+        assert route.call_count == len(disc.RETRY_DELAYS) + 1
+
+    @respx.mock
+    async def test_a_refusal_is_not_retried(self):
+        route = respx.mock.get(disc.text_url_for("DA-26-101")).mock(
+            return_value=httpx.Response(403)
+        )
+        async with httpx.AsyncClient() as client:
+            with pytest.raises(BulkFetchError):
+                await disc.walk(client, prefix="DA", year=2026, start=101)
+        assert route.call_count == 1
 
     @respx.mock
     async def test_limit_caps_the_number_of_requests(self):
@@ -394,6 +427,18 @@ class TestCommand:
     def test_an_unknown_classifier_is_refused(self, tmp_path):
         result = self._run(["--classify", "magic"], tmp_path)
         assert result.exit_code == 2
+
+    @respx.mock
+    def test_a_walk_that_stops_early_keeps_what_it_read_and_says_so(self, tmp_path):
+        from ratecenter.warehouse import Warehouse
+
+        respx.mock.get(disc.text_url_for("DA-26-102")).mock(return_value=httpx.Response(503))
+        mock_docs(respx.mock, {"DA-26-101": REMOVAL_ORDER})
+        result = self._run(["--year", "2026", "--from", "101"], tmp_path)
+        assert result.exit_code == 1
+        assert "stopped early" in result.output
+        with Warehouse(tmp_path / "t.duckdb") as wh:
+            assert wh.last_enforcement_document("DA", 2026) == 101
 
     @respx.mock
     def test_a_keyword_walk_records_what_it_found(self, tmp_path):

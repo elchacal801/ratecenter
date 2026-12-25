@@ -662,6 +662,10 @@ async def resolve_url(client) -> str:
 ACCEPTS_CONTEXT = True
 
 
+def _current_year() -> int:
+    return datetime.now(UTC).year
+
+
 async def fetch_payload(client, url: str, *, warehouse=None, discover: bool = False) -> Payload:
     """Download every manifest document, and anything new worth reading.
 
@@ -685,16 +689,29 @@ async def fetch_payload(client, url: str, *, warehouse=None, discover: bool = Fa
     if discover and warehouse is not None:
         from ratecenter.bulk import fcc_enforcement_discovery as discovery
 
-        year = datetime.now(UTC).year
-        last = warehouse.last_enforcement_document("DA", year)
+        year = _current_year()
+        found: list = []
         try:
-            found = await discovery.walk(
-                client, prefix="DA", year=year, start=last + 1 if last else 1,
-            )
+            # Numbering restarts each January. A year that was being walked is
+            # finished first, or whatever was released after its last walk
+            # would never be read by anyone.
+            for walked in (year - 1, year):
+                last = warehouse.last_enforcement_document("DA", walked)
+                if walked == year or last:
+                    await discovery.walk(
+                        client, prefix="DA", year=walked, start=last + 1,
+                        on_progress=found.append,
+                    )
         except Exception as exc:
-            # Discovery failing must not cost the manifest documents.
-            logger.warning("%s: discovery walk failed (%s), continuing", NAME, exc)
-            found = []
+            # Discovery failing must not cost the manifest documents, and must
+            # not cost the walk either: what was read before it stopped is
+            # recorded below, so the next sync resumes there instead of
+            # starting the year again and meeting the same odds.
+            logger.warning(
+                "%s: discovery walk stopped after %d document(s), the next sync "
+                "resumes from there (%s)",
+                NAME, len(found), exc,
+            )
         for candidate in found:
             discovery.record(
                 warehouse, candidate,
