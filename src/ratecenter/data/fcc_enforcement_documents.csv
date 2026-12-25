@@ -44,6 +44,13 @@
 # rather than papered over: DA-25-737 and the 25 Aug 2025 press release both
 # describe the 6 Aug action as removing 185 providers, while DA-25-694's
 # Appendix A lists 137 entries in the text and in the PDF alike.
+# The two 2026 orders were read before being added. Each removes companies an
+# earlier order had directed to correct their filings: DA-26-872 takes 14 of
+# the 35 listed in DA-26-282, and DA-26-1226 takes 8 of the 9 in DA-26-873.
+# Those earlier orders are deliberately absent. They sanction nobody, and most
+# of the companies in the first corrected their filings and remain registered.
 document_id,action,action_date,title,url,expected_rows,notes
 DA-25-694,removal,2025-08-06,Robocall Mitigation Database Filers - RMD certifications removed,,,https://www.fcc.gov/document/fcc-removes-non-compliant-providers-robocall-database
 DA-25-737,removal,2025-08-25,Robocall Mitigation Database removals - second and larger tranche,,,https://docs.fcc.gov/public/attachments/DA-25-737A1.txt
+DA-26-872,removal,2026-09-02,Robocall Mitigation Database removals - 14 of the 35 companies in DA 26-282,,14,https://docs.fcc.gov/public/attachments/DA-26-872A1.txt
+DA-26-1226,removal,2026-11-13,Robocall Mitigation Database removals - failure to respond to tracebacks,,8,https://docs.fcc.gov/public/attachments/DA-26-1226A1.txt

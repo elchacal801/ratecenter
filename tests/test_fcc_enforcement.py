@@ -12,6 +12,8 @@ understand must raise rather than import three rows.
 """
 
 import io
+from datetime import date
+from pathlib import Path
 
 import pytest
 from reportlab.lib.pagesizes import LETTER
@@ -794,3 +796,99 @@ class TestEscalationTrail:
         )["provider_enforcement_actions"]
         assert len(actions) == 2
         assert {a["document_id"] for a in actions} == {"DA-25-694", "CND-2023-02-15"}
+
+
+class TestListedIsNotSanctioned:
+    """The same appendix, under the same filing IDs, in two kinds of order.
+
+    DA 26-282 directs 35 companies to correct their filings. DA 26-872 removes
+    the 14 that did not. The first published warehouse carried both, and
+    marked twenty companies the FCC still lists as subject to enforcement.
+    """
+
+    ENFORCEMENT = Path(__file__).parent / "fixtures" / "enforcement"
+
+    def _discovered(self, name: str) -> list[dict]:
+        content = (self.ENFORCEMENT / f"{name}A1.txt").read_bytes()
+        document = fcc_enforcement.Document(name, "other", None)
+        return fcc_enforcement._rows_from_discovered(content, document, is_text=True)
+
+    def test_an_order_to_correct_a_filing_imports_nobody(self):
+        assert self._discovered("DA-26-282") == []
+
+    @pytest.mark.parametrize(
+        ("name", "count", "released", "one_of_them"),
+        [
+            ("DA-26-872", 14, date(2026, 9, 2), "Skycom Healthcare"),
+            ("DA-26-1226", 8, date(2026, 11, 13), "Scissortail Communications, LLC"),
+        ],
+    )
+    def test_a_removal_order_imports_everyone_with_a_name_and_a_date(
+        self, name, count, released, one_of_them
+    ):
+        rows = self._discovered(name)
+        assert len(rows) == count
+        assert {r["action"] for r in rows} == {"removal"}
+        assert {r["action_date"] for r in rows} == {released}
+        assert all(r["rmd_id"] and r["company"] for r in rows)
+        assert one_of_them in {r["company"] for r in rows}
+
+    @pytest.mark.parametrize(("name", "count"), [("DA-26-872", 14), ("DA-26-1226", 8)])
+    def test_the_manifest_reads_the_same_orders_whole(self, name, count):
+        # Read end to end, so companies discussed in the body are met there
+        # first, without a name. The appendix entry has to win.
+        document = next(
+            d for d in fcc_enforcement.read_manifest() if d.document_id == name
+        )
+        content = (self.ENFORCEMENT / f"{name}A1.txt").read_bytes()
+        rows = fcc_enforcement.parse_document(content, document, is_text=True)
+        assert len(rows) == count == document.expected_rows
+        assert all(r["company"] for r in rows)
+
+    def test_a_company_mentioned_outside_the_appendix_is_not_imported(self):
+        text = (self.ENFORCEMENT / "DA-26-872A1.txt").read_text(encoding="utf-8")
+        marker = "2. \u201cStopping illegal robocalls"
+        assert text.count(marker) == 1
+        text = text.replace(marker, "See Bystander Telecom, No. RMD0099999.\n" + marker)
+        rows = fcc_enforcement._rows_from_discovered(
+            text.encode(), fcc_enforcement.Document("DA-26-872", "other", None), is_text=True
+        )
+        assert len(rows) == 14
+        assert "RMD0099999" not in {r["rmd_id"] for r in rows}
+
+    def test_a_name_is_not_borrowed_where_ids_do_not_stand_alone(self):
+        # DA 25-694 ends with three IDs the order gives no name for.
+        document = next(
+            d for d in fcc_enforcement.read_manifest() if d.document_id == "DA-25-694"
+        )
+        content = (self.ENFORCEMENT / "DA-25-694A1.txt").read_bytes()
+        rows = fcc_enforcement.parse_document(content, document, is_text=True)
+        assert sum(1 for r in rows if r["company"] is None) == 3
+
+    def _walked(self, warehouse, document_id: str, classification: str) -> None:
+        warehouse.record_enforcement_document({
+            "document_id": document_id, "prefix": "DA", "year": 2026,
+            "number": int(document_id.rsplit("-", 1)[1]), "url": "u",
+            "matched_keywords": "robocall", "classification": classification,
+            "action": None, "action_date": None, "confidence": None, "reasoning": None,
+            "basis": "keywords", "recipients_found": 0, "rows_imported": 0,
+            "status": "seen", "found_at": None,
+        })
+        document = fcc_enforcement.Document(document_id, "other", None)
+        rows = fcc_enforcement._accept(
+            [fcc_enforcement._Candidate("RMD0002196", None, "Panobit, LLC", "x")],
+            document, 0, None, set(),
+        )
+        fcc_enforcement.store(warehouse, rows)
+
+    def test_rows_an_earlier_version_imported_unread_are_dropped(self, warehouse):
+        # A walked document is never fetched again, so nothing else would
+        # correct these, and the published warehouse would carry them forward.
+        self._walked(warehouse, "DA-26-282", "unclassified")
+        # Confirmed by classification: somebody asked for this one.
+        self._walked(warehouse, "DA-26-999", "enforcement")
+
+        fcc_enforcement._forget_unread_imports(warehouse)
+
+        left = warehouse.query("SELECT DISTINCT document_id FROM fcc_enforcement")
+        assert [r["document_id"] for r in left] == ["DA-26-999"]

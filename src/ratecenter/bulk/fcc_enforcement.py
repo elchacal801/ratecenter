@@ -29,7 +29,7 @@ from __future__ import annotations
 import io
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -315,6 +315,20 @@ def _has_index_column(lines: list[str]) -> bool:
     return consecutive >= _INDEX_MONOTONIC * (len(numbers) - 1)
 
 
+_BARE_RMD_ID = re.compile(r"^\s*RMD\d{6,8}\s*$", re.I)
+
+
+def _is_stacked(lines: list[str]) -> bool:
+    """Whether table cells were written one to a line, ID above name.
+
+    The 2026 orders are rendered this way. Decided by most IDs standing alone:
+    DA 25-694 ends with three that stand alone because the order names nobody
+    for them, and borrowing the line below would invent a provider.
+    """
+    keyed = [line for line in lines if _RMD_ID.search(line)]
+    return bool(keyed) and 2 * sum(1 for k in keyed if _BARE_RMD_ID.match(k)) > len(keyed)
+
+
 def _rows_from_lines(text: str) -> list[_Candidate]:
     """Candidates from free text: identifier rows, numbered lists, columns."""
     lines = [
@@ -322,9 +336,10 @@ def _rows_from_lines(text: str) -> list[_Candidate]:
         if line.strip() and not _BOILERPLATE.match(line)
     ]
     indexed = _has_index_column(lines)
+    stacked = _is_stacked(lines)
     found: list[_Candidate] = []
 
-    for line in lines:
+    for position, line in enumerate(lines):
         rmd_id, frn = _identifiers(line)
         numbered = _NUMBERED.match(line)
         bare = _LEADING_NUMBER.match(line) if indexed else None
@@ -339,6 +354,10 @@ def _rows_from_lines(text: str) -> list[_Candidate]:
             continue
 
         name = _clean_name(raw, has_identifier=bool(rmd_id or frn))
+        if stacked and name is None and _BARE_RMD_ID.match(line):
+            below = lines[position + 1] if position + 1 < len(lines) else ""
+            if not any(_identifiers(below)):
+                name = _clean_name(below, has_identifier=True)
         # An identifier with no name is still a real entry: the DA 25-694
         # appendix ends with several. Recording the ID with a null company is
         # right; dropping the row would understate the order.
@@ -441,7 +460,10 @@ def parse_text(text: str, document: Document) -> list[dict]:
     if not text.strip():
         raise BulkSchemaError(NAME, f"{document.document_id}: file is empty")
     now = datetime.now(UTC).replace(tzinfo=None)
-    rows = _accept(_rows_from_lines(text), document, 0, now, set())
+    # A provider discussed in the body is met there first, without a name. The
+    # appendix entry that names it has to win, so named candidates go first.
+    candidates = sorted(_rows_from_lines(text), key=lambda c: c.company is None)
+    rows = _accept(candidates, document, 0, now, set())
     _check_yield(rows, document, pages=1)
     return rows
 
@@ -752,38 +774,102 @@ async def fetch_payload(client, url: str, *, warehouse=None, discover: bool = Fa
 _SEPARATOR = b"\n<!--fcc-enforcement-boundary-->\n"
 
 
+# What a removal order says it does, in its first sentence. Every one read so
+# far -- DA 25-694, 25-737, 26-872, 26-1226 -- opens this way. An order to show
+# cause lists its companies in the same appendix, under the same filing IDs,
+# and opens "directs the thirty-five companies ... to cure the deficiencies":
+# only the verb tells them apart.
+_REMOVES = re.compile(
+    r"\bBy this Order\b[^.]{0,200}?\bremoves the "
+    r"(?:Robocall Mitigation Database \(RMD\) )?certifications of\b"
+)
+_RELEASED = re.compile(r"\bReleased:\s*([A-Z][a-z]+ \d{1,2}, \d{4})")
+_APPENDIX_HEADING = re.compile(r"^\s*APPENDIX\s+([A-Z])\s*$", re.I | re.M)
+
+
+def _appendix(text: str) -> str | None:
+    """The body of Appendix A, or None when no such heading stands alone."""
+    headings = list(_APPENDIX_HEADING.finditer(text))
+    for n, heading in enumerate(headings):
+        if heading.group(1).upper() == "A":
+            end = headings[n + 1].start() if n + 1 < len(headings) else len(text)
+            return text[heading.end():end]
+    return None
+
+
 def _rows_from_discovered(content: bytes, document: Document, *, is_text: bool) -> list[dict]:
-    """Rows from a document the walk found, or none if it is not plainly a list.
+    """Rows from a removal order the walk found, or none if it is not one.
 
     A manifest document was put there by a person who read it, so a layout
     the extractor cannot read is a hard failure. A discovered document got
-    here because it contains the word "robocall", which most documents that
-    do so are not provider lists: read live against 2026, one such document
-    aborted the whole dataset and another yielded six "providers" out of its
-    prose.
+    here because it contains the word "robocall", and being listed in one is
+    not the same as being sanctioned by it. Read live against 2026: DA 26-282
+    lists 35 companies by filing ID and orders them to correct their filings.
+    Fourteen were later removed. Twenty corrected them and are registered
+    still, and importing the list marked every one of them as sanctioned.
 
-    So a discovered document is imported only when every row carries an exact
-    identifier -- an RMD filing ID or an FRN, which no sentence does. Anything
-    else stays recorded as seen, for `discover-enforcement` and a person to
-    decide. A wrong provider in this table is worse than a missing one.
+    So three things have to hold: the order says in its first sentence that it
+    removes certifications, the companies are in Appendix A rather than
+    mentioned along the way, and every one carries an exact identifier.
+    Anything else stays recorded as seen, for `discover-enforcement` and a
+    person to decide. A wrong provider in this table is worse than a missing
+    one.
     """
-    try:
-        rows = parse_document(content, document, is_text=is_text)
-    except BulkSchemaError as exc:
-        logger.info(
-            "%s: %s mentions robocalls but is not a provider list (%s); left for review",
-            NAME, document.document_id, exc.message.split(":", 1)[-1].strip()[:80],
-        )
+    def leave(reason: str) -> list[dict]:
+        logger.info("%s: %s left for review: %s", NAME, document.document_id, reason)
         return []
+
+    if not is_text:
+        return leave("not the text rendering")
+    # Table cells are separated by a bare carriage return in these files, so it
+    # is a line break here and not half of one.
+    text = "\n".join(content.decode("utf-8", errors="replace").splitlines())
+    flat = re.sub(r"\s+", " ", text)
+    if not _REMOVES.search(flat):
+        return leave("mentions robocalls but does not say it removes certifications")
+    released = _RELEASED.search(flat)
+    if not released:
+        return leave("no release date")
+    listed = _appendix(text)
+    if listed is None:
+        return leave("no Appendix A")
+
+    order = replace(
+        document,
+        action="removal",
+        action_date=datetime.strptime(released.group(1), "%B %d, %Y").date(),
+        title="Robocall Mitigation Database certifications removed",
+    )
+    try:
+        rows = parse_text(listed, order)
+    except BulkSchemaError as exc:
+        return leave(exc.message.split(":", 1)[-1].strip()[:80])
     unidentified = [r for r in rows if not (r.get("rmd_id") or r.get("frn"))]
     if unidentified:
-        logger.info(
-            "%s: %s yielded %d row(s) without an RMD ID or FRN, so none were imported; "
-            "review it with discover-enforcement",
-            NAME, document.document_id, len(unidentified),
-        )
-        return []
+        return leave(f"{len(unidentified)} row(s) without an RMD ID or FRN")
     return rows
+
+
+def _forget_unread_imports(wh) -> None:
+    """Drop rows an earlier version imported from a walk without reading them.
+
+    They are marked `other` against a document nobody classified. A document
+    already walked is not fetched again, so nothing else would ever correct
+    them, and a published warehouse would carry them forward every week.
+    """
+    where = (
+        f"FROM {TABLE} WHERE action = 'other' AND document_id IN ("
+        "SELECT document_id FROM enforcement_documents "
+        "WHERE classification = 'unclassified')"
+    )
+    stale = wh.con.execute(f"SELECT count(*) {where}").fetchone()[0]
+    if stale:
+        wh.con.execute(f"DELETE {where}")
+        logger.warning(
+            "%s: removed %d row(s) an earlier version imported from documents "
+            "it had not established were removals",
+            NAME, stale,
+        )
 
 
 def load(wh, payload: Payload, *, dry_run: bool = False) -> LoadResult:
@@ -820,6 +906,7 @@ def load(wh, payload: Payload, *, dry_run: bool = False) -> LoadResult:
             rows = parse_document(content, document, is_text=is_text)
         total += len(rows) if dry_run else store(wh, rows)
     if not dry_run:
+        _forget_unread_imports(wh)
         # The shipped letter list rides along: it is the only record of the
         # cease-and-desist actions, and it needs no network.
         total += load_cease_and_desist(wh)["rows"]
