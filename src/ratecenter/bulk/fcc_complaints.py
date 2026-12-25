@@ -36,7 +36,17 @@ logger = logging.getLogger(__name__)
 NAME = "fcc_complaints"
 TABLE = "fcc_complaints"
 DATASET_ID = "vakf-fz8e"
-URL = f"https://opendata.fcc.gov/api/views/{DATASET_ID}/rows.csv?accessType=DOWNLOAD"
+# The SODA resource endpoint. The export this used to read
+# (`/api/views/<id>/rows.csv?accessType=DOWNLOAD`) was retired by the platform
+# in December 2026 and answers 410 Gone. The resource endpoint returns 1,000
+# rows unless told otherwise, so the limit is explicit and far above the
+# dataset; `load` refuses a file that comes back exactly that long, because
+# that is a truncated answer and not a dataset that happens to be round.
+ROW_LIMIT = 20_000_000
+URL = (
+    f"https://opendata.fcc.gov/resource/{DATASET_ID}.csv"
+    f"?$limit={ROW_LIMIT}&$order=id"
+)
 DELIMITER = ","
 
 SPECS = [
@@ -109,6 +119,22 @@ def load(wh: Warehouse, payload: Payload, *, dry_run: bool = False) -> LoadResul
         path.write_bytes(payload.content)
         rows = wh.load_delimited(
             TABLE, path, exprs, field_count=len(headers), delimiter=DELIMITER
+        )
+
+    if rows >= ROW_LIMIT:
+        raise BulkSchemaError(
+            NAME,
+            f"exactly {rows:,} rows came back, which is the request's own limit: "
+            "the dataset has outgrown ROW_LIMIT and this is a truncated copy",
+        )
+    undated = wh.con.execute(
+        f"SELECT count(*) FROM {TABLE} WHERE issue_date IS NULL"
+    ).fetchone()[0]
+    if rows and undated > rows * 0.5:
+        raise BulkSchemaError(
+            NAME,
+            f"{undated:,} of {rows:,} complaints have no readable issue date; "
+            "the publisher has changed its date format",
         )
 
     usable = wh.con.execute(

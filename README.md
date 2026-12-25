@@ -790,6 +790,15 @@ Or use a `.env` file — see [.env.example](.env.example) for the template.
   works around it by walking document numbers instead of reading an index,
   which finds new documents but cannot tell you the FCC published one — there
   is no feed to watch.
+- **Form 499 has to be loaded by hand.** `apps.fcc.gov` refuses automated
+  clients, as `www.fcc.gov` does, so `sync` reports `fcc_499` as failed and
+  keeps whatever filers the warehouse already holds. Save "Excel Dump of all
+  499 filings" from the [filer page](https://apps.fcc.gov/cgb/form499/499a.cfm)
+  in a browser and run `ratecenter sync --source fcc_499 --from-file
+  RegistrationData.xlsx`. Without it, a provider still resolves through the
+  Robocall Mitigation Database, but its holding company and agent do not. The
+  published warehouse carries Form 499 only as fresh as the last time someone
+  loaded it this way.
 - **`provider_enforcement` needs two RMD exports** before a disappearance can be
   detected. Until then it reports uncollected, never clean; `config` prints the
   snapshot count. Published orders fill the gap backwards.

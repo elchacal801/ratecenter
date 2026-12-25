@@ -39,6 +39,18 @@ this file says when it does.
   `discover-enforcement`. If you synced `fcc_enforcement` with discovery on
   0.3.0 or 0.4.0, check for rows with `action = 'other'` and no identifier.
 
+- **`fcc_complaints` stopped downloading in December 2026.** The export it
+  read was retired by the publisher's platform and answers 410 Gone. It now
+  reads the resource endpoint, which names its columns differently and writes
+  timestamps where the export wrote dates. A load in which most complaints
+  have no readable date, or which comes back exactly as long as the request's
+  limit, is now a hard failure.
+- **`fcc_499` cannot be downloaded automatically any more.** `apps.fcc.gov`
+  now answers 403 to automated clients, and to a browser on a hosted network.
+  The failure says so and gives the fix: save the file in a browser and load
+  it with `sync --source fcc_499 --from-file`. Filers already in the warehouse
+  are kept.
+
 ### Added
 
 - **`sync --source ftc_complaints`**: the FTC Do Not Call complaint corpus,
@@ -54,6 +66,10 @@ this file says when it does.
 - **`nanpa_5xx`**: the non-geographic 5XX codes, which resolve to their holder.
 - **`calibrate`**: measure the scoring weights against labelled cases and
   write out the weights the evidence supports.
+- **`sync --tolerate SOURCE`**: a source whose failure is reported without
+  failing the command, for a scheduled build where one publisher refusing must
+  not cost the rest. `sync` also prints each failure's full reason now, not
+  only the table's truncation of it.
 - A workflow that publishes the package to PyPI on a version tag, and one that
   publishes the warehouse as a release asset.
 

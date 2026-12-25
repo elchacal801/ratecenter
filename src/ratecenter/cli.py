@@ -401,6 +401,13 @@ def sync(
         "--discover/--no-discover",
         help="For fcc_enforcement: also walk for newly released documents",
     ),
+    tolerate: list[str] | None = typer.Option(
+        None,
+        "--tolerate",
+        help="A source whose failure is reported but does not fail the command "
+        "(repeatable). Its existing data is left in place. For a scheduled "
+        "build, where one publisher refusing must not cost the rest.",
+    ),
     prebuilt: bool = typer.Option(
         False,
         "--prebuilt",
@@ -516,9 +523,22 @@ def sync(
             if outcome.unmapped:
                 console.print(f"  [yellow]unmapped:[/] {', '.join(outcome.unmapped)}")
 
+    tolerated = {part.strip() for item in tolerate or [] for part in item.split(",")}
     failed = [o for o in outcomes if o.status == "failed"]
-    if failed:
-        console.print(f"\n[red]{len(failed)} source(s) failed: {', '.join(o.source for o in failed)}[/]")
+    forgiven = [o for o in failed if o.source in tolerated]
+    fatal = [o for o in failed if o.source not in tolerated]
+    for outcome in failed:
+        # The table truncates the reason; the reason is the instruction.
+        console.print(f"\n[red]{outcome.error}[/]")
+    if forgiven:
+        console.print(
+            f"\n[yellow]{len(forgiven)} tolerated source(s) failed and kept whatever "
+            f"data they already had: {', '.join(o.source for o in forgiven)}[/]"
+        )
+    if fatal:
+        console.print(
+            f"\n[red]{len(fatal)} source(s) failed: {', '.join(o.source for o in fatal)}[/]"
+        )
         raise typer.Exit(1)
 
     console.print(f"\n[green]Warehouse ready at {resolved_db}[/]")

@@ -89,6 +89,17 @@ COLUMNS = [
     "extra", "loaded_at",
 ]
 
+# apps.fcc.gov sits behind the same edge protection as www.fcc.gov. Since
+# late 2026 it answers 403 to this client, and from a hosted network it
+# answers 403 to a real browser as well, so no amount of looking like one is
+# the fix -- and pretending to be one is not something this tool does.
+REFUSED = (
+    f"{PAGE_URL} refused this client (403). The FCC serves this file to a "
+    "browser on an ordinary connection and not to automated clients. Open "
+    "that page, save 'Excel Dump of all 499 filings', and load it with: "
+    "ratecenter sync --source fcc_499 --from-file RegistrationData.xlsx"
+)
+
 _SHEET_DATE_RE = re.compile(r"([A-Za-z]{3,9})\s+(\d{4})")
 
 
@@ -96,7 +107,11 @@ async def resolve_url(client: httpx.AsyncClient) -> str:
     """Find the 'Excel Dump of all 499 filings' link on the filer page."""
     try:
         resp = await client.get(PAGE_URL, follow_redirects=True, timeout=30)
+        if resp.status_code == 403:
+            raise BulkFetchError(NAME, REFUSED)
         resp.raise_for_status()
+    except BulkFetchError:
+        raise
     except Exception as exc:
         raise BulkFetchError(NAME, f"could not load {PAGE_URL}: {exc}") from exc
 
