@@ -93,6 +93,10 @@ class PhoneEnrichment(BaseModel):
     # and a page. Populated from the enforcement PDFs; empty when the only
     # evidence is a disappearance between RMD exports.
     provider_enforcement_actions: list[dict] = []
+    # True when the only thing on record is a single removal and the provider
+    # is in the current export again: the FCC took it out and let it back in.
+    # A second removal, or a cease-and-desist, is not answered by that.
+    provider_reinstated: bool | None = None
     provider_call_role: str | None = None
     # "frn" (direct join, reliable) | "ocn_name" (name bridge) | None
     provider_resolution: str | None = None

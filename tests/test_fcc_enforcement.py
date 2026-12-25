@@ -921,6 +921,26 @@ class TestListedAgain:
         assert resolved["provider_enforcement"] is True
         assert "removed from the Robocall Mitigation Database on 2025-08-25" in basis
         assert "listed there again as of 20" in basis
+        assert resolved["provider_reinstated"] is True
+
+    @pytest.mark.parametrize("second", ["removal", "cease_and_desist"])
+    def test_anything_more_on_record_is_not_answered_by_reinstatement(
+        self, loaded_warehouse, second
+    ):
+        filing = loaded_warehouse.query(
+            "SELECT filing_id, frn FROM rmd_filings WHERE frn IS NOT NULL LIMIT 1"
+        )[0]
+        self._order(loaded_warehouse, filing["filing_id"], None, "removal")
+        earlier = fcc_enforcement.Document("DA-23-1", second, date(2023, 1, 1))
+        fcc_enforcement.store(
+            loaded_warehouse,
+            fcc_enforcement._accept(
+                [fcc_enforcement._Candidate(filing["filing_id"], None, "Somebody LLC", "x")],
+                earlier, 0, None, set(),
+            ),
+        )
+        resolved = loaded_warehouse.resolve_provider(frn=filing["frn"])
+        assert resolved["provider_reinstated"] is False
 
     def test_a_removed_provider_that_is_gone_does_not(self, loaded_warehouse):
         self._order(loaded_warehouse, "RMD0999999", "0009999999", "removal")

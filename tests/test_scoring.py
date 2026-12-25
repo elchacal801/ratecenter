@@ -126,6 +126,16 @@ class TestMissingInputsAreDistinctFromClean:
         hit = next(c for c in result.contributions if c.signal == "provider_enforcement")
         assert "absent from the export" in hit.note
 
+    def test_a_removal_since_reversed_counts_half(self):
+        def weight(**kw) -> float:
+            result = score_fraud(make_record(provider_enforcement=True, **kw))
+            return next(
+                c.weight for c in result.contributions if c.signal == "provider_enforcement"
+            )
+
+        assert weight(provider_reinstated=True) == weight() / 2
+        assert weight(provider_reinstated=False) == weight()
+
     def test_score_normalizes_over_available_signals_only(self):
         """A sparse record must not read as low-risk just because it is sparse."""
         sparse = score_fraud(make_record(provider_foreign=True))

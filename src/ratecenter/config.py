@@ -273,6 +273,10 @@ class ScoringConfig(BaseModel):
     # corpus spans at least this many days. Below it the signal is reported
     # as unmeasured: a week without complaints is not a clean history.
     complaint_window_min_days: int = 90
+    # What a removal still counts for once the provider is registered again,
+    # as a share of the provider_enforcement weight. Only when that one removal
+    # is all there is on record.
+    reinstated_scale: float = 0.5
     complaint_velocity_saturation: float = 10.0
     block_density_saturation: float = 0.05
     subject_concentration_threshold: float = 0.5
