@@ -221,8 +221,12 @@ def sql_frn(expr: str) -> str:
 
 
 def sql_date(expr: str) -> str:
+    # An ISO timestamp is a date with a time bolted on: the Socrata API
+    # writes `2021-08-12T00:00:00.000` where its retired export wrote a bare
+    # date. Anchored on the full date so `01-OCT-93` keeps its T.
+    expr = f"regexp_replace({sql_text(expr)}, '^(\\d{{4}}-\\d{{2}}-\\d{{2}})T.*$', '\\1')"
     return (
-        f"try_cast(try_strptime({sql_text(expr)}, "
+        f"try_cast(try_strptime({expr}, "
         f"['%m/%d/%Y', '%Y-%m-%d', '%d-%b-%y', '%m/%d/%y']) AS DATE)"
     )
 

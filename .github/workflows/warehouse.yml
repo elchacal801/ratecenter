@@ -83,22 +83,28 @@ jobs:
         run: |
           # --force: the restored warehouse says its data is fresh, and the
           # point of this job is to refresh it anyway.
-          ratecenter sync --force --verbose
+          #
+          # --tolerate fcc_499: the FCC host serving Form 499 refuses hosted
+          # networks outright, a browser included, so this job cannot fetch
+          # it. The filers already in the restored warehouse are kept. To
+          # refresh them, load the file by hand into a local warehouse
+          # (`sync --source fcc_499 --from-file`) and publish that one.
+          ratecenter sync --force --tolerate fcc_499
 
           # Published orders and the cease-and-desist list, plus a walk for
           # documents released since the last run. The walk resumes from the
           # record carried in the restored warehouse.
-          ratecenter sync --source fcc_enforcement --force --verbose
+          ratecenter sync --source fcc_enforcement --force
 
           if [ -n "$FTC_DATA_GOV_API_KEY" ]; then
-            ratecenter sync --source ftc_complaints --force --verbose
+            ratecenter sync --source ftc_complaints --force
           else
             echo "No FTC_DATA_GOV_API_KEY secret; leaving the FTC complaint corpus as it is"
           fi
 
           if [ "${{ github.event.schedule }}" = "23 7 1 * *" ] \
              || [ "${{ inputs.include_lcg }}" = "true" ]; then
-            ratecenter sync --source lcg_prefixes --force --verbose
+            ratecenter sync --source lcg_prefixes --force
           fi
 
       - name: Load rate-centre coordinates from the Census gazetteer
