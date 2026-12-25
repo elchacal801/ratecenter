@@ -805,8 +805,9 @@ def _rows_from_discovered(content: bytes, document: Document, *, is_text: bool) 
     here because it contains the word "robocall", and being listed in one is
     not the same as being sanctioned by it. Read live against 2026: DA 26-282
     lists 35 companies by filing ID and orders them to correct their filings.
-    Fourteen were later removed. Twenty corrected them and are registered
-    still, and importing the list marked every one of them as sanctioned.
+    Fourteen did not and were removed; twenty of the rest are registered. Nearly
+    all of them had been removed once already, in 2025, but that order is on the
+    record in its own right, and this one sanctions nobody.
 
     So three things have to hold: the order says in its first sentence that it
     removes certifications, the companies are in Appendix A rather than

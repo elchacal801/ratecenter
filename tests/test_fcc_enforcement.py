@@ -802,8 +802,7 @@ class TestListedIsNotSanctioned:
     """The same appendix, under the same filing IDs, in two kinds of order.
 
     DA 26-282 directs 35 companies to correct their filings. DA 26-872 removes
-    the 14 that did not. The first published warehouse carried both, and
-    marked twenty companies the FCC still lists as subject to enforcement.
+    the 14 that did not. The first published warehouse recorded both alike.
     """
 
     ENFORCEMENT = Path(__file__).parent / "fixtures" / "enforcement"
@@ -892,3 +891,52 @@ class TestListedIsNotSanctioned:
 
         left = warehouse.query("SELECT DISTINCT document_id FROM fcc_enforcement")
         assert [r["document_id"] for r in left] == ["DA-26-999"]
+
+
+class TestListedAgain:
+    """Removed is something that happened, not necessarily how things are.
+
+    The FCC reinstated many of the providers it removed in August 2025. The
+    order stays on the record and still counts; saying only "removed" about a
+    provider that is registered today is what misleads.
+    """
+
+    def _order(self, warehouse, rmd_id: str | None, frn: str | None, action: str) -> None:
+        document = fcc_enforcement.Document("DA-25-737", action, date(2025, 8, 25))
+        fcc_enforcement.store(
+            warehouse,
+            fcc_enforcement._accept(
+                [fcc_enforcement._Candidate(rmd_id, frn, "Somebody LLC", "x")],
+                document, 0, None, set(),
+            ),
+        )
+
+    def test_a_removed_provider_in_the_current_export_says_it_is_back(self, loaded_warehouse):
+        filing = loaded_warehouse.query(
+            "SELECT filing_id, frn FROM rmd_filings WHERE frn IS NOT NULL LIMIT 1"
+        )[0]
+        self._order(loaded_warehouse, filing["filing_id"], None, "removal")
+        resolved = loaded_warehouse.resolve_provider(frn=filing["frn"])
+        basis = resolved["provider_enforcement_basis"]
+        assert resolved["provider_enforcement"] is True
+        assert "removed from the Robocall Mitigation Database on 2025-08-25" in basis
+        assert "listed there again as of 20" in basis
+
+    def test_a_removed_provider_that_is_gone_does_not(self, loaded_warehouse):
+        self._order(loaded_warehouse, "RMD0999999", "0009999999", "removal")
+        basis = loaded_warehouse.resolve_provider(frn="0009999999")[
+            "provider_enforcement_basis"
+        ]
+        assert "removed from" in basis
+        assert "listed there again" not in basis
+
+    def test_a_cease_and_desist_says_nothing_about_listing(self, loaded_warehouse):
+        filing = loaded_warehouse.query(
+            "SELECT filing_id, frn FROM rmd_filings WHERE frn IS NOT NULL LIMIT 1"
+        )[0]
+        self._order(loaded_warehouse, filing["filing_id"], None, "cease_and_desist")
+        basis = loaded_warehouse.resolve_provider(frn=filing["frn"])[
+            "provider_enforcement_basis"
+        ]
+        assert "cease-and-desist" in basis
+        assert "listed there again" not in basis

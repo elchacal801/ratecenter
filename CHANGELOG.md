@@ -35,8 +35,8 @@ this file says when it does.
   "providers" that were section headings (`Disclaimer of Warranties`,
   `Limitation of Liability`), and another aborted the whole dataset. A third,
   DA 26-282, lists 35 companies by filing ID and orders them to correct their
-  filings; importing it marked 20 companies that did so, and are registered
-  still, as sanctioned. A discovered document is now imported only when its
+  filings, which is not a sanction and was recorded like one. A discovered
+  document is now imported only when its
   first sentence says it removes certifications, and then only the companies
   in its Appendix A, each with an exact identifier. Anything else stays
   recorded for review with `discover-enforcement`. The next
@@ -64,6 +64,12 @@ this file says when it does.
 - **Documents released between the last walk of a year and 1 January were
   never read**, because the walk followed the calendar to the new year's
   numbering. `sync` now finishes the year it was walking first.
+
+- **A provider removed from the Robocall Mitigation Database and listed again
+  now says so.** `provider_enforcement_basis` gave the removal and stopped
+  there, which read as "not registered". Of the 1,335 companies removed by the
+  orders this ships with, 245 were registered again in December 2026. The
+  removal still counts in `fraud_score`.
 
 ### Added
 
