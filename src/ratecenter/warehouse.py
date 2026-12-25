@@ -843,7 +843,16 @@ class Warehouse:
             company_norm=company_norm,
         )
         if actions:
-            return {**resolved, **_enforcement_from_actions(actions)}
+            enforcement = _enforcement_from_actions(actions)
+            if actions[0]["action"] == "removal" and resolved.get("provider_rmd_id"):
+                # Resolved from the current export, so the provider is back in
+                # the database it was removed from. The removal happened and
+                # stays on the record; leaving it at that would read as "is
+                # not registered", which is false.
+                snapshot = self.latest_rmd_snapshot()
+                as_of = f" as of {_day(snapshot['snapshot_at'])}" if snapshot else ""
+                enforcement["provider_enforcement_basis"] += f"; listed there again{as_of}"
+            return {**resolved, **enforcement}
 
         status = self.rmd_provider_status(
             frn=frn or resolved.get("provider_frn"), company_norm=company_norm

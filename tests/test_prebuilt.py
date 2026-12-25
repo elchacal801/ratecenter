@@ -57,6 +57,29 @@ class TestFetch:
         assert sorted(p.name for p in target.parent.iterdir()) == ["telecom.duckdb"]
 
     @respx.mock
+    async def test_the_summary_gives_the_latest_count_not_the_largest(self, tmp_path):
+        # A build continues from the last one, so its log holds every build.
+        from datetime import datetime
+
+        src = tmp_path / "build.duckdb"
+        with Warehouse(src) as wh:
+            wh.ensure_schema()
+            nanpa_blocks.load(wh, Payload(url="t", content=BLOCKS_FIXTURE.read_bytes()))
+            for count in (1429, 1385):
+                wh.record_sync("fcc_enforcement", url="t", row_count=count,
+                               content_hash=str(count), status="ok")
+            wh.con.execute(
+                "UPDATE sync_log SET fetched_at = ? WHERE row_count = 1429",
+                [datetime(2026, 1, 1)],
+            )
+        blob = gzip.compress(src.read_bytes())
+        serve(blob, hashlib.sha256(blob).hexdigest())
+        summary = await fetch_prebuilt(tmp_path / "home" / "telecom.duckdb", url=URL)
+        assert {d["source"]: d["row_count"] for d in summary["datasets"]} == {
+            "fcc_enforcement": 1385
+        }
+
+    @respx.mock
     async def test_a_wrong_checksum_installs_nothing(self, tmp_path, published):
         blob, _ = published
         serve(blob, "0" * 64)
