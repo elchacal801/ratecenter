@@ -156,3 +156,43 @@ class TestLoadSafety:
 
     def test_table_count_of_missing_table_is_zero(self, warehouse):
         assert warehouse.table_count("no_such_table") == 0
+
+
+class TestNameKeysAreRebuilt:
+    """A dataset whose content has not changed is never reloaded, so a change
+    to how name keys are built has to reach the ones already stored."""
+
+    def test_a_warehouse_from_before_the_change_is_brought_forward(
+        self, loaded_warehouse
+    ):
+        path = loaded_warehouse.path
+        want = loaded_warehouse.query(
+            "SELECT DISTINCT business_name, business_name_norm FROM rmd_filings ORDER BY ALL"
+        )
+        indexes = "SELECT index_name FROM duckdb_indexes() ORDER BY 1"
+        had = loaded_warehouse.query(indexes)
+        loaded_warehouse.con.execute("UPDATE rmd_filings SET business_name_norm = 'OLD KEY'")
+        loaded_warehouse.con.execute("UPDATE blocks SET company_norm = 'OLD KEY'")
+        loaded_warehouse.con.execute(
+            "UPDATE warehouse_meta SET value = '8' WHERE key = 'schema_version'"
+        )
+        loaded_warehouse.close()
+
+        with Warehouse(path) as wh:
+            assert wh.query(
+                "SELECT DISTINCT business_name, business_name_norm FROM rmd_filings ORDER BY ALL"
+            ) == want
+            assert wh.query("SELECT 1 FROM blocks WHERE company_norm = 'OLD KEY' LIMIT 1") == []
+            assert wh.query(indexes) == had
+            assert wh.query("SELECT value FROM warehouse_meta WHERE key = 'schema_version'")[0][
+                "value"
+            ] == str(SCHEMA_VERSION)
+
+    def test_a_current_one_is_left_alone(self, loaded_warehouse):
+        path = loaded_warehouse.path
+        loaded_warehouse.con.execute("UPDATE blocks SET company_norm = 'UNTOUCHED'")
+        loaded_warehouse.close()
+        with Warehouse(path) as wh:
+            assert wh.query("SELECT DISTINCT company_norm AS k FROM blocks") == [
+                {"k": "UNTOUCHED"}
+            ]

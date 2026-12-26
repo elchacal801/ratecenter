@@ -26,7 +26,7 @@ from ratecenter import paths
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = paths.config_dir() / "telecom.duckdb"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -296,6 +296,42 @@ class SyncStatus:
         return age is None or age > max_age_days
 
 
+# Every stored name key, and the name it is built from.
+_NAME_KEYS = {
+    "blocks": (("company", "company_norm"),),
+    "co_codes": (("company", "company_norm"),),
+    "cnac_co_codes": (("company", "company_norm"),),
+    "codes_5xx": (("company", "company_norm"),),
+    "rmd_filings": (("business_name", "business_name_norm"),),
+    "rmd_provider_identity": (("business_name", "business_name_norm"),),
+    "form499": (
+        ("legal_name", "legal_name_norm"),
+        ("holding_company", "holding_company_norm"),
+    ),
+    "fcc_enforcement": (("company", "company_norm"),),
+}
+
+
+def _rebuild_name_keys(con: duckdb.DuckDBPyConnection) -> None:
+    """Recompute stored name keys after the rule that builds them changed.
+
+    A dataset whose content has not changed is not reloaded, so without this a
+    warehouse would hold keys built two ways and join some tables to nothing.
+    """
+    from ratecenter.bulk.columns import sql_company_norm
+
+    logger.info("Rebuilding company name keys for schema 9")
+    for table, pairs in _NAME_KEYS.items():
+        # An index on the column being rewritten turns this from a second into
+        # minutes. They are recreated straight after.
+        for (name,) in con.execute(
+            "SELECT index_name FROM duckdb_indexes() WHERE table_name = ?", [table]
+        ).fetchall():
+            con.execute(f"DROP INDEX IF EXISTS {name}")
+        assignments = ", ".join(f"{key} = {sql_company_norm(raw)}" for raw, key in pairs)
+        con.execute(f"UPDATE {table} SET {assignments}")
+
+
 class Warehouse:
     """Thin wrapper over a DuckDB file holding the bulk telecom datasets."""
 
@@ -341,6 +377,11 @@ class Warehouse:
     @staticmethod
     def _apply_schema(con: duckdb.DuckDBPyConnection) -> None:
         con.execute(_SCHEMA_SQL)
+        built = con.execute(
+            "SELECT value FROM warehouse_meta WHERE key = 'schema_version'"
+        ).fetchone()
+        if built and int(built[0]) < 9:
+            _rebuild_name_keys(con)
         for statements in _INDEXES.values():
             for stmt in statements:
                 con.execute(stmt)
@@ -843,7 +884,11 @@ class Warehouse:
             company_norm=company_norm,
         )
         if actions:
-            enforcement = _enforcement_from_actions(actions)
+            enforcement = _enforcement_from_actions(
+                actions,
+                linked_by_name=frn is None,
+                same_name=resolved.get("provider_same_name_filers") or 1,
+            )
             if actions[0]["action"] == "removal" and resolved.get("provider_rmd_id"):
                 # Resolved from the current export, so the provider is back in
                 # the database it was removed from. The removal happened and
@@ -971,7 +1016,14 @@ class Warehouse:
             [company_norm],
         )
         if rows:
-            return _provider_record(rows[0])
+            record = _provider_record(rows[0])
+            # Two companies can carry the same name. One has to be shown, and
+            # the record says it was a choice.
+            record["provider_same_name_filers"] = self.query(
+                "SELECT count(DISTINCT frn) AS n FROM rmd_filings WHERE business_name_norm = ?",
+                [company_norm],
+            )[0]["n"]
+            return record
         rows = self.query(
             """
             SELECT NULL AS filing_id, coresid AS frn, legal_name AS business_name,
@@ -1595,12 +1647,18 @@ _ACTION_WORDS = {
 }
 
 
-def _enforcement_from_actions(actions: list[dict[str, Any]]) -> dict[str, Any]:
+def _enforcement_from_actions(
+    actions: list[dict[str, Any]], *, linked_by_name: bool = False, same_name: int = 1
+) -> dict[str, Any]:
     """Turn matched orders into the provider_enforcement fields.
 
     The basis names the document, the date, and how the provider was matched.
     An FRN match is exact; a name match is the weak bridge, and saying so is
     what lets an analyst decide whether to rely on it.
+
+    `linked_by_name` is the other half of that. An order can match a filing
+    exactly while the carrier was only ever connected to that filing by its
+    name, and "matched by RMD filing ID" on its own hides the weaker step.
     """
     newest = actions[0]
     described = _ACTION_WORDS.get(newest["action"], _ACTION_WORDS["other"])
@@ -1612,6 +1670,10 @@ def _enforcement_from_actions(actions: list[dict[str, Any]]) -> dict[str, Any]:
         newest.get("match"),
         "matched by company name, which is not an exact identifier",
     )
+    if linked_by_name and newest.get("match") in ("rmd_id", "frn"):
+        match += "; the carrier was linked to that filing by company name"
+        if same_name > 1:
+            match += f", which {same_name} registered companies share"
     extra = (
         f"; {len(actions) - 1} further action(s) on record" if len(actions) > 1 else ""
     )

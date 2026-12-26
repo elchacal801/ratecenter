@@ -112,6 +112,15 @@ Current state: the normalized-name bridge resolves 45% of OCNs against the RMD,
 64% against Form 499, and 79% either way. A real crosswalk would take that to
 ~100% and make `provider_resolution` say `frn` instead of `ocn_name`.
 
+**The name rule was tightened in December 2026**, and the figures around it
+predate that. It used to ignore industry words, so "Communications Corp. of
+Indiana" and "Indiana Telephone Company" were one company and the first carried
+the second's removal order. Of 26 carriers flagged for enforcement in the
+published warehouse, 16 were flagged through a name that was not theirs. Names
+now have to match apart from legal form, punctuation, and spacing. Against the
+Robocall Mitigation Database that reaches 1,051 carriers and 80.4% of assigned
+blocks, where the old rule reached 1,069 and 80.8%.
+
 Measured against the full live warehouse on 22 August 2026: **1,626 of 2,132
 distinct OCNs (76%)** bridge to a corporate identity, and **1,213,095 of
 1,442,848 block assignments (84%)** — the block-weighted figure is the one an

@@ -18,10 +18,22 @@ from ratecenter.exceptions import BulkSchemaError
 logger = logging.getLogger(__name__)
 
 # Legal-entity suffixes stripped when building a company_norm bridge key.
+#
+# Legal form and connecting words only. This list used to drop TELEPHONE,
+# TELECOM, COMMUNICATIONS, US and AMERICA as well, which made one name of
+# "Communications Corp. of Indiana" and "Indiana Telephone Company", and gave
+# the first the second's removal order. In this industry those words are the
+# name. Against the December 2026 data, keeping them costs 0.6% of matched
+# blocks and takes the carriers whose name fits several filers from 119 to 28.
 _LEGAL_SUFFIXES = (
-    "LLC|L L C|INC|INCORPORATED|CORP|CORPORATION|CO|COMPANY|LP|LLP|PLC|LTD|"
-    "TELEPHONE|TELECOM|TELECOMMUNICATIONS|COMMUNICATIONS|COMMUNICATION|"
-    "USA|US|OF|THE|AMERICA|SA|SA DE CV|PARTNERSHIP"
+    "LLC|L L C|INC|INCORPORATED|CORP|CORPORATION|CO|COMPANY|LP|L P|LLP|PLC|"
+    "LTD|LIMITED|SA|SA DE CV|PARTNERSHIP|OF|THE|AND"
+)
+
+# The same word written two ways, which is not the same as two words.
+_SPELLINGS = (
+    (r"\bTELECOMMUNICATIONS?\b", "TELECOM"),
+    (r"\bCOMMUNICATION\b", "COMMUNICATIONS"),
 )
 
 
@@ -158,6 +170,10 @@ def normalize_company(raw: str | None) -> str | None:
     NANPA suffixes company names with a state ("BANDWIDTH.COM CLEC, LLC - LA")
     and embeds DBAs; the FCC files do neither. Both are stripped here so the
     OCN-to-entity bridge has something to match on.
+
+    Two names share a key only when they are the same name apart from legal
+    form, punctuation and spacing. A bridge that finds nobody is a gap; one
+    that finds the wrong company puts its enforcement record on a stranger.
     """
     if raw is None:
         return None
@@ -168,8 +184,10 @@ def normalize_company(raw: str | None) -> str | None:
     val = re.sub(r"\bD/?B/?A\b.*$", " ", val)
     val = re.sub(r"\bFKA\b.*$", " ", val)
     val = re.sub(r"[^A-Z0-9 ]", " ", val)
+    for pattern, spelling in _SPELLINGS:
+        val = re.sub(pattern, spelling, val)
     val = re.sub(rf"\b({_LEGAL_SUFFIXES})\b", " ", val)
-    val = re.sub(r"\s+", " ", val).strip()
+    val = re.sub(r"\s+", "", val)
     return val or None
 
 
@@ -246,6 +264,8 @@ def sql_company_norm(expr: str) -> str:
     val = f"regexp_replace({val}, '\\bD/?B/?A\\b.*$', ' ')"
     val = f"regexp_replace({val}, '\\bFKA\\b.*$', ' ')"
     val = f"regexp_replace({val}, '[^A-Z0-9 ]', ' ', 'g')"
+    for pattern, spelling in _SPELLINGS:
+        val = f"regexp_replace({val}, '{pattern}', '{spelling}', 'g')"
     val = f"regexp_replace({val}, '\\b({_LEGAL_SUFFIXES})\\b', ' ', 'g')"
-    val = f"regexp_replace({val}, '\\s+', ' ', 'g')"
-    return f"nullif(trim({val}), '')"
+    val = f"regexp_replace({val}, '\\s+', '', 'g')"
+    return f"nullif({val}, '')"

@@ -75,6 +75,20 @@ this file says when it does.
   record says so in `provider_reinstated`, and `scoring.reinstated_scale`
   changes the share.
 
+- **Carriers could be given another company's FCC record.** Names were compared
+  after dropping words like "Communications", "Telecom" and "Telephone", so
+  MOBI, Inc. carried a cease-and-desist sent to Mobi Telecom LLC. In the
+  published warehouse 16 of the 26 carriers flagged for enforcement were flagged
+  that way. Names now have to match apart from legal form, punctuation, and
+  spacing, which costs 0.6% of matched blocks. An existing warehouse is brought
+  forward the next time it is opened for writing, by any `sync`.
+- `provider_enforcement_basis` says when the carrier was linked to its filing by
+  name, and how many registered companies share that name
+  (`provider_same_name_filers`).
+- **`investigate` said nothing about enforcement.** `enforcement_providers` was
+  always empty and the fraud score never counted it. It now lists each carrier on
+  record with every number under it, ranks it among the signals, and scores it.
+  `graph` carries it on the entity node.
 - The `sync --prebuilt` summary showed the largest row count a dataset had
   ever had rather than its latest.
 
