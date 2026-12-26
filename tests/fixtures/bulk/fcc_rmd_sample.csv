@@ -1,0 +1,803 @@
+number,frn,business_name,business_address,foreign_voice_provider,country,other_frns,other_dba_names,previous_dba_names,robocall_mitigation_contact_name,contact_title,contact_department,contact_business_address,contact_country,contact_telephone_number,contact_phone_extension,implementation,voice_service_provider_choice,gateway_provider_choice,intermediate_provider_choice,last_updated,last_recertified,filing_url
+RMD0001613,0027194802,Mash Telecom Inc.,"1085 Rue Smith, Suite 1005
+  Montreal, Canada",Yes,Canada,No,No,No,Maxwell Ashurst,Managing Director,Managment,"1085 Rue Smith, Suite 1005
+Montreal 10100
+Quebec",Canada,'+15145190313,,Complete STIR/SHAKEN Implementation,Yes,No,Yes,2026-02-12,2026-02-12,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=378235491bd83810822320efe54bcbf8&view=sp
+RMD0001645,0018998724,"Telnyx, LLC","600 Congress Ave
+14th Floor
+Austin TX 78701",No,United States of America,None,None,None,Olive Morris,Government and Regulatory Affairs Associate,Regulatory,"600 Congress Ave
+14th Floor
+Austin TX 78701",United States of America,312 270 8153,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=97896a5a1b94bc1022e3a681f54bcb9e&view=sp
+RMD0001966,0004323028,"Onvoy, LLC","1 North Wacker Dr
+Suite 2500
+Chicago IL 60606",No,United States of America,None,None,None,Stacy Graham,Sr. Compliance & Policy Director,Technology: Service Operations,"One North Wacker Drive, Suite 2500
+Chicago IL 60606",United States of America,217-862-1953,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-08-10,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=3224ae321be87c10822320efe54bcbcb&view=sp
+RMD0002029,0011583671,"Inteliquent, Inc.","1 North Wacker Dr
+Suite 2500
+Chicago IL 60606",No,United States of America,None,None,Neutral Tandem,Stacy Graham,Trust & Assurance Policy Director,Technology: Service Operations,"One North Wacker Drive, Suite 2500
+Chicago IL 60606",United States of America,217-862-1953,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-18,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=336dff0f1ba0fc10822320efe54bcb76&view=sp
+RMD0002045,0024415002,"Onvoy Spectrum, LLC","1 North Wacker Dr
+Suite 2500
+Chicago IL 60606",No,United States of America,None,None,None,Stacy Graham,Trust & Assurance Policy Director,Technology: Service Operations,"One North Wacker Drive, Suite 2500
+Chicago IL 60606",United States of America,2178621953,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-18,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=11a367971b603050822320efe54bcb25&view=sp
+RMD0002122,0031030745,Compania de Telecomunicaciones de El Sal,"Complejo Claro Roma Edif. ""A"",  4to. Nivel, Final Calle El Progreso, Col. Roma
+San Salvador, El Salvador",Yes,El Salvador,0031030877,CTE TELECOM PERSONAL S.A. de C.V.,None,Karla Geraldina Iglesias de Tablas,Jefe Departamento Operadores,Departamento Operadores,"Complejo Claro Roma Edif. ""A"",  4to. Nivel, Final Calle El Progreso, Col. Roma
+San Salvador, El Salvador",El Salvador,'+50376014992,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-20,2026-02-20,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=51dc95f31b24b450e4ec848ce54bcbba&view=sp
+RMD0002127,0031030877,CTE Telecom Personal S.A. de C.V.,"Complejo Claro Roma Edif. A,  4to. Nivel, Final Calle El Progreso, Col. Roma
+San Salvador, El Salvador",Yes,El Salvador,0031030745,Compania de Telecomunicaciones de El Salvador S.A de C.V.,None,Karla Geraldina Iglesias de Tablas,Jefe Departamento Operadores,Departamento Operadores,"Complejo Claro Roma Edif. A,  4to. Nivel, Final Calle El Progreso, Col. Roma
+San Salvador, El Salvador",El Salvador,'+50376014992,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-20,2026-02-20,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=43b1617f1b24b450e4ec848ce54bcbde&view=sp
+RMD0002442,0020237343,Twilio Inc,"101 Spear Street, 1st Floor
+San Francisco CA 94105",No,United States of America,0028844892 (Twilio US Technology Inc.),Twilio,Twilio US Technology Inc was f/k/a Twilio International Inc.,Paul Kenefick,"Principal Counsel, Compliance & Telecom Regulatory",Legal,"101 Spear Street, 1st Floor
+San Francisco CA 94105",United States of America,202-679-7501,,Complete STIR/SHAKEN Implementation,Yes,No,Yes,2026-03-30,2026-02-24,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=258250791b3c381064c4426de54bcbd5&view=sp
+RMD0002564,0015443773,Bandwidth Inc.,"2230 Bandmate Way
+Raleigh NC 27607",No,United States of America,None,None,"Bandwidth.com, Inc.",Stephen Thayer,"Director, Fraud Operations",Abuse and Risk Operations,"2230 Bandmate Way
+Raleigh NC 27607",United States of America,919-704-3069,1,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=32bf79061bf878109294113d9c4bcb5f&view=sp
+RMD0002860,0031072143,Cellcom Fixed Line Communications L.P.,"Hagavish 10
+  Netanya, Israel",Yes,Israel,None,None,None,Asaf Orlansky,Director,Carrier Relations Wholesale Voice,"Hagavish 10
+  Netanya, Israel",Israel,'+972523133517,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-08-02,2026-08-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=825645631b7cfc107ccf20ecac4bcb8f&view=sp
+RMD0003382,0003290673,Cellco Partnership,"5055 North Point Pkwy, NP2NE Network Eng
+Alpharetta GA 30022",No,United States of America,"0018506568, 0019212406, and 0012845343",Verizon Wireless,Bell Atlantic NYNEX Mobile;Bell Atlantic Mobile,Lulia Barakat,Associate Director,Network Planning,"1201 Arapaho Rd.
+Richardson TX 75081",United States of America,469-265-6273, ,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=5b3cbdd81b85b45064c4426de54bcb39&view=sp
+RMD0003552,0008497687,"Comcast IP Phone, LLC","One Comcast Center
+Philadelphia PA 19103",No,United States of America,None,Comcast Digital Voice,None,Raleigh Lancaster,Corporate Assistant Deputy General Counsel,Legal Regulatory Department,"One Comcast Center
+1701 John F. Kennedy Blvd. 35th Floor
+Philadelphia PA 19103
+PA",United States of America,215-286-3132,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e88110911b41f01064c4426de54bcb5b&view=sp
+RMD0003658,0022389548,"ACS of Alaska, LLC","600 Telephone Avenue
+MS #60
+Anchorage AK 99503",No,United States of America,none,ACS; Alaska Communications,"ACS of Alaska, Inc;; Telephone Utilities of Alaska, Inc.",Brice Mast,"Sr. Manager, Network Engineering",Network Engineering,"600 Telephone Avenue
+Anchorage AK 99503",United States of America,9073416514,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-03-02,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ce34dddd1b09f0102eb2a82fe54bcbdd&view=sp
+RMD0003659,0022389829,"ACS of Anchorage, LLC","600 Telephone Avenue
+MS #60
+Anchorage AK 99503",No,United States of America,none,ACS; Alaska Communications,Anchorage Telephone Utility; ATU,Brice Mast,"Sr. Manager, Network Engineering",Network Engineering,"600 Telephone Avenue
+Anchorage AK 99503",United States of America,9073416514,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-03-02,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=cb1599511b49f0102eb2a82fe54bcbdb&view=sp
+RMD0003664,0022389811,"ACS of Fairbanks, LLC","600 Telephone Avenue
+MS #60
+Anchorage AK 99503",No,United States of America,None,ACS; Alaska Communications,"ACS of Fairbanks, Inc. : FMUS; Fairbanks Municipal Utility Service; PTI Communications of Alaska, Inc.",Brice Mast,"Sr. Manager, Network Engineering",Network Engineering,"600 Telephone Avenue
+Anchorage AK 99503",United States of America,9073416514,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-03-02,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=30c595151b49f0102eb2a82fe54bcba8&view=sp
+RMD0003666,0022389555,"ACS of the Northland, LLC","600 Telephone Avenue
+MS #60
+Anchorage AK 99503",No,United States of America,none,ACS; Alaska Communications,"ACS of the Northland, Inc.; Telephone Utilities of Alaska, Inc.",Brice Mast,"Sr. Manager, Network Planning",Network Planning,"600 Telephone Avenue
+Anchorage AK 90503",United States of America,9073416514,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-03-02,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=3cc691951b49f0102eb2a82fe54bcb79&view=sp
+RMD0003704,0002926772,Arcadia Telephone Company,"525 Junction Road
+Madison WI 53717",No,United States of America,see list in attached in RMP,TDS,None,Joe Kramschuster,Senior Manager � Product Management,Marketing & Customer Operations,"525 Junction Road
+Madison WI 53717",United States of America,608-577-7897,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-03-16,2026-02-25,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=83bf551d1bc1341064c4426de54bcb71&view=sp
+RMD0003709,0017042060,"Bandwidth.com CLEC, LLC","2230 Bandmate Way
+Raleigh NC 27607",No,United States of America,None,None,None,Stephen Thayer,"Director, Fraud Operations",Abuse and Risk Operations,"2230 Bandmate Way
+Raleigh NC 27607",United States of America,919-704-3069,1,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=f310e5911bc9f0102eb2a82fe54bcb03&view=sp
+RMD0004209,0006945950,"T-Mobile USA, Inc.","12920 SE 38th Street
+Bellevue WA 98006",No,United States of America,"0004121760, 0014512891, 0014545644, 0014512941, 0017970328, 0014050579, 0015117062, 0015117088, 0017726019, 0018469460, 0017726001, 0013336714, 0006901011",None,None,Shilpa Bhanot,"Senior Director, Systems Architecture",Network Technology,"12920 SE 38th Street
+Bellevue WA 98006",United States of America,214-305-7095,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=a5d28f6d1bcd74109294113d9c4bcb98&view=sp
+RMD0005817,0015258486,"American Roaming Network, Inc.","7999 N FEDERAL HIGHWAY
+SUITE 400
+BOCA RATON FL 33487",N/A,U.S. Virgin Islands,NONE,NONE,NONE,Milton Volz,President,N/A,"7999 N FEDERAL HIGHWAY
+BOCA RATON FL 33487",U.S. Virgin Islands,'+15618609028,,Complete STIR/SHAKEN Implementation,Yes,No,No,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=0dd8fdd21b66bc1064c4426de54bcbdd&view=sp
+RMD0006081,0017348111,"Level 3 Telecom of Louisiana, LLC","100 CenturyLink Dr. Mailstop: 3TCW088.2
+Monroe LA 71203",No,United States of America,None,None,Time Warner Telecom of Louisiana LLC; tw telecom of louisiana llc,Philip Linse,Director Public Policy,Public Policy and Compliance,"660 N Capitol Street NW Suite 240 Washington DC 20001
+Washington, DC DC 20001",United States of America,303-707-3844,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=247d10be1ba2fc10e91484cae54bcbea&view=sp
+RMD0006110,0014942668,"Level 3 Telecom Holdings, LLC","100 CenturyLink Dr. Mailstop: 3TCW088.2
+Monroe LA 71203",No,United States of America,None,None,"Time Warner Telecom Holdings II LLC; tw telecom holdings ii llc; tw telecom holdings, llc",Philip Linse,Director Public Policy,Public Policy and Compliance,"660 N Capitol Street NW Suite 240 Washington DC 20001
+Washington, DC DC 20001
+79e868f3dba03600d02ffb0e0f961973",United States of America,303-707-3844,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=b89820fa1be2fc10e91484cae54bcb16&view=sp
+RMD0006111,0025633959,"Level 3 Telecom Holdings, LLC","100 CenturyLink Dr. Mailstop: 3TCW088.2
+Monroe LA 71203",Yes,Canada,None,None,Time Warner Communications Holdings Inc.; Time Warner AxS Holdings Inc; Time Warner Telecom Holdings Inc.; tw telecom holdings inc.,Philip Linse,Director Public Policy,Public Policy and Compliance,"660 N Capitol Street NW Suite 240 Washington DC 20001
+Washington, DC DC 20001
+79e868f3dba03600d02ffb0e0f961973",United States of America,'+303-707-3844,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e72968fa1be2fc10e91484cae54bcb40&view=sp
+RMD0040421,0038521977,Red Grid Bandwidth INC,"95 Tariq Block
+Punjab 54000 Lahore, Pakistan",Yes,Pakistan,None,None,None,BILAL RIAZ,Compliance Head,Compliance,"95 Tariq Block
+Punjab 54000 Lahore, Pakistan",Pakistan,'+923254245456,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-06-09,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=4e6af532cf954314fff6f2670f851c85&view=sp
+RMD0001410,0021441233,Piratel llc,"10572 Calle Lee
+Ste 123
+Los Alamitos CA 90720",No,United States of America,None,None,None,Karl Douthit,President,Operations,"10572 Calle Lee
+Ste 123
+Los Alamitos CA 90720",United States of America,5622573590,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-17,2026-02-17,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=260669871b6f241002beea82f54bcb81&view=sp
+RMD0001411,0018570812,UPSALA COOPERATIVE TELEPHONE ASSOCIATION,"P O BOX 277
+UPSALA MN 56384",No,United States of America,0003742715,Sytek,None,Diane Rohde,Customer Care & Billing Manager,Customer Care,"117 Main Street
+Upsala MN 56384",United States of America,320-573-1390,1221,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-13,2026-02-13,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=09cfbd531babe41064c4426de54bcb06&view=sp
+RMD0001412,0022139232,"Ytel, Inc.","26632 Towne Centre Dr Suite 300
+#300
+Foothill Ranch CA 92610",No,United States of America,None,None,None,Brian Keep,COO,Carrier Services,"26632 Towne Centre Dr Suite 300
+#300
+Foothill Ranch CA 92610",United States of America,8003824913,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=a8db9e171bafe41064c4426de54bcb89&view=sp
+RMD0001413,0023647860,R SQUARED TELECOM LLC,"526 S. Main Street, Suite 80
+Akron OH 44311",No,United States of America,None,None,None,Omar Luna,Chief Executive Officer,Executive Team,"526 S. Main Street, Suite 80
+Akron OH 44311",United States of America,832-506-0905,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,No,No,No,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=4a84aedf1be3a4107ccf20ecac4bcb78&view=sp
+RMD0001414,0022342109,"Bluetone Communications, LLC","526 S Main Street
+Suite 802
+Akron OH 44311",No,United States of America,None,None,None,Rebecca Barkhuizen,VP of Ops,Operations,"526 S Main Street
+Akron OH 44311",United States of America,737-249-0449,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,No,No,No,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=eec7ae9b1bef64102eb2a82fe54bcb88&view=sp
+RMD0001415,0024029514,Access Tandem Inc.,"1810 E. Sahara Ave
+Suite 430
+Las Vegas NV 89104",No,United States of America,none,none,none,Richard Kaplan,Compliance Officer,Administration,"1810 E. Sahara Ave
+Suite 430
+Las Vegas NV 89104",United States of America,7252224881,,Complete STIR/SHAKEN Implementation,Yes,No,Yes,2026-08-06,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d53b265b1be7a41002beea82f54bcb27&view=sp
+RMD0001416,0012167557,"Barr Tell Usa, Inc.","218 East Park Ave.
+Suite 522
+Long Beach NY 11561",No,United States of America,None,UniMobile,None,Harold Barr,President,Legal,"218 East Park Ave.
+Suite 522
+Long Beach NY 11561",United States of America,5167080111,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-10,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=b06db2df1b63a4102eb2a82fe54bcb7b&view=sp
+RMD0001417,0025628439,VoiceTerm Inc.,"1712 Pioneer Avenue
+STE 500
+Cheyenne WY 82001",No,United States of America,None,None,None,Richard Kaplan,Compliance Officer,VoiceTerm Administration,"1712 Pioneer Avenue
+STE 500
+Cheyenne WY 82001",United States of America,3078889181,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-08-07,2026-03-01,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=aa6447df1b67a4109294113d9c4bcb91&view=sp
+RMD0001419,0017253535,"Infobip Voice, Inc.","550 W. Van Buren Street
+Suite 330
+Chicago IL 60607",No,United States of America,none,none,none,Virginia Bodyfelt,"Director, Regulatory Affairs",Regulatory Affairs,"550 W Van Buren Street, Suite 330
+Chicago IL 60607",United States of America,3125060933,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-05-22,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=f063bbeb1be7e4102eb2a82fe54bcbf1&view=sp
+RMD0001420,0009034182,"Airus, Inc.","550 W Van Buren
+Suite 330
+Chicago IL 60607",No,United States of America,none,none,none,Virginia Bodyfelt,"Director, Regulatory Affairs",Regulatory Affairs,"550 W Van Buren Street
+Suite 330
+Chicago IL 60607",United States of America,3125060933,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-05-22,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e74573af1be7e4102eb2a82fe54bcb12&view=sp
+RMD0001421,0027930668,"Whisl Telecom, LLC","5435 N. Garland Ave.
+Suite 140-507
+Garland TX 75040",No,United States of America,None,None,None,Omar Luna,CEO,Management,"5435 N. Garland Ave.
+Suite 140-507
+Garland TX 75040",United States of America,9546768867,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-04-08,2026-02-17,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ed146c371b2728107ccf20ecac4bcbd5&view=sp
+RMD0001422,0027249580,LP Telecom,"12222 Merit Dr
+Dallas TX 75251",No,United States of America,None,Landing Point Telecom,None,Omar Luna,Manager,Management,"12222 Merit Dr
+Dallas TX 75251",United States of America,2404374495,,Complete STIR/SHAKEN Implementation,No,No,Yes,2026-04-03,2026-02-17,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9278687f1b2728107ccf20ecac4bcb12&view=sp
+RMD0001423,0025544289,200 Networks LLC,"10580 N McCarran Blvd 115-302
+Reno NV 89503",No,United States of America,none,none,none,Omar Luna,Chief Executive Officer,Executive Team,"526 South Main Street,�Suite 802,
+Akron OH 44311",United States of America,8325060905,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,No,No,No,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=2b74b8331ba728107ccf20ecac4bcb29&view=sp
+RMD0001424,0004285623,"Brazos Telephone Cooperative, Inc.","109 N Ave D
+Olney TX 76374",No,United States of America,None,Brazos Communications,None,Matt Walser,Network Engineer,Central Office,"109 N Ave D
+Olney TX 76374",United States of America,9405645659,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=40aec8081bf368107ccf20ecac4bcba5&view=sp
+RMD0001425,0004330023,Network Communications International Corp. a/k/a NCIC Inmate Communications,"PO BOX 551
+Longview TX 75606",No,United States of America,None,"NCIC Inmate Communications
+NCIC Inmate Phone Services
+NCIC Correctional Services",NCIC Operator Services,William Pope,President,Admin,"PO BOX 551
+Longview TX 75606",United States of America,903-757-4455,1001,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=13c7d4c81b3768107ccf20ecac4bcbcf&view=sp
+RMD0001427,0017096538,US Internet LLC,"11880 College Boulevard
+Suite 100
+Overland Park KS 66210",No,United States of America,None,Metronet,None,Cain Wilson,Director of Engineering Operations,Network Operations,"3701 Communications Way
+Evansville IN 47715",United States of America,317-981-8999,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-04,2026-02-04,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=76201d441bfb68107ccf20ecac4bcbbc&view=sp
+RMD0001428,0030531503,"Fonative, LLC","700 District Avenue
+9th Floor
+Burlington MA 01803",No,United States of America,0024241572,None,"Ampersand, Inc.",Angela Erwin,Vice President Risk and Compliance,Risk/Legal,"700 District Avenue
+9th Floor
+Burlington MA 01803",United States of America,7657517236,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-03-05,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ea46e9881b7f681002beea82f54bcbc0&view=sp
+RMD0001429,0003734167,Columbus Communications Services,"224 S. Kansas
+Columbus KS 66725",No,United States of America,0023333917,"Fiber Communications of Columbus, LLC
+Optic Communications",None,GENE HAMILTON,Plant Manager,Plant,"224 S Kansas Ave
+Columbus KS 66725",United States of America,6204293132,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-20,2026-02-20,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=961673b01bb724107ccf20ecac4bcb9a&view=sp
+RMD0001432,0030842355,"Bing Enterprises, Inc. dba Aloha Tone","518 Holokahana Lane
+Honolulu HI 96817",No,United States of America,None,None,None,Aryn Nakaoka,President,Tech Support,"518 Holokahana Lane
+Honolulu HI 96817",United States of America,8083562911,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-20,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=5bd725091b37e01002beea82f54bcb7c&view=sp
+RMD0001433,0024200370,MULTITEL LLC,"4103 Oak Tree Circle
+Rochester MI 48306",No,United States of America,None,None,None,Dan Caescu,CEO,Executive,"4103 Oak Tree Circle
+Rochester MI 48306",United States of America,8886868581,101,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-10,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=efbdb4dd1b73a4107ccf20ecac4bcb05&view=sp
+RMD0001437,0001551241,The Siskiyou Telephone Co.,"PO Box 157
+30 Telco Way
+Etna CA 96027",No,United States of America,0011131513,None,None,Mark Apland,Operations Manager,Operations,"PO Box 157
+30 Telco Way
+Etna CA 96027",United States of America,5304676000,,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-03-29,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ec9201991bb3241002beea82f54bcbec&view=sp
+RMD0001438,0027511286,NT telecom,"104 Parkville Ave.
+Brooklyn NY 11230",No,United States of America,none,none,none,Nathan Turbiner,CTO,Management,"104 Parkville ave
+Brooklyn NY 11230",United States of America,3477261869,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,No,No,Yes,2025-05-05,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=541d81dd1bf3241002beea82f54bcbdc&view=sp
+RMD0001439,0020926788,LTD Broadband LLC,"69 Teahouse St
+Las Vegas NV 89138",No,United States of America,None,None,None,Corey Hauer,CEO,Administration,"69 Teahouse St
+Las Vegas NV 89138",United States of America,507-318-0143,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-20,2026-02-20,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=8e5ebddd1b33641064c4426de54bcb18&view=sp
+RMD0001440,0018456251,"Computer Telephony Innovations, Inc.","1723 N. Walnut St.
+Wahoo NE 68066",No,United States of America,None,Voxtelesys,None,Kevin Burke,COO,Operations,"509 25th Ave N
+Fargo ND 58102",United States of America,7019368300,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=5ad2f1e91b73a41064c4426de54bcb23&view=sp
+RMD0001441,0025466137,"Infotel Systems, Inc.","6008 Hermitage Road
+Henrico VA 23228",No,United States of America,None,None,None,Dorothye Brodersen,Compliance Officer,Accounting,"6008 Hermitage Road
+Henrico VA 23228",United States of America,804-264-4205,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-22,2026-02-22,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=0c30c6a11b3f64102eb2a82fe54bcb43&view=sp
+RMD0001442,0030209019,Clearly IP Inc.,"3255 W Highview Dr
+Appleton WI 54914",No,United States of America,None,None,None,Tony Lewis,CEO,NOC,"3255 W Highview Dr
+Appleton WI 54914",United States of America,9203833100,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-08-04,2026-08-04,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9cb3b6691b3328107ccf20ecac4bcb7e&view=sp
+RMD0001443,0028809465,3 Billionaires Corporation,"4140 Union St.
+Suite 14D
+Flushiing NY 11355",No,United States of America,None,Ucall,None,Steve Wang,President,Management,"4140 Union St.
+Flushiing NY 11355",United States of America,347-266-0000,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-25,2026-02-25,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c1b72b211b7728107ccf20ecac4bcbf3&view=sp
+RMD0001444,0017591066,Vonage Business Inc.,"101 Crawfords Corner Road, Suite 2416
+Holmdel NJ 07733",No,United States of America,None,None,"Vonage Business Solutions, Inc., 
+Vonage Business Networks Inc.
+Nexmo Inc.",Carol Keith,"Director, Legal Counsel",Legal,"101 Crawfords Corner Road, Suite 2416
+Holmdel NJ 07733",United States of America,864 477 9651,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-06,2026-02-06,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d93e1bfd1bfb68107ccf20ecac4bcb98&view=sp
+RMD0001445,0001685718,"Valley Telephone Cooperative, Inc.","480 S. 6th Street
+Raymondville TX 78580",No,United States of America,none,none,none,Michael Saenz,Voice Services Manager,Network,"480 S 6th Street
+Raymondville TX 78580",United States of America,8006879725,161,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-27,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9e1b8c4e1bbfe4109294113d9c4bcb79&view=sp
+RMD0001446,0017535386,"VTX Communications, LLC","881 E. Hidalgo Ave
+Raymondville TX 78580",No,United States of America,none,"SolidPhone, ComCanada Communications, Rock Solid Internet & Telephone, Ranch Wireless",none,Michael Saenz,Voice Services Manager,Network,"480 S 6th Street
+Raymondville TX 78580",United States of America,8006879725,161,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c8cb4cce1bbfe4109294113d9c4bcbb9&view=sp
+RMD0001447,0001952605,Surry Telephone Membership Corporation,"819 E Atkins St
+PO Box 385
+Dobson NC 27017",No,United States of America,0010104388,"Surry Communications
+Piedmont Communications",None,Scott Mosley,Operations Manager,Operations,"819 E Atkins St
+PO Box 385
+Dobson NC 27017",United States of America,3363745021,133,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-06,2026-02-06,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=1d87904a1bf7281064c4426de54bcb23&view=sp
+RMD0001448,0013563077,YMax Communications Corp.,"931 Village Blvd
+Suite 905 Box 386
+West Palm Beach FL 33409",No,United States of America,None,None,None,Tina Tecce,Regulatory Compliance Manager,Regulatory,"931 Village Blvd
+West Palm Beach FL 33409",United States of America,9088067096,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-04,2026-02-04,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=538604121b73681002beea82f54bcb98&view=sp
+RMD0001449,0022777379,"Bulk Solutions, LLC","704 N. King Street
+uite 500
+Wilmington DE 19801",No,United States of America,None,None,None,NOC Manager,NOC Manager,Network Operations Center,"1201 N Orange Street
+Suite #7125
+Wilmington DE 19801",United States of America,8559060901,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c0a500921b3b681064c4426de54bcb45&view=sp
+RMD0001450,0028107282,White Cloud Communications US LLC DBA: Broadlinc,"150 PROGRESS WAY
+OWENTON KY 40359",No,United States of America,None,Broadlinc,Inside Connect,TJ Scott,Chief Operations Officer,Executive,"150 PROGRESS WAY
+OWENTON KY 40359",United States of America,5022154111,,Complete STIR/SHAKEN Implementation,Yes,No,No,2025-09-16,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=87ec18521bb768109294113d9c4bcb8a&view=sp
+RMD0001452,0003749819,Cassadaga Telephone Corporation,"40 TEMPLE ST
+PO BOX 209
+FREDONIA NY 14063",No,United States of America,NONE,NONE,NONE,Wade A Weatherlow,industry Affairs,Regulatory,"40 TEMPLE ST
+FREDONIA NY 14063",United States of America,716-673-3091,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-18,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=16a6119a1b73a81064c4426de54bcb2c&view=sp
+RMD0001453,0003414224,Dunkirk and Fredonia Telephone Company,"40 Temple St
+PO BOX 209
+Fredonia NY 14063",No,United States of America,NONE,NONE,NONE,Wade A Weatherlow,Industry Affairs,Regulatory,"40 Temple St
+Fredonia NY 14063",United States of America,716-673-3091,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-18,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=a8975dda1b73a81064c4426de54bcb6f&view=sp
+RMD0001454,0003749843,DFT Local Service Corporation,"40 TEMPLE ST
+PO BOX 209
+FREDONIA NY 14063",No,United States of America,NONE,NONE,NONE,Wade A Weatherlow,Industry Affairs,Regulatory,"40 TEMPLE ST
+FREDONIA NY 14063",United States of America,716-673-3091,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-18,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=59f7d91e1b73a81064c4426de54bcb10&view=sp
+RMD0001455,0004331047,"Thacker-Grigsby Telephone Co., Inc.","60 Communications Lane
+PO Box 789
+Hindman KY 41822",No,United States of America,None,None,None,David Thacker,Technical Operations Manager,Management,"60 Communications Lane
+Hindman KY 41822",United States of America,606-438-9533,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-09,2026-02-09,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=90abab471bff2c109294113d9c4bcb3c&view=sp
+RMD0001456,0019368158,"One Ring Networks, Inc.","4000 Dekalb Technology Parkway
+Suite 450
+Atlanta GA 30340",No,United States of America,None,None,None,Jason Fisher,"Director, Voice Engineering",Voice,"1909 N Glennville Dr Suite 106
+Richardson TX 75081",United States of America,214-382-9990,2003,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-11,2026-02-11,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d01aa41b1bfb6c1002beea82f54bcb81&view=sp
+RMD0001457,0004310694,"Peoples Telecommunications, LLC","208 N. Broadway
+PO Box 450
+LaCygne KS 66040",No,United States of America,None,None,None,Jennifer Leach-Harlow,CEO/GM,Office,"208 N. Broadway
+PO Box 450
+LaCygne KS 66040",United States of America,9137572500,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-10,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=0642cd5b1b77ac1064c4426de54bcb94&view=sp
+RMD0001459,0016420713,Crocker Communications,"P.O. Box 710
+Greenfield MA 01302",No,United States of America,None,"Crocker Telecommunications,  LLC",None,Matthew Crocker,President,Support,"P.O. Box 710
+Greenfield MA 01302",United States of America,4137462760,,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-03-29,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c3e8b4af1b33ec109294113d9c4bcb40&view=sp
+RMD0001461,0018122523,"Masergy Cloud Communications, Inc.","One Comcast Center
+1701 John F. Kennedy Boulevard
+Philadelphia PA 19103",No,United States of America,None,None,None,Raleigh Lancaster,Corporate Assistant Deputy General Counsel,Legal,"One Comcast Center
+1701 John F Kennedy Boulevard
+Philadephia CA 19103",United States of America,215-286-3132,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-24,2026-02-24,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=0da361a71b7360507ccf20ecac4bcb1f&view=sp
+RMD0001462,0002008043,Hardy Telecommunications Inc,"2255 Kimseys Run Rd
+Lost River WV 26810",No,United States of America,"0013169313 - Hardy Telecommunications, Inc., CLEC LLC
+0002008043 - Hardy Telecommunications, Inc., ILEC 
+0016057127 - HardyNet, LLC",HardyNet LLC,Hardy Telephone Company,Steve Poling,Network and Tech Team Manager,Network and Operations - Technical,"2255 Kimseys Run Rd
+Lost River WV 26810",United States of America,304-897-9911,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-26,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=accebda71bb3ec102eb2a82fe54bcb5b&view=sp
+RMD0001463,0004273454,Molalla Telephone Company dba Molalla Communications Company,"211 Robbins Street
+PO Box 360
+Molalla OR 97038",No,United States of America,None,Molalla Telephone Company,None,Lance Eves,COO,Operations,"211 Robbins Street
+Molalla OR 97038",United States of America,503-829-1100,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-05-20,2026-02-11,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=17b2ea231b7320509294113d9c4bcb45&view=sp
+RMD0001464,0007415706,"Limitless Mobile, LLC","2574 Interstate Drive
+Harrisburg PA 17110",No,United States of America,None,None,"Keystone Wireless, LLC",Paul Snyder,Director of Data Center,Operations,"2574 Interstate Drive
+Harrisburg PA 17110",United States of America,4843333131,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-02,2026-02-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ba6c61331bb7605064c4426de54bcbd5&view=sp
+RMD0001465,0027555978,"Junction Cloud Connections, Inc.","8 The Green STE 8115
+Dover DE 19901",No,United States of America,None,None,None,Joseph Ades,COO,Administration,"8 The Green STE 8115
+Dover DE 19901",United States of America,3022036888,610,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-13,2026-02-13,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=7d905a731b3fa0507ccf20ecac4bcb1c&view=sp
+RMD0001467,0018617688,"Grafton Technologies, Inc.","301 Commerce Blvd
+Jerseyville IL 62052",No,United States of America,"Grafton Telephone Company -0005077342
+Grafton Long Distance-0004988820",None,None,Susan Hamilton,Vice President,Administration,"301 Commerce Blvd
+Jerseyville IL 62052",United States of America,618-639-4841,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-25,2026-02-25,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d305ea3f1b3b60509294113d9c4bcb80&view=sp
+RMD0001468,0004533105,"UBTA-UBET Communications, Inc. d/b/a STRATA Networks","211 East 200 North
+PO Box 398
+Roosevelt UT 84066",No,United States of America,0001601079; 0017586025; 0008809436,STRATA Networks; RINA Wireless; Uintah Basin Long Distance,"UBTA-UBET Communications, Inc;  Uintah Basin Electronic Telecommunications, LLC dba UBET Wireless; Rural Independent Network Alliance, LLC, UBLD",Lance Siddoway,CO Telecom Tech,Switch,"211 East 200 North
+Roosevelt UT 84066",United States of America,435-622-5007,5323,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-03-12,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=8841ea731bff605064c4426de54bcbe4&view=sp
+RMD0001476,0004321030,"Affinity Network, Inc.","250 Pilot Rd
+Suite 220
+Las Vegas NV 89119",No,United States of America,"0004-3210-06
+0004-3210-97","Affinity DBA's: ANI Networks, HorizonOne Communications, QuantumLink Communications, VoIP Communications, Optic Communications
+NOS Communications, Inc. d/b/a 011 Communciations, International Plus, The Internet Business Association, INETBA, Ivantage Network Solutions, and Blueridge Telecom Systems
+NOSVA, LP d/b/a CierraCom Systems",None,Diane Michelin,Director of Legal Compliance,Legal,"250 Pilot Rd
+Suite 220
+Las Vegas NV 89119",United States of America,702-547-8000,,Complete STIR/SHAKEN Implementation,No,Yes,Yes,2026-02-02,2026-02-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=595ffeb71b77a05064c4426de54bcba3&view=sp
+RMD0001479,0010159515,United World Telecom LC,"3333 S Congress Ave
+Suite 300
+Delray Beach FL 33445",No,United States of America,None,"GlobalCallForwarding.com
+Global Call Forwarding
+UWT",None,Lusia Tsymbrovska,Carrier Relations Manager,Operations,"3333 S Congress Ave
+Suite 300
+Delray Beach FL 33445",United States of America,5612767156,322,Complete STIR/SHAKEN Implementation,No,No,Yes,2026-02-03,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d5fdd3401b00745064c4426de54bcb92&view=sp
+RMD0001484,0001789080,"Inter Mountain Cable, Inc.","5 Laynesville Rd
+PO Box 160
+Harold KY 41635",No,United States of America,0014471288,none,none,Neil Justice,Central Office Manager,Central Office,"5 Laynesville Rd
+PO Box 160
+Harold KY 41635",United States of America,6064789401,6351,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d16cbb401b84745064c4426de54bcb92&view=sp
+RMD0001485,0022767727,Edge Communications Solutions LLC,"6505 Windcrest Drive
+Suite 200
+Plano TX 75024",No,United States of America,None,None,Smartedgenet LLC,Mark Weber,Director - Voice Operations,Carrier Services,"6505 Windcrest Drive
+Suite 200
+Plano TX 75024",United States of America,9727299231,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=774c3b801b0434502eb2a82fe54bcb7a&view=sp
+RMD0001486,0001791995,Gearheart Communications,"5 Laynesville Road
+PO Box 160
+Harold KY 41635",No,United States of America,none,Coalfields Telephone Company,none,Neil Justice,Central Office Manager,Central Office,"5 Laynesville Road
+PO Box 160
+Harold KY 41635",United States of America,6064789401,6351,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e5ed3b441b84745064c4426de54bcb51&view=sp
+RMD0001487,0019860642,"Mikrotec Communications of VA, LLC","20 Laynesville Rd
+Harold KY 41635",No,United States of America,none,Inter Mountain Cable,none,Neil Justice,Central Office Manager,Central Office,"20 Laynesville Rd
+Harold KY 41635",United States of America,6064789401,6351,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=04ee3fc81b4c34509294113d9c4bcb5e&view=sp
+RMD0001488,0030890438,Latino Communications Corp,"5215 N O'Connor Blvd
+Ste 1725
+Irving TX 75039",No,United States of America,0016408494;0023022023,None,None,Jose Luis Valdes,CTO/Director of Operations,Operations,"5215 N O'Connor Blvd
+Ste 1725
+Irving TX 75039",United States of America,'+1 956-763-2320,,Complete STIR/SHAKEN Implementation,No,Yes,No,2026-02-24,2026-02-24,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=32afff081b84745064c4426de54bcb07&view=sp
+RMD0001489,0022699458,9171-5573 Quebec Inc,"2480, boul. des Entreprises, Suite 200
+Quebec J6X 4J8 Terrebonne, Canada",Yes,Canada,None,VoIP.ms,None,David Rouleau,Chief Executive Officer,Management,"2480, boul. des Entreprises
+Suite 200
+Terrebonne J6X4J8
+Quebec",Canada,'+1-844-866-4767,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-11,2026-02-11,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9df0d8141b08745064c4426de54bcb74&view=sp
+RMD0001490,0025773797,Inventive Labs Corporation,"6400 S Fiddlers Green Circle
+Suite 300
+Greenwood Village CO 80111",No,United States of America,None,"Inventive Labs Corporation DBA Voice Elements Corporation
+Inventive Labs Corporation DBA Voice Elements",None,Ron Tanner,President,President,"6400 S Fiddlers Green Cir
+STE 300
+Greenwood Village CO 80111",United States of America,8669235290,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-07-31,2026-07-31,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=b684e0941b88745064c4426de54bcb42&view=sp
+RMD0001491,0009558909,"DigitalPath, Inc.","1103 Fortress Street
+Chico CA 95973",No,United States of America,0015092919,None,None,Andrew Cardin,SVP Operations,Management,"1065 Marauder Street
+Chico CA 95973",United States of America,530-571-7541,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-25,2026-02-25,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=0a64d51c1b8074509294113d9c4bcbf4&view=sp
+RMD0001492,0002212314,Kingdom Telephone Company,"211 S Main Street
+P.O. Box 97
+Auxvasse MO 65231",No,United States of America,0018928994,"Kingdom Telecommunications, Inc. dba: Phynx Fiber",None,Caleb Pashia,CEO,Executive,"211 S Main Street
+P.O. Box 97
+Auxvasse MO 65231",United States of America,573-826-4799,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-02,2026-02-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=f80b779c1b48f4507ccf20ecac4bcb0b&view=sp
+RMD0001493,0018928994,Kingdom Telecommunications Inc,"211 South Main
+Auxvasse MO 65231",No,United States of America,0002212314,Kingdom Telephone Company,None,Caleb Pashia,CEO,Executive,"211 South Main
+Auxvasse MO 65231",United States of America,573-826-4799,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-02,2026-02-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c4bb73dc1b48f4507ccf20ecac4bcb94&view=sp
+RMD0001495,0021193057,"Terra Nova Telecom, Inc.","11523 Palmbrush Trail
+Ste 401
+Lakewood Ranch FL 34202",No,United States of America,None,None,None,Nick Olsen,Engineering Lead,NOC,"11523 Palmbrush Trail
+Lakewood Ranch FL 34202",United States of America,3214288880,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-03,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=a44f34ec1bc0b45002beea82f54bcbdc&view=sp
+RMD0001497,0003742038,Ellsworth Cooperative Telephone Association,"1540 DeWitt street
+PO Box 458
+Ellsworth IA 50075",No,United States of America,none,none,none,Joshua Angove,GM,Executive,"1540 DeWitt street
+PO Box 458
+Ellsworth IA 50075",United States of America,515-836-4431,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-23,2026-02-23,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=7cd8b1ac1b44b4509294113d9c4bcb31&view=sp
+RMD0001498,0023688948,MVP Holdings LTD.,"PO Box 114
+Medina OH 44258",No,United States of America,None,Trace Routes,None,Jim White,President,Executive,"PO Box 114
+Medina OH 44258",United States of America,4404766903,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-03,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9d83e9b81b4078507ccf20ecac4bcbf2&view=sp
+RMD0001499,0030777312,South Dakota Telecom LLC,"25 First Ave. SW
+Suite A
+Watertown SD 57201",No,United States of America,None,None,None,N/A,N/A,N/A,N/A,,N/A,,N/A,No,No,Yes,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e6c132051b40b8507ccf20ecac4bcb6a&view=sp
+RMD0001500,0029115482,"G4Telecom, Inc.","1621 Central Avenue
+Cheyenne WY 82001",No,United States of America,None,None,None,N/A,N/A,N/A,N/A,,N/A,,N/A,No,No,Yes,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=635436851b40b8507ccf20ecac4bcb14&view=sp
+RMD0001501,0023119464,Third Base International Telecom LLC,"3949 Evans Ave -Ste 301B
+Fort Myers FL 33901",No,United States of America,None,TBI Telecom,None,Mark Saccente Sr,Mark Saccente Sr,Executive,"3949 Evans  Ave -Suite 301B
+Fort Myers FL 33901",United States of America,2399357286,1001,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ba8dbfdd1b8c38509294113d9c4bcbcd&view=sp
+RMD0001502,0026248831,"Hadlo Technologies, LLC","4935 Main St.
+STE 7-304
+Spring Hill TN 37174",No,United States of America,None,None,None,Thomas Hadden,CEO,Operations,"4935 Main St.
+STE 7-304
+Spring Hill TN 37174-2735",United States of America,615-814-0102,,Complete STIR/SHAKEN Implementation,Yes,Yes,No,2026-05-12,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=213848a11b4078502eb2a82fe54bcb15&view=sp
+RMD0001504,0019720747,"Votacall, Inc","1504 Providence Highway
+Suite #19
+Norwood MA 02062",No,United States of America,None,None,None,Jason Waldrup,Director of Technology,Management,"1504 Providence Highway
+Suite #19
+Norwood MA 02062",United States of America,7816930630,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-07-15,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=84a668711b04b8509294113d9c4bcb13&view=sp
+RMD0001505,0005009725,"State Telephone Company, Inc.","46 Reed St.
+Coxsackie NY 12051",No,United States of America,None,None,None,Mark R Evans,Vice-President,Regulatory,"46 Reed St.
+Coxsackie NY 12051",United States of America,518-731-6128,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=f574f8b91b44b8509294113d9c4bcbbf&view=sp
+RMD0001506,0004314068,"State Telephone Long Distance Company, Inc.","46 Reed Street
+Coxsackie NY 12051",No,United States of America,None,dba State Tel-Athens,None,Mark R Evans,Vice-President,Regulatory,"46 Reed Street
+Coxsackie NY 12051",United States of America,518-731-6128,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=7b96b8fd1b44b8509294113d9c4bcb3c&view=sp
+RMD0001507,0002590032,Woolstock Mutual Telephone Association,"227 West Herman St.
+PO Box 155
+Woolstock IA 50599",No,United States of America,None,None,None,Chris Simmons,General Manager,Main Office,"227 West Herman St
+Woolstock IA 50599",United States of America,5158395571,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2024-04-23,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=008a85751bc83c507ccf20ecac4bcb29&view=sp
+RMD0001508,0003707767,Hamilton Telephone Company,"1006 12th Street
+Aurora NE 68818",No,United States of America,none,Hamilton Telecommunications,none,William Mark Sellers,Voice and Data Engineer,Wide Area Network,"1006 12th Street
+Aurora NE 68818",United States of America,4026945101,7275,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-05-21,2026-02-24,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=16f395b11b483c5064c4426de54bcbd5&view=sp
+RMD0001509,0003708013,Hamilton Long Distance Company,"1006 12th Street
+Aurora NE 68818",No,United States of America,none,Hamilton Telecommunications,none,William Mark Sellers,Voice and Data Engineer,Wide Area Network,"1006 12th Street
+Aurora NE 68818",United States of America,4026945101,7275,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-05-21,2026-02-24,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=331591751b483c5064c4426de54bcbaa&view=sp
+RMD0001510,0030311997,"T C N, Incorporated","162 N 400 E B200
+St George UT 84770",No,United States of America,None,None,None,Adam Bird,CFO,Finance,"162 N 400 E B200
+St George UT 84770",United States of America,8667451903,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-11,2026-02-11,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=90579db91b88b8509294113d9c4bcbb4&view=sp
+RMD0001511,0006833412,"Broadband Dynamics, L.L.C.","8757 E Via De Commercio
+First floor
+Scottsdale AZ 85258",No,United States of America,None,None,"Arizona Telephony Brokers, LLC",Jennifer Smith,Vice President of Compliance,Operations,"8757 E Via De Commercio
+First floor
+Scottsdale AZ 85258",United States of America,602-357-3600,356,Complete STIR/SHAKEN Implementation,Yes,Yes,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=8c882d791bc8b8502eb2a82fe54bcb7b&view=sp
+RMD0001513,0004384111,"DUNBARTON TELEPHONE COMPANY, INC.","2 STARK  HIGHWAY SOUTH
+DUNBARTON NH 03046",No,United States of America,none,none,none,David P. Montgomery,President,Executive,"2 STARK  HIGHWAY SOUTH
+DUNBARTON NH 03046",United States of America,603-774-9911,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-10,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d04cf9f51b4cb8502eb2a82fe54bcbc5&view=sp
+RMD0001514,0019816354,Voxbeam Telecommunications Inc.,"6314 Kingspointe Pkwy
+Suite 1
+ORLANDO FL 32819",No,United States of America,None,Magic Telecom,None,Steve Kay,CEO,Executive,"6314 Kingspointe Pkwy
+ORLANDO FL 32819",United States of America,4079651077,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-04-22,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=455b827d1b807c507ccf20ecac4bcb00&view=sp
+RMD0001515,0022477103,"Netrio, LLC","6130 Golden Hills Drive
+Golden Valley MN 55416",No,United States of America,None,Netrio,None,Scott Holden,Director of Core Networks,Voice and Connectivity,"116 N Tennessee St
+Suite 200
+McKinney TX 75069",United States of America,9724558807,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=12709a351bc07c507ccf20ecac4bcbfa&view=sp
+RMD0001516,0028706448,Amplify Networks Inc,"170 Skyline Summit Vista
+Wimberley TX 78676",No,United States of America,None,None,None,Roland S Davis,President,Executive,"170 Skyline Summit Vista
+Wimberley TX 78676",United States of America,281-804-7059,,Complete STIR/SHAKEN Implementation,No,No,Yes,2026-02-03,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=b509d2f91b04f8509294113d9c4bcbfa&view=sp
+RMD0001517,0026368233,OpenSIP.com,"3815 Bayer Avenue
+Suite 100
+Long Beach CA 90808",No,United States of America,none,none,none,Support,Support,Support,"3815 Bayer Avenue
+Suite 100
+Long Beach CA 90808",United States of America,8884634237,,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-12-23,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=40452ab11b84f8509294113d9c4bcb3a&view=sp
+RMD0001518,0018384016,"Data @ccess Communication, Inc.","316 De La Constitucion Avenue
+Suite 100
+San Juan PR 00901",No,United States of America,none,none,none,Pablo Martinez,VP of Operations,Executive Offices,"316 De La Constitucion Avenue
+San Juan PR 00901
+00901",United States of America,'+7879778025,5218,Complete STIR/SHAKEN Implementation,Yes,Yes,No,2025-06-23,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=af2fc77d1b047c5064c4426de54bcbb5&view=sp
+RMD0001519,0002596195,Fenton Cooperative Telephone Company,"300 Second Street
+PO Box 77
+Fenton IA 50539",No,United States of America,None,None,None,STEVEN LONGHENRY,CEO,Technical,"300 2nd St.
+Fenton IA 50539
+Iowa",United States of America,515-889-2785,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2024-04-09,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=db07fd461b843c5002beea82f54bcb56&view=sp
+RMD0001520,0020540308,382 Communications Corporation,"770 Legacy Place
+Floor 2
+Dedham MA 02026",No,United States of America,None,None,None,Dan Koch,CEO,Legal and Regulatory,"1017 Turnpike Street
+Suite 33
+Canton MA 02021",United States of America,617-669-7938,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-03-09,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c1a04ec21bc43c5002beea82f54bcb30&view=sp
+RMD0001521,0005082060,New Hope Telephone Cooperative,"PO Box 452
+5415 Main Drive
+New Hope AL 35747",No,United States of America,None,None,None,Wesley Hohn,Central Office Manager,Central Office,"5381 Main Drive
+New Hope AL 35760",United States of America,2567233036,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=bdab028a1b083c5002beea82f54bcbc0&view=sp
+RMD0001522,0024392292,"Callifi, LLC","P.O. Box342H
+Scarsdale NY 10583",No,United States of America,None,None,None,Gilad Abada,CTO,Support,"P.O. Box342H
+Scarsdale NY 10583",United States of America,2124231234,1001,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-09,2026-02-09,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=3a6c1a8a1b403c502eb2a82fe54bcbaf&view=sp
+RMD0001523,0025107939,"WOW! Internet, Cable and Phone","7887 E. Belleview Avenue
+Suite 1000
+Englewood CO 80111",No,United States of America,0003766144;0003766268;0003768017;0003766318;0003766474;0003766383;0003766607;0003768058;0003768090;0003767944;0001833409;0003768140;0003766573;0003766433;0003767977;0003733581;0003733599;0003733607;0005048327;0005066493;0009788159;0001753557;0008416216;0003772381;0006043269;0006043111;0006043178;0006043194;0004337481;0015472392;0021424452;0018579375;0023416761;0021453956;0025843590;0005450242;0003768132.,None,None,Dean Johnson,"Director, Network Surveillance ",Network Operations Center,"4350 Weaver Pkwy
+Warrenville IL 60555",United States of America,630-219-3750,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-03-02,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=da63c7821b843c502eb2a82fe54bcbdb&view=sp
+RMD0001524,0003749264,"Citizens Telephone Cooperative, Inc.","328 W Main Street
+PO Box 127
+New Auburn WI 54757",No,United States of America,None,Citizens Connected,None,Ryan Hartzell,Director of Technical Services,Plant,"328 W Main Street
+New Auburn WI 54757",United States of America,7152372605,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-10,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=b81bd7c61bc8bc507ccf20ecac4bcb34&view=sp
+RMD0001525,0027116029,"Ntera, LLC","328 W Main St
+PO Box 127
+New Auburn WI 54757",No,United States of America,None,None,None,Ryan Hartzell,Director of Technical Services,Plant,"328 W Main St
+New Auburn WI 54757",United States of America,7152372605,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-10,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=59ccd34a1bc8bc507ccf20ecac4bcb65&view=sp
+RMD0001528,0009871096,CCI Network Services LLC,"155 North 400 West Suite 100
+Salt Lake City UT 84103",No,United States of America,None,None,None,Jeff Parson,CEO,Admin,"155 North 400 West Suite 100
+Salt Lake City UT 84103",United States of America,8019944100,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,Yes,2026-02-11,2026-02-11,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=25b1102a1b8030907ccf20ecac4bcb30&view=sp
+RMD0001529,0026820217,"RINGARO TELECOM, INC.","5450 Telegraph Rd STE 101
+Ventura CA 93003",No,United States of America,None,None,None,Chris Brashears,Managing Partner,Operations,"5450 Telegraph Road, Suite 101
+Ventura CA 93003",United States of America,8053400205,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=1dab482a1bc4309064c4426de54bcb10&view=sp
+RMD0001531,0003730702,North English Cooperative Telephone Company,"105 West Oak Street
+PO Box 246
+North English IA 52316",No,United States of America,None,None,None,Mark Allison,COO,Office,"105 West Oak Street
+PO Box 246
+North English IA 52316",United States of America,3196643821,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-06,2026-02-06,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=74e35c6a1b84bc5002beea82f54bcb9f&view=sp
+RMD0001532,0004939864,Willard Telephone Company,"7111 CR 7
+Merino CO 80741",No,United States of America,None,None,None,Aimee Dollerschell,Manager,Manager,"41499 Hwy 71
+Stoneham CO 80754",United States of America,9702284571,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=18012c221bcc7c502eb2a82fe54bcbb1&view=sp
+RMD0001535,0029335494,"DID Central, LLC","3900 Westerre Parkway
+Suite 300
+Richmond VA 23233",No,United States of America,None,"DiDCentral, LLC",None,Dean Rogers,Mr,Compliance,"3900 Westerre Parkway Suite 300
+Richmond VA 23233",United States of America,8886765994,,Complete STIR/SHAKEN Implementation,Yes,No,Yes,2026-02-20,2026-02-20,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d287f0e21b0c309064c4426de54bcb61&view=sp
+RMD0001536,0030735914,PBXIO LLC,"1034 w 500 n
+centerville UT 84014",No,United States of America,none,none,none,David Burr,CEO,Administration,"1034 w 500 n
+centerville UT 84014",United States of America,8012345620,none,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-12-30,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c8da39a21bc0fc509294113d9c4bcbb5&view=sp
+RMD0001537,0004561429,"Mon-Cre Telephone Cooperative, Inc.","227 Main Street
+PO Box 125
+Ramer AL 36069",No,United States of America,NONE,NONE,NONE,JOE DICKS,CENTRAL OFFICE TECH,CENTRAL OFFICE,"227 Main Street
+Ramer AL 36069
+Alabama",United States of America,3345623200,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=33ce60ba1b8cbc502eb2a82fe54bcb2e&view=sp
+RMD0001538,0015337090,Mid-Hudson Data Corp,"200 Jefferson Heights
+PO Box 399
+Catskill NY 12414",No,United States of America,"0000014936
+0000012609","Mid-Hudson Cablevision, Inc.
+Catskill Mountain Cablevision",None,Joe Camadine,CTO,Data Department,"200 Jefferson Heights
+Catskill NY 12414",United States of America,518-573-8101,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-04-15,2026-02-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=7f3af07e1b00b09064c4426de54bcb56&view=sp
+RMD0001540,0004283917,"Lavaca Telephone Company, Inc.-AR","14101 Wireless Way, Ste 300
+Oklahoma City OK 73134",No,United States of America,0005139662; 0008699340,Pinnacle Communications; Pinnacle Telecom; Dobson Fiber,None,Jon Deaver,Director of Voice Engineering,Network Operations,"14101 Wireless Way, Ste 300
+Oklahoma City OK 73134",United States of America,479-424-1675,,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-10-04,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=b2bf017e1b0870907ccf20ecac4bcb2f&view=sp
+RMD0001541,0005139662,"Lavaca Telephone Company, Inc.-OK","14101 Wireless Way, Ste 300
+Oklahoma City OK 73134",No,United States of America,0004283917; 0008699340,Pinnacle Communications; Pinnacle Telecom; Dobson Fiber,None,Jon Deaver,Director of Voice Engineering,Network Operations,"14101 Wireless Way, Ste 300
+Oklahoma City OK 73134",United States of America,479-424-1675,,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-10-04,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e034d9b21b4870907ccf20ecac4bcb61&view=sp
+RMD0001542,0001940022,"Carolina West Wireless, Inc.","P.O. Box 959
+Wilkesboro NC 28697",No,United States of America,0025262734,"Carolina West Wireless
+Bark Mobile
+Clear Stream Communications, LLC",NORTH CAROLINA RSA 3 CELLULAR,Paul Feldmann,VP of Engineering,Engineering,"1435 US Highway 421 Business
+Wilkesboro NC 28697",United States of America,3369735000,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=8a15d1721b0430909294113d9c4bcb73&view=sp
+RMD0001543,0008699340,"Pinnacle Telecom, LLC","14101 Wireless Way, Ste 300
+Oklahoma City OK 73134",No,United States of America,0004283917; 0005139662,Dobson Fiber; Pinnacle Communications,None,Jon Deaver,Director of Voice Engineering,Network Operations,"14101 Wireless Way, Ste 300
+Oklahoma City OK 73134",United States of America,479-424-1675,,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-10-04,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d75b917e1b4870907ccf20ecac4bcb2b&view=sp
+RMD0001547,0004261061,"Duo County Telephone Cooperative, Inc.","2150 North Main Street
+PO Box 80
+Jamestown KY 42642",No,United States of America,0007716046,Duo Broadband,Duo Telecom,Tristan Bonnstetter,Director of Regulatory and Government Affairs,Operations,"2150 North Main Street
+PO Box 80
+Jamestown KY 42642",United States of America,270-343-1197,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e0b3b32f1b44f010e4ec848ce54bcbdf&view=sp
+RMD0001548,0011119633,Biddeford Internet Corporation,"71 Commercial Street
+Suite 3
+Lewiston Maine 04240",No,United States of America,None,Biddeford Internet Corp. d/b/a GWI,None,Frank LaValley,Network Engineer L2,Network Engineering,"71 Commercial St.
+Lewiston ME 04240",United States of America,2074942160,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-25,2026-02-25,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=09d3f32f1b44f010e4ec848ce54bcb89&view=sp
+RMD0001549,0002926582,The Champaign Telephone Company,"126 Scioto Street
+Urbana OH 43078",No,United States of America,"0005003827, 0004980280",CT Comm,None,Roger Barnhart,Manager of Operations,Operations,"126 Scioto Street
+Urbana OH 43078",United States of America,937-653-2233,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-04,2026-02-04,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=54d437e31b88b01022e3a681f54bcb36&view=sp
+RMD0001550,0003722758,Terril Telephone Cooperative,"107 S State ST
+PO Box 100
+Terril IA 51364",No,United States of America,none,non,none,Dana Loring,General Manager/CEO,Management,"107 S State ST
+Terril IA 51364",United States of America,7128536121,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2024-08-16,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=b77937eb1b0cb010544a404fe54bcbf8&view=sp
+RMD0001554,0004056685,"Royal Communications, Inc.","339 1st Ave. NE
+PO Box 200
+Sioux Center Iowa 51250",No,United States of America,None,None,None,John W Noah,CCO,Manager,"307 Main St,
+Royal IA 51357",United States of America,7129332615,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,No,No,No,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=fb8e3f271b4cb010544a404fe54bcb1e&view=sp
+RMD0001558,0004337283,Northland Networks,"9560 Main Street
+PO Box 419
+Holland Patent NY 13354",No,United States of America,None,Northland Communications,None,Mark Canale,Director of Network Management Center,Network Engineering,"9560 Main Street
+PO Box 419
+Holland Patent NY 13354",United States of America,315-671-6200,3156716209,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-25,2026-02-25,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d800083b1b4cb010544a404fe54bcbd0&view=sp
+RMD0001559,0004337218,Oneida County Rural Telephone Co.,"9560 Main Street
+PO Box 402
+Holland Patent NY 13354",No,United States of America,None,Northland Communications,None,Mark Canale,Director of Network Management Centers,Network Engineering,"9560 Main Street
+PO Box 402
+Holland Patent NY 13354",United States of America,3158655201,3156716209,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-25,2026-02-25,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=3974c4731b8cb010544a404fe54bcb97&view=sp
+RMD0001561,0002504058,McDonald County Telephone Co,"704 Main St
+PO Box 207
+Pineville MO 64856",No,United States of America,0005095682-McDonald County Long Distance Company,None,None,Jack Rickett,Network Supervisor,Central Office,"704 Main St
+Pineville MO 64856",United States of America,417-223-4313,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,Yes,2026-02-03,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c4c6883f1b0cb010003c43f1f54bcbbd&view=sp
+RMD0001562,0003730959,River Valley Telephone Coop,"106 E Robins Street
+PO BOX 250
+Graettinger IA 51342",No,United States of America,None,None,None,Brian Girres,Plant Manager,Switching,"106 E Robins Street
+Graettinger IA 51342",United States of America,7128593300,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2024-08-16,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ad5b40f31b4cb010003c43f1f54bcbc2&view=sp
+RMD0001563,0004320883,"La Ward Telephone Exchange, Inc.","Highway 172
+P. O. Box 246
+La Ward TX 77970",No,United States of America,None,None,None,BJ Bures,IT Manager,IT,"Highway 172
+La Ward TX 77970",United States of America,361-872-2211,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=b7d510b31b8cb010003c43f1f54bcb78&view=sp
+RMD0001564,0004311809,Nunn Telephone Company,"285 Logan Avenue
+PO Box 249
+Nunn CO 80648",No,United States of America,"0011236395-Nunn Communications, LLC",EZLink by Nunn Telephone Company,None,Lynae Barnes,Office Manager,Accounting,"285 Logan Avenue
+Nunn CO 80648",United States of America,970-897-2200,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,Yes,2026-05-12,2026-02-04,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=4a965cb31b8cb010003c43f1f54bcb61&view=sp
+RMD0001565,0015668981,"Victory Telecom, Inc.","500 E. Broad St.
+Mansfield TX 76063",No,United States of America,None,None,None,Trent Bailey,CEO,Operations,"500 E. Broad St.
+Mansfield TX 76063",United States of America,817-303-7788,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=021724bf1b40f010544a404fe54bcbef&view=sp
+RMD0001566,0008764474,"FirstDigital Telecom, LLC","66 E Wadsworth Park Dr
+Ste 200
+Draper UT 84020",No,United States of America,None,Veracity Networks,none,Chris Dunford,Director of Voice Engineering,Voice Operations,"66 E Wadsworth Park Dr
+Suite 200
+Draper UT 84020",United States of America,8018783208,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-25,2026-02-25,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=fbd37c771b40f010822320efe54bcb1e&view=sp
+RMD0001568,0009729393,Independence Telecommunications Utility,"700 7th Ave NE
+Independence IA 50644",No,United States of America,None,None,None,Ryan Decker,Telecom Operations Superintendent,Telecom,"700 7th Ave NE
+Independence IA 50644",United States of America,3193321909,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-10,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e089343f1b04f01022e3a681f54bcb38&view=sp
+RMD0001570,0026266965,HFA Services LLC,"2901 Clint Moor Road
+Suite 2, #215
+Boca Raton FL 33496",No,United States of America,None,Skyetel,Call48,Craig Branson,VP of Operations,Operations,"2901 Clint Moore Road
+Suite 2, #215
+Boca Raton FL 33496",United States of America,5612825500,,Complete STIR/SHAKEN Implementation,Yes,No,Yes,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=94f3c9331bc0f010822320efe54bcb36&view=sp
+RMD0001571,0027469766,IP Horizon LLC,"2901 Clint Moore Road
+Suite 2, #215
+BOCA RATON FL 33496",No,United States of America,None,None,None,Doug Osborne,Carrier Relations,Operations,"2901 Clint Moore Road
+Suite 2, #215
+BOCA RATON FL 33496",United States of America,8884441111,Option 2,Complete STIR/SHAKEN Implementation,No,No,Yes,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=1498853b1bc0f010822320efe54bcb9c&view=sp
+RMD0001572,0023187610,IPitomy Communications LLC,"2837 Cattlemen Rd
+Sarasota FL 34232",No,United States of America,None,IPitomy,None,Matthew Domer,Director of Engineering,Engineering,"2837 Cattlemen Rd
+Sarasota FL 34232",United States of America,9413062225,2222,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-04-07,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=feecc1f31b84f010544a404fe54bcb3e&view=sp
+RMD0001573,0029886611,Mobi Telecom LLC,"1309 Coffeen Ave #1200
+Sheridan WY 82801",No,United States of America,None,None,None,Davinder Singh,President,Executive,"1309 Coffeen Ave #1200
+Sheridan WY 82801",United States of America,339-203-6223,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,No,No,No,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=2245def71b88f010544a404fe54bcbaa&view=sp
+RMD0001574,0030873913,Telxio Networks Pte. Ltd.,"30 Cecil Street # 19-08 Prudential Tower, Singapore
+Singapore, Singapore",Yes,Singapore,None,None,None,Ankit Sharma,Head,Customer Support Team,"30 Cecil Street # 19-08 Prudential Tower, Singapore
+Singapore, Singapore",Singapore,'+6531633282,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c4c933bb1b0c3410e4ec848ce54bcb9a&view=sp
+RMD0001576,0001607175,"South Central Utah Telephone Association, Inc.","318 N 100 East
+Kanab UT 84741",No,United States of America,"0018893131, 0005059928, 0006160261, 0006132815, 0018144378, 0001599372","South Central Communications - Telcom Services, LLC, South Central Communications, Inc., South Central Communications, SC Broadband",None,Troy Brian,Inside Plant Manager,Inside Plant,"318 N 100 East
+Kanab UT 84741",United States of America,435-826-4211,604,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9f01e9c81b143410822320efe54bcb9f&view=sp
+RMD0001577,0005067228,Carr Telephone Company,"4325 S. Masten Road
+Branch MI 49402",No,United States of America,0006777809,"Carr Communications, Inc.",None,Christopher Bogner,IT Manager,IT Department,"4325 S. Masten Road
+Branch MI 49402",United States of America,2318982244,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-01-05,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=7ec14e4c1b583410003c43f1f54bcb56&view=sp
+RMD0001578,0006772412,"Vantage Telecom, LLC d/b/a Pinnacle Telecom","141
+Oklahoma City OK 73134",No,United States of America,None,Pinnacle Telecom; Dobson Fiber,None,Jon Deaver,Director Voice Engineering,Network Operations,"14101 Wireless Way, Ste 300
+Oklahoma City OK 73134",United States of America,479-424-1675,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-03-02,2026-03-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=2f4482cc1bd43410822320efe54bcbad&view=sp
+RMD0001579,0004322889,Gorham Telephone Company,"PO Box 235
+PO Box 235
+Gorham KS 67640",No,United States of America,001680592,None,None,Michael J. Murphy,President,Business Office,"100 Market Street
+Gorham KS 67640",United States of America,785-637-5300,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-02,2026-02-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=f647ca481b983410003c43f1f54bcb3e&view=sp
+RMD0001580,0024926677,"Low Latency Communications, LLC","241 Applegate Trace
+Pelham AL 35124",No,United States of America,None,None,None,Matthew Hardeman,Vice-President,Support,"241 Applegate Trace
+Pelham AL 35124",United States of America,205-443-0704,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=320b42401bdc341022e3a681f54bcbde&view=sp
+RMD0001583,0003735867,Citizens Telephone Company of Kecksburg,"RT 982
+PO Box 156
+Mammoth PA 15664",No,United States of America,003735875,Citizens Fiber,None,Fritz Squib,Central Office Superintendent,Central Office,"2748 Route 982
+Mammoth PA 15664
+PA",United States of America,724-424-2210,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=7d5e79d81bdcb410e4ec848ce54bcb00&view=sp
+RMD0001585,0018030155,"Nuwave Communications, Inc.","8275 South Eastern Ave
+Suite 266
+Las Vegas NV 89123",No,United States of America,none,"Nuwave Communications, Inc.","Nuwave Holdings , Inc",Kyle Thomas,CTO,Engineering,"8275 South Eastern Ave
+Suite 266
+Las Vegas NV 89123",United States of America,7327198046,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-09,2026-02-09,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=44d806141b187410822320efe54bcbaf&view=sp
+RMD0001586,0002776599,Hiawatha Telephone Company,"108 W Superior St
+Munising MI 49862",No,United States of America,NONE,Midway Telephone Company; Ontonagon County Telephone Company,NONE,William C. Tidd,VP-CTO,Networking,"108 W Superior St
+Munising MI 49862",United States of America,906-387-0043,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,Yes,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=07d9c6541b187410822320efe54bcb44&view=sp
+RMD0001588,0030606560,Qwality Tel Inc.,"477 County Road 2500 North
+Mahomet IL 61853",No,United States of America,none,none,none,Carl Spoerer,CEO,Admin,"477 CR 2500 North
+Mahomet IL 61853
+Illinois",United States of America,2175867809,076,Complete STIR/SHAKEN Implementation,No,No,Yes,2026-02-18,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=618616901bdc7410003c43f1f54bcb34&view=sp
+RMD0001589,0005069232,"Totelcom Communications, LLC","6100 Hwy 16
+P.O. Box 290
+DeLeon TX 76444",No,United States of America,none,none,None,Michael Prather,CTO,Network Operations,"6100 Hwy 16
+P.O. Box 290
+DeLeon TX 76444",United States of America,2548931000,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-03,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d8661e1c1b5c7410544a404fe54bcbea&view=sp
+RMD0001590,0005069125,North Texas Telephone Company,"P.O. Box 290
+6100 Hwy 16
+DeLeon TX 76444",No,United States of America,None,None,None,Michael Prather,Chief Technology Officer,Network Operations,"P.O. Box 290
+DeLeon TX 76444",United States of America,2548934600,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-03,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=bba75a9c1b5c7410544a404fe54bcbed&view=sp
+RMD0001591,0001699578,"Oklatel Communications, Inc.","P.O. Box 290
+6100 Hwy 16
+De Leon TX 76444",No,United States of America,None,None,None,Michael Prather,Chief Technology Officer,Networks Operations,"P.O. Box 290
+De Leon TX 76444",United States of America,2548934600,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-03,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=861896dc1b5c7410544a404fe54bcb15&view=sp
+RMD0001592,0030711956,Primo Dialler LLC,"1000 Corporate Drive
+Suite 250
+Ft. Lauderdale FL 33334",No,United States of America,None,None,None,Abdul Kawsar,CRO,Management,"1000 Corporate Drive
+Suite 250
+Ft. Lauderdale FL 33334",United States of America,3476952823,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-07-29,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=956000241b98b410544a404fe54bcb03&view=sp
+RMD0001593,0008233041,BroadRiver Communication Corporation,"10701 S River Front Parkway, STE 450
+Suite 450
+South Jordan UT 84095",No,United States of America,0006745434; 0014379143,"CallTower, Inc.
+Appia Communications, Inc.
+Onestream Networks, LLC",None,Jeff Schroeder,Chief Information Officer,Regulatory Compliance,"10701 S River Front Parkway, STE 450
+Suite 450
+South Jordan UT 84095",United States of America,630-626-7480,,Complete STIR/SHAKEN Implementation,Yes,No,Yes,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=f0e008201b5cf410e4ec848ce54bcb26&view=sp
+RMD0001594,0022238604,Wiretap Telecom,"PO Box 311105
+Miami FL 33231",No,United States of America,None,None,None,Cody Schilke,CEO,Operations,"950 Brickell Bay Dr
+Suite 2211
+Miami FL 33131",United States of America,4054718000,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-03-30,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=07dca7e81b18f410003c43f1f54bcbb7&view=sp
+RMD0001596,0030953590,Goode Systems and Consulting,"410 Pierce St.
+Ste. 241
+Houston TX 77002",No,United States of America,None,Goode Consulting,None,Kris Goode,VoIP Engineer,"Goode Systems and Consulting, Inc.","410 Pierce St.
+Ste. 241
+Houston TX 77002",United States of America,7135245151,ext 2,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=411a00781b90f410822320efe54bcb97&view=sp
+RMD0001597,0024799751,"QCSTelecom, Inc","1 Stair Way
+Monroe NY 10950",No,United States of America,None,None,None,Micah Sameth,Secretary & Treasurer,Administration,"1 Stair Way
+Monroe NY 10950",United States of America,7325957278,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-23,2026-02-23,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=002290b41bd0f410822320efe54bcb19&view=sp
+RMD0001598,0005813316,"Campus Communications Group, Inc.","601 N Country Fair Dr
+Champaign IL 61821",No,United States of America,0027125657,"Pavlov Media
+CCG Fiber
+Velocity Online
+Simplified Computers",None,Rodger Lewis,District Manager,Phone Support,"601 N Country Fair Dr
+Champaign IL 61821",United States of America,2173533026,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-23,2026-02-23,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9d43d0381bd0f410822320efe54bcb12&view=sp
+RMD0001599,0028048908,"Nuso, LLC","7777 Bonhomme Ave
+Suite 1100
+Clayton MO 63105",No,United States of America,None,None,None,Paul Matte,COO,Operations,"7777 Bonhomme Ave
+Suite 1100
+Clayton MO 63105
+MO",United States of America,314-390-6260,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-12,2026-02-12,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=51e2e8f41b5cf41022e3a681f54bcb9a&view=sp
+RMD0001602,0004246898,"Logan Telephone Cooperative Inc., dba LTC Connect","10725 Bowling Green Rd
+P.O. Box 97
+Auburn KY 42206",No,United States of America,None,LTC Connect,None,Jake Saul,Network Manager,Network,"P.O. Box 97  10725 Bowling Green Road
+Auburn KY 42206",United States of America,2705424121,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-05-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=0567a0741b943810544a404fe54bcb74&view=sp
+RMD0001603,0022129910,"UniVoIP, Inc.","830 PARKVIEW DR NORTH
+EL SEGUNDO CA 90245",No,United States of America,None,None,None,Nick Payab,COO,Operations,"830 PARKVIEW DR NORTH
+EL SEGUNDO CA 90245",United States of America,3107473266,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-17,2026-02-17,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=14228df01b587810e4ec848ce54bcb01&view=sp
+RMD0001605,0025319039,GTT Americas LLC,"3100 Clarendon Blvd
+Suite 200
+Arlington VA 22201",No,United States of America,0019208248; 0030762793; 0031491202; 0031491228,"GTT Communications, Inc.; GTT Communications Global, LLC; GC Pivotal, LLC d/b/a Global Capacity; Accelerated Connections, Inc","Access Point, Inc.; Airband Communications Inc.; Global Capacity Group, Inc.; Global Capacity Direct, LLC; One Source Networks Inc.; Megapath Inc.; Global Capacity Holdco, LLC; Transbeam",Kili Land,Sr Voice Architect,Engineering,"3100 Clarendon Blvd
+Suite 200
+Arlington VA 22201",United States of America,'+1 512 807 1615,,Complete STIR/SHAKEN Implementation,Yes,Yes,Yes,2026-02-04,2026-02-03,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ca03ac8d1b58b810e4ec848ce54bcbba&view=sp
+RMD0001606,0003737194,The Nebraska Central Telephone Co.,"22 LaBarre St.
+PO Box 700
+Gibbon NE 68840",No,United States of America,None,Hamilton Telecommunications,None,Mark Sellers,Voice and Data Engineer,Wan Department,"22 LaBarre St.
+Gibbon NE 68840",United States of America,4026945101,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-05-21,2026-02-24,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=28b664091b187810544a404fe54bcbb8&view=sp
+RMD0001607,0004306825,PLANTERS RURAL TELEPHONE COOP,"100 OGEECHEE STREET
+PO Box 8
+NEWINGTON GA 30446",No,United States of America,None,"Planters Telephone Coop, Planters Broadband Cooperative",None,Derek Jones,COO,Operations,"100 OGEECHEE STREET
+NEWINGTON GA 30446",United States of America,912-857-4411,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=98b728851b543810822320efe54bcbcd&view=sp
+RMD0001608,0017068073,"Planters Communications, LLC","P.O. Box 7
+100 Ogeechee Street
+Newington GA 30446",No,United States of America,None,None,None,Derek Jones,COO,Operations,"P.O. Box 7
+Newington GA 30446",United States of America,912-857-4411,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c7f860091b543810822320efe54bcb71&view=sp
+RMD0001609,0030956874,SkyTel OU,"Lasnamae 18
+ 11416 Tallinn, Estonia",Yes,Estonia,None,None,None,Maksim Verner,CEO,Support Department,"Lasnamae 18
+ 11416 Tallinn, Estonia",Estonia,'+3723335510,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2024-04-01,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ce0b74c11b10781022e3a681f54bcbbc&view=sp
+RMD0001611,0030956007,iconglobal services,"600 W 6 th Street Fourth Floor #1071
+Texas 76102 Fort Worth, United States",No,United States of America,None,None,None,Jaspreet Batra,COO,Regulatory,"600 W 6 th Street Fourth Floor #1071
+Fort Worth TX 76102
+London",United States of America,2137991479,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-24,2026-02-24,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=a96795891bd07810003c43f1f54bcb5a&view=sp
+RMD0001615,0030961684,Libyan International Telecom Company,"Hay Elwihda Elarabia, Beside Alwaha Bank, Libya
+Tripoli, Libya",Yes,Libya,None,None,GPTC,Amged Kushlaf,Mr.,Voice,"Hay Alndalus
+Tripoli",Libya,'+218913601149,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=583b3da91bdcb81022e3a681f54bcb02&view=sp
+RMD0001616,0027139963,Simwood Inc.,"4935 Main St.
+STE 7-306 37174-2735 Spring Hill, United States",No,United States of America,None,None,None,Peter Farmer,Compliance Officer,Operations,"4935 Main St.
+STE 7-306
+Spring Hill TN 37174",United States of America,8338573277,,Complete STIR/SHAKEN Implementation,Yes,Yes,No,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=87dcd6251b50f81022e3a681f54bcb88&view=sp
+RMD0001619,0014281588,"Citynet Holdings, LLC","3600 University Ave
+Morgantown WV 26505",No,United States of America,None,None,None,Robert Harden,Director - Infrastructure,Enterprise Systems,"3600 University Ave
+Morgantown WV 26505",United States of America,304-848-5400,,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-03-29,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=e732f7791b143c1022e3a681f54bcb43&view=sp
+RMD0001620,0003707775,"TruVista Communications, Inc. f/k/a The Chester Telephone Company","112 York Street
+PO Box 160
+Chester SC 29706",No,United States of America,"0003707874
+0003707791
+0003707833
+0001887116
+0014938948
+0015360563
+0021445440
+0009560228
+0001833193
+0019525336",TruVista,NONE,Eric Ramey,SVP - Regulatory & HR,Regulatory,"112 York Street
+Chester SC 29706",United States of America,803-581-9152,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-27,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=fdaefff91b9cbc10e4ec848ce54bcb39&view=sp
+RMD0001621,0001655125,"W.T. Services, Inc.","3429 US Hwy 385
+P.O. Box 1776
+Hereford TX 79045",No,United States of America,"0005039847, 0015561780, 0018408070",Hereford Long Distance,None,Scott Hickok,CEO/General Manager,Administrative,"3429 US Hwy 385
+Hereford TX 79045",United States of America,8063643331,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-17,2026-02-17,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=7e4088421b147c10544a404fe54bcbb9&view=sp
+RMD0001622,0004278453,West Texas Rural Telephone Cooperative Inc.,"3425 US Hwy 385
+P.O. Box 1737
+Hereford TX 79045",No,United States of America,None,None,None,Scott Hickok,CEO/General Manager,Adminstrative,"3425 US Hwy 385
+Hereford TX 79045",United States of America,8063643331,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-17,2026-02-17,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=637344ca1b147c10544a404fe54bcb93&view=sp
+RMD0001624,0013243571,"Network Enhanced Telecom, LLP","119 W. Tyler Street
+Suite 100
+Longview TX 75601",No,United States of America,none,NetworkIP,none,Kevin Lawrence,Switch Supervisor,Operations,"119 W. Tyler Street
+Suite 100
+Longview TX 75601",United States of America,430-588-7394,,Complete STIR/SHAKEN Implementation,No,No,Yes,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=3f0220021bd0fc10e4ec848ce54bcbb3&view=sp
+RMD0001627,0023005572,"1Wire Fiber, LLC","171 west 7065 south
+Midvale UT 84047",No,United States of America,none,none,none,Steve Hardy,President,Billing,"171 west 7065 south
+Midvale UT 84047",United States of America,8019906200,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-07-30,2026-07-30,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=112974061b94fc10e4ec848ce54bcb0a&view=sp
+RMD0001628,0002592665,UNITED FARMERS TELEPHONE CO,"216 N. Main
+PO Box 240
+Everly IA 51338",No,United States of America,0011496445,"Evertek, Inc.",None,Roxanne White,CEO and G.M.,Management and Compliance,"216 N. Main
+Everly IA 51338",United States of America,712-834-2211,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-04,2026-02-04,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=c68930461b94fc10e4ec848ce54bcb2a&view=sp
+RMD0001630,0002598464,Brooklyn Mutual Telecommunications Cooperative,"129 Jackson Street
+PO Box 513
+Brooklyn IA 52211",No,United States of America,None,Inter County Cable Company,none,Tim Atkinson,General Manager,General Office,"129 Jackson Street
+Brooklyn IA 52211",United States of America,641-522-9211,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-23,2026-02-23,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=d6eb0d461b18fc10e4ec848ce54bcb60&view=sp
+RMD0001631,0006800221,"Granite Telecommunications, LLC","One Heritage Drive
+Quincy MA 02171",Yes,Canada,None,"Cornerstone Communications
+Hale and Father Telecommunications",None,Geoff Cookman,Director,Carrier Relations,"1 Heritage Drive
+Quincy MA 02171",United States of America,6179335521,5521,Complete STIR/SHAKEN Implementation,Yes,No,Yes,2026-02-19,2026-02-19,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=6b7e85061b143c10822320efe54bcbe9&view=sp
+RMD0001634,0004342473,Pigeon Telephone Company,"7585 W Pigeon Rd
+PO Box 650
+Pigeon MI 48755",No,United States of America,None,None,None,Kathy Kent,Network Assistant Manager,Operations,"7585 W Pigeon Rd
+Pigeon MI 48755",United States of America,9894534420,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-10,2026-02-10,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=3d8e20121b507c10822320efe54bcb6d&view=sp
+RMD0001636,0004322665,"Tekstar Communications, Inc.","150 2nd St SW
+Perham MN 56573",No,United States of America,"8393118, 2645729, 2647287, 4322095, 2647857, 3744273, 2644284, 3773777, 20199584, 4318556, 374193, 4313243, 3744562, 3744570, 3773751, 2650828, 19015189",Arvig,None,Mark Niehoff,Data Center Operations Supervisor,Data Center Operations,"150 Second Street SW
+Perham MN 56573",United States of America,3202560198,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,Yes,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=2bf125161b10fc10544a404fe54bcb60&view=sp
+RMD0001637,0003730850,"Craigville Telephone Company, Inc.","2351 N. Main St.
+Craigville IN 46731",No,United States of America,None,AdamsWells Internet Telecom TV,None,Chaz Carroll,General Manager,Management,"2351 N. Main St.
+Craigville IN 46731",United States of America,'+1 260 565 3131,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-02,2026-02-02,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=eefc31da1bd0fc10544a404fe54bcbaa&view=sp
+RMD0001638,0004337648,Moapa Valley Telephone Co.,"1120 N Moapa Valley Blvd
+P.O. Box 365
+Overton NV 89040",No,United States of America,None,MVT,None,Brad Lyon,President,Management,"1120 North Moapa Valley Blvd
+Overton NV 89040",United States of America,702-397-2117,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-06-08,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=93d18e5a1bd8bc10003c43f1f54bcb26&view=sp
+RMD0001640,0003801909,"Cambridge Telephone Company, Inc.","130 Superior Street
+PO Box 88
+Cambridge ID 83610",No,United States of America,0005769302,"CTC Telecom, Inc.",none,Alex Denk,Network Engineer,Networking,"130 Superior Street
+Cambridge ID 83610",United States of America,208-257-3314,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-18,2026-02-18,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9d30d6521b9cbc10003c43f1f54bcbcb&view=sp
+RMD0001643,0001773670,Twin Lakes Telephone Cooperative Corporation,"200 Telephone Lane
+PO Box 67
+Gainesboro TN 38562",No,United States of America,None,Twin Lakes Telephone Cooperative Corporation,None,Shane Heupel,Chief Technology Officer,Networking,"200 Telephone Lane
+Gainesboro TN 38562",United States of America,'+1 931 268 2151,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-13,2026-02-13,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=5d706ed61b1c7c10822320efe54bcbee&view=sp
+RMD0001647,0021804562,Telintel LTD,"1500 Weston Road
+Suite 200
+Weston FL 33326",No,United States of America,0005042478,Telintel Ltd,None,Fausto Matrodomenico,General NOC Manager,NOC,"1500 Weston Road
+Suite 200
+Weston FL 33326",United States of America,954-271-2882,220,Complete STIR/SHAKEN Implementation,No,Yes,Yes,2026-05-21,2026-02-20,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=ee02b21e1b5c7c10822320efe54bcbc1&view=sp
+RMD0001648,0026904763,Headland Communications,"PO Box 7775 #23630
+San Francisco CA 94120",No,United States of America,None,None,None,Jamuel Starkey,CEO/CTO,Headland Managed Information Services NOC,"PO Box 7775 #23630
+San Francisco CA 94120",United States of America,4152000400,1,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2024-03-31,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9c320f521bd0fc10003c43f1f54bcb64&view=sp
+RMD0001649,0007069867,The Community Agency,"102 S Eastern St
+Sanborn IA 51248",No,United States of America,none,TCA,none,D. J. Weber,General Manager,General Compliance,"102 S Eastern St
+Sanborn IA 51248",United States of America,712-930-5594,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-06,2026-02-06,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=78e4b9ea1bd4bc10822320efe54bcb73&view=sp
+RMD0001650,0001952555,Skyline Telephone Membership Corporation,"1200 NC Hwy 194 N
+PO Box 759
+West Jefferson NC 28694",No,United States of America,0004274890,None,None,Makisha Howell,Regulatory Affairs Administrator,Finance-Regulatory,"1200 NC Hwy 194 N
+West Jefferson NC 28694",United States of America,336-877-6363,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=75affd221b9cfc10003c43f1f54bcbbd&view=sp
+RMD0001651,0004274890,"SkyBest Communications, Inc.","P.O. Box 759
+West Jefferson NC 28694",No,United States of America,0001952555,None,None,Makisha Howell,Regulatory Affairs Administrator,Finance-Regulatory,"1200 NC Hwy 194 N
+West Jefferson NC 28694",United States of America,336-876-6363,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=9df0c6e21b9cfc10003c43f1f54bcb18&view=sp
+RMD0001653,0003222213,Palmerton Telephone Company,"465 Delaware Ave
+P.O.Box 215
+Palmerton PA 18071",No,United States of America,none,none,none,Glenn Schnell,Central Office Supervisor,Central Office,"465 Delaware Ave
+Palmerton PA 18071",United States of America,610-826-2115,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=39e542a21b143050544a404fe54bcbc2&view=sp
+RMD0001654,0007804123,Identidad Advertising Development LLc,"848 Brickell Ave
+Suite 810
+Miami FL 33131",No,United States of America,0005100383,Identidad Telecom; Identidad Technologies,None,Santiago Sanchez,Vice President,Operations,"848 Brickell Ave
+Suite 810
+Miami FL 33131",United States of America,7865461186,7865461186,Complete STIR/SHAKEN Implementation,No,Yes,No,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=5df112261b103050003c43f1f54bcbbf&view=sp
+RMD0001655,0005100383,INFOMOVIL TELEVISION AND SYSTEM CORP,"848 Brickell Ave
+Suite 810
+Miami FL 33131",No,United States of America,0007804123,Identidad Telecom; Identidad Technologies,None,Santiago Sanchez,Vice President,Operations,"848 Brickell Ave
+Suite 810
+Miami FL 33131",United States of America,7865461186,,Complete STIR/SHAKEN Implementation,No,Yes,No,2026-02-05,2026-02-05,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=77c4922a1b103050003c43f1f54bcbe3&view=sp
+RMD0001656,0003752508,Manning Municipal Utilities,"321 Center Street
+Manning, IA 51455",No,United States of America,None,None,Manning Municipal Cable Television System Utility,Jeremy Carroll,General Manager,Municipal Business Office,"321 Center Street
+Manning, IA 51455",United States of America,7126553905,,No STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-26,2026-02-26,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=f60c5eae1b54fc1022e3a681f54bcbf9&view=sp
+RMD0001657,0024648255,"Anveo, Inc.","148 East Street Road
+#107
+Feasterville PA 19053",No,United States of America,None,None,None,Ivan Chukhryaev,Operations,Compliance,"148 East Street Road
+Feasterville PA 19053",United States of America,2157010680,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-03-17,2026-02-17,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=926d5e2a1b94b050e4ec848ce54bcbe5&view=sp
+RMD0001658,0004821989,Illinois Electric Cooperative,"2 South Main St
+Winchester IL 62694",No,United States of America,None,None,Illinois Rural Electric Cooperative,Tyler Devlin,Plant Accountant,Accounting,"2 South Main St
+Winchester IL 62694",United States of America,2172438747,147,Complete STIR/SHAKEN Implementation,Yes,No,No,2024-07-25,,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=8b1c526a1bd8bc10822320efe54bcb02&view=sp
+RMD0001659,0004326070,Stoneham Cooperative Telephone Corporation,"41625 Marble ave.
+PO BOX 56
+Stoneham CO 80754",No,United States of America,none,none,none,Aimee Dollerschell,Manager,Offfice,"41625 Marble ave., PO BOX 56
+Stoneham CO 80754",United States of America,9707352251,,Partial STIR/SHAKEN Implementation - Performing Robocall Mitigation,Yes,No,No,2026-02-27,2026-02-27,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=85bf962e1b94b050e4ec848ce54bcb29&view=sp
+RMD0001660,0004322079,Madison Telephone Company,"117 North Third Street
+Madison KS 66860",No,United States of America,0023883499,"MT Networks, LLC",None,Shana Rains,Financial & Regulatory Officer,Regulatory,"117 North Third Street
+Madison KS 66860",United States of America,6204372356,,Complete STIR/SHAKEN Implementation,Yes,No,No,2026-02-06,2026-02-06,https://fccprod.servicenowservices.com/rmd?id=rmd_form&table=x_g_fmc_rmd_robocall_mitigation_database&sys_id=0760e2ee1b503050003c43f1f54bcb04&view=sp

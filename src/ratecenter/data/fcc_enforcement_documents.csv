@@ -1,0 +1,56 @@
+# FCC enforcement notices worth importing.
+#
+# Every FCC document is published as plain text alongside the PDF, at an
+# address derived from its number:
+#
+#     https://docs.fcc.gov/public/attachments/<DOCUMENT_ID>A1.txt
+#
+# So `url` is normally blank and derived at fetch time -- fill it in only for a
+# document that does not follow the pattern. Text is preferred over the PDF:
+# there is no layout to reconstruct, no column geometry to guess, and no
+# pdfplumber dependency. Verified against all six documents this file once
+# listed: every derived address returned the document, as text.
+#
+# `sync --source fcc_enforcement` fetches these; `import-enforcement <file>`
+# takes a downloaded copy and needs no network at all.
+#
+# action:        removal | cease_and_desist | blocking_order | other
+# expected_rows: the count the notice itself states, when it states one. Used
+#                as a floor: extracting far fewer means the layout was not
+#                understood, and that fails loudly instead of importing a
+#                short list that reads as "few providers were sanctioned".
+#
+# Four entries were removed after being fetched, because the document at the
+# derived address is not what the entry claimed:
+#
+#   DA-24-1082  Satellite Licensing Division public notice of 18 Oct 2024
+#               (SpaceX, Intelsat). Not a robocall action. The removal of
+#               ~1,200 providers it was meant to name is DA-25-737, below.
+#   DA-23-1047  Satellite Licensing Division public notice of 3 Nov 2023
+#               (SES Americom, Maxar). Not a robocall action. The 185-provider
+#               action it was meant to name is DA-25-694, below.
+#   DOC-414073  The press release for the 25 Aug 2025 removal. It reports the
+#               action rather than listing anyone, so there is no appendix to
+#               read; DA-25-737 is the order it describes.
+#   DA-24-1081  Robocall enforcement notice naming one provider, Identidad
+#               Advertising Development LLC, in prose rather than in an
+#               appendix. Already carried as a cease-and-desist recipient:
+#               see data/fcc_cease_and_desist.csv, CND-2024-10-18.
+#
+# Both surviving orders were parsed from the published text: DA-25-694 yields
+# 137 rows from 137 RMD filing IDs, DA-25-737 yields 1,190 from 1,190.
+#
+# One number in these documents does not reconcile, and is left as found
+# rather than papered over: DA-25-737 and the 25 Aug 2025 press release both
+# describe the 6 Aug action as removing 185 providers, while DA-25-694's
+# Appendix A lists 137 entries in the text and in the PDF alike.
+# The two 2026 orders were read before being added. Each removes companies an
+# earlier order had directed to correct their filings: DA-26-872 takes 14 of
+# the 35 listed in DA-26-282, and DA-26-1226 takes 8 of the 9 in DA-26-873.
+# Those earlier orders are deliberately absent. They sanction nobody, and most
+# of the companies in the first corrected their filings and remain registered.
+document_id,action,action_date,title,url,expected_rows,notes
+DA-25-694,removal,2025-08-06,Robocall Mitigation Database Filers - RMD certifications removed,,,https://www.fcc.gov/document/fcc-removes-non-compliant-providers-robocall-database
+DA-25-737,removal,2025-08-25,Robocall Mitigation Database removals - second and larger tranche,,,https://docs.fcc.gov/public/attachments/DA-25-737A1.txt
+DA-26-872,removal,2026-09-02,Robocall Mitigation Database removals - 14 of the 35 companies in DA 26-282,,14,https://docs.fcc.gov/public/attachments/DA-26-872A1.txt
+DA-26-1226,removal,2026-11-13,Robocall Mitigation Database removals - failure to respond to tracebacks,,8,https://docs.fcc.gov/public/attachments/DA-26-1226A1.txt

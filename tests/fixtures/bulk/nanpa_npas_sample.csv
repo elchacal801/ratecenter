@@ -1,0 +1,33 @@
+File Date,11/20/2026
+NPA_ID,type_of_code,ASSIGNABLE,EXPLANATION,RESERVED,ASSIGNED,ASSIGNMENT_DT,USE,LOCATION,COUNTRY,IN_SERVICE,IN_SERVICE_DT,STATUS,PLANNING_LETTERS,NOTES,OVERLAY,OVERLAY_COMPLEX,PARENT_NPA_ID,SERVICE,TIME_ZONE,AREA_SERVED,MAP,IN_JEOPARDY,RELIEF_PLANNING_IN_PROGRESS,HOME_NPA_LOCAL_CALLS,HOME_NPA_TOLL_CALLS,FOREIGN_NPA_LOCAL_CALLS,FOREIGN_NPA_TOLL_CALLS,PERM_HNPA_LOCAL_CALLS,PERM_HNPA_TOLL_CALLS,PERM_HNPA_FOREIGN_LOCAL_CALLS,DIALING_PLAN_NOTES
+200,Easily Recognizable Code,Yes,,No,No,,N,,,N,,,,,,,,,,,,,No,,,,,,,,
+201,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,NJ,US,Y,01-Jan-1947,,277,,Yes,201/551,,,E,,277,No,No,10D,10D,1+10D,1+10D,1+10D,1+10D,NA,Calls between the 551 and 201 NPAs may be dialed as 10D. 1+10 digit permissible at service provider discretion.
+202,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,DC,US,Y,01-Jan-1947,,547,,Yes,202/771,,,E,,547,No,No,10D,1+10D,10D,1+10D,1+10D,NA,1+10D,1+10 digit permissible at each service providers discretion
+203,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,CT,US,Y,01-Jan-1947,,388 255 217 138,,Yes,203/475,,,E,,388,No,No,10D,1+10D,10D,1+10D,1+10D,NA,1+10D,1+10 permissible at service providers discretion
+204,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,MANITOBA,CANADA,Y,01-Jan-1947,,592 584 435 433 419,,Yes,204/431/584,,,C,,435,No,No,10D,1+10D,10D,1+10D,NA,NA,NA,
+205,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,AL,US,Y,01-Jan-1947,,"523 289 284 ",,Yes,205/659,,,C,,523,No,No,10D,1+10D,10D,1+10D,NA,NA,NA,1+10 digit permissible at each service provider's discretion
+206,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,WA,US,Y,01-Jan-1947,,620 492 298 239 019 IL-94-01-029 IL-91-01-045,,Yes,206/564,,,P,,620,No,No,10D,1+10D,10D,1+10D,1+10D,NA,1+10D,1+10-digit dialing permissible at service provider discretion
+207,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,ME,US,Y,01-Jan-1947,,,,No,,,,E,,,No,No,7D,7D,1+10D,1+10D,NA,NA,NA,
+208,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,ID,US,Y,01-Jan-1947,,490,,Yes,208/986,,,MP,,490,No,No,10D,1+10D,10D,1+10D,NA,NA,NA,
+209,General Purpose Code,Yes,,No,Yes,01-Jan-1958,G,CA,US,Y,01-Jan-1958,,594 556 544,,Yes,209/350,415,,P,,594,No,No,1+10D,1+10D,1+10D,1+10D,NA,NA,NA,
+210,General Purpose Code,Yes,,No,Yes,01-Nov-1992,G,TX,US,Y,01-Nov-1992,,495  035 IL-92-03-068,,Yes,210/726,512,,C,,495,No,No,10D,1+10D,10D,1+10D,NA,NA,NA,
+211,Easily Recognizable Code,No,N11 Code,No,No,,,,,N,,,,,,,,,,,,,No,,,,,,,,
+212,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,NY,US,Y,01-Jan-1947,,489 314 175,,Yes,212/332/646/917,,,E,,489,No,No,1+10D,1+10D,1+10D,1+10D,10D,NA,NA,10-digit dialing is permissible for Home NPA Local Calls
+225,General Purpose Code,Yes,,No,Yes,09-Jun-1998,G,LA,US,Y,17-Aug-1998,,187 156 123,,No,,504,,C,,,No,No,7D,1+10D,10D,1+10D,NA,NA,NA,
+416,General Purpose Code,Yes,,No,Yes,01-Jan-1947,G,ONTARIO,CANADA,Y,01-Jan-1947,,441 426 218,,Yes,416/437/647,,,E,,218,No,No,10D,1+10D,10D,1+10D,NA,NA,NA,
+456,General Purpose Code,Yes,,No,No,,G,,,N,,,,,No,,,,,,,No,No,,,,,,,,
+500,Easily Recognizable Code,Yes,,No,Yes,19-May-1994,N,NANP AREA,US,Y,19-May-1994,,IL-94-05-005,Non-Geographic Services,No,500/533/544/566/577/588/521/522/523/524/525/526/527/528/529/532/538/542/543,500,Non-Geographic Services,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+521,General Purpose Code,Yes,,No,Yes,24-Mar-2017,N,NANP AREA,US,Y,21-Sep-2017,,511 505,Non-Geographic Services,No,500/533/544/566/577/588/521/522/523/524/525/526/527/528/529/532/538/542/543,500,Non-Geographic Services,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+522,Easily Recognizable Code,Yes,,No,Yes,01-Aug-2016,N,NANP AREA,US,Y,01-Aug-2016,,493 491,Non-Geographic Services,No,500/533/544/566/577/588/521/522/523/524/525/526/527/528/529/532/538/542/543,500,Non-Geographic Services,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+523,General Purpose Code,Yes,,No,Yes,13-Jun-2018,N,NANP AREA,US,Y,13-Nov-2018,,524 516,Non-Geographic Services,No,500/533/544/566/577/588/521/522/523/524/525/526/527/528/529/532/538/542/543,500,Non-Geographic Services,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+600,Easily Recognizable Code,Yes,,No,Yes,15-Apr-1993,N,,CANADA,Y,01-Oct-1993,,IL-93-04-026,Canadian Non-Geographic Tariffed Services,No,,,Canadian Non-Geographic Tariffed Services,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+710,General Purpose Code,Yes,,No,Yes,01-Jan-1984,N,,US,Y,01-Jan-1984,,465 172 IL-94-01-002,US Government,No,,,US Government,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+800,Easily Recognizable Code,Yes,,No,Yes,01-Jan-1966,N,NANP AREA,,Y,01-Jan-1966,,,Toll-free,No,800/888/877/866/855/844/833,,Toll-Free,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+809,General Purpose Code,Yes,,No,Yes,01-Jan-1958,G,DOMINICAN REPUBLIC,DOMINICAN REPUBLIC,Y,01-Jan-1958,,387R1 345 338,,Yes,809/829/849,,,A,,,No,No,10D,1+10D,10D,1+10D,NA,NA,NA,
+835,General Purpose Code,Yes,,No,Yes,02-Dec-2021,G,PA,US,Y,02-Sep-2022,,578,,Yes,484/610/835,484,,E,,578,No,No,10D,10D,1+10D,1+10D,1+10D,1+10D,NA,1+10 digit dialing for all HNPA and FNPA calls permissible at service provider discretion.
+867,General Purpose Code,Yes,,No,Yes,30-Sep-1996,G,NORTHWEST TERRITORIES -YUKON - NUNAVUT,CANADA,Y,21-Oct-1997,,013,,No,,403,,PME,,,No,No,10D,1+10D,10D,1+10D,NA,NA,NA,
+876,General Purpose Code,Yes,,No,Yes,09-Oct-1996,G,JAMAICA,JAMAICA,Y,01-May-1997,,525 510  113 091 014,,Yes,658/876,809,,E,,510,No,No,10D,10D,1+10D,1+10D,NA,NA,NA,
+888,Easily Recognizable Code,Yes,,No,Yes,25-May-1995,N,NANP AREA,,Y,01-Mar-1996,,IL-95-05-010,Toll-free,No,800/888/877/866/855/844/833,800,Toll-Free,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+900,Easily Recognizable Code,Yes,,No,Yes,01-Jan-1971,N,NANP AREA,,Y,01-Jan-1971,,,Premium Services,No,,,Premium Services,E,,,No,No,NA,NA,NA,NA,NA,NA,NA,
+911,Easily Recognizable Code,No,N11 Code,No,No,,,,,N,,,,,,,,,,,,,No,,,,,,,,
+988,Easily Recognizable Code,No,INC issue 894,No,No,,N,NANP AREA,,N,,,,3-digit abbrev dialing,,,,,,,,,No,,,,,,,,

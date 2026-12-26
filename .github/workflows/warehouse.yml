@@ -1,0 +1,237 @@
+name: Warehouse
+
+# Builds the DuckDB warehouse from the publishers' bulk files and publishes it
+# as the `warehouse-latest` release, which is what `ratecenter sync --prebuilt`
+# downloads. An analyst gets a finished warehouse instead of a twenty-minute
+# first run.
+#
+# Each run starts from the previously published warehouse rather than from
+# nothing. Three things in it only exist because of earlier runs: the history
+# of RMD exports that `rmd-changes` diffs, the FTC complaint window, and the
+# record of which enforcement documents have been read. Rebuilding from
+# scratch would throw all three away every week.
+#
+# Two schedules, because the sources are not alike:
+#
+#   * The NANPA, CNAC and FCC files are bulk downloads republished often, so
+#     weekly.
+#   * localcallingguide.com is a free service run for the community, and the
+#     crawl is a few hundred requests. Its data changes slowly, so monthly.
+#
+# Optional repository secret: FTC_DATA_GOV_API_KEY (a free api.data.gov key).
+# With it, each run extends the FTC complaint window; without it that dataset
+# is simply left out.
+
+on:
+  schedule:
+    # Sundays 06:17 UTC -- bulk files.
+    - cron: "17 6 * * 0"
+    # 1st of the month, 07:23 UTC -- adds the LocalCallingGuide crawl.
+    - cron: "23 7 1 * *"
+  workflow_dispatch:
+    inputs:
+      include_lcg:
+        description: "Also crawl localcallingguide.com (slow; be considerate)"
+        type: boolean
+        default: false
+      ftc_hours:
+        description: "Hours to spend deepening the FTC complaint window, 1 to 5 (900 requests an hour)"
+        type: number
+        default: 1
+      from_scratch:
+        description: "Ignore the published warehouse and rebuild from nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # to publish the release asset
+
+concurrency:
+  group: warehouse
+  cancel-in-progress: false
+
+env:
+  RATECENTER_DB_PATH: ${{ github.workspace }}/telecom.duckdb
+  TAG: warehouse-latest
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install --upgrade pip && pip install .
+
+      - name: Start from the published warehouse
+        if: ${{ inputs.from_scratch != true }}
+        run: |
+          if gh release download "$TAG" --pattern 'telecom.duckdb.gz*' 2>/dev/null; then
+            sha256sum --check telecom.duckdb.gz.sha256
+            gunzip telecom.duckdb.gz
+            echo "Continuing from the published warehouse"
+          else
+            echo "No published warehouse yet; building from nothing"
+          fi
+
+      - name: Sync bulk data
+        env:
+          FTC_DATA_GOV_API_KEY: ${{ secrets.FTC_DATA_GOV_API_KEY }}
+        run: |
+          # --force: the restored warehouse says its data is fresh, and the
+          # point of this job is to refresh it anyway.
+          #
+          # --tolerate fcc_499: the FCC host serving Form 499 refuses hosted
+          # networks outright, a browser included, so this job cannot fetch
+          # it. The filers already in the restored warehouse are kept, and the
+          # next step loads a newer file if somebody has supplied one.
+          #
+          # --tolerate disposable_numbers: one company's list, and not worth a
+          # week of FCC and numbering data if its registry is down.
+          ratecenter sync --force --tolerate fcc_499 --tolerate disposable_numbers
+
+          # Published orders and the cease-and-desist list, plus a walk for
+          # documents released since the last run. The walk resumes from the
+          # record carried in the restored warehouse.
+          ratecenter sync --source fcc_enforcement --force
+
+          if [ -n "$FTC_DATA_GOV_API_KEY" ]; then
+            # One round is what the key allows in an hour, and a week of new
+            # complaints nearly fills it. The scheduled run takes two, so that
+            # it keeps up and reaches further back as well.
+            rounds="${{ inputs.ftc_hours || 2 }}"
+            if [ "$rounds" -gt 5 ]; then rounds=5; fi
+            for round in $(seq "$rounds"); do
+              began=$SECONDS
+              if ! ratecenter sync --source ftc_complaints --force; then
+                # The first round failing is a broken key or a changed API. A
+                # later one must not cost the build what the others collected.
+                [ "$round" -gt 1 ] || exit 1
+                echo "::warning::FTC round $round of $rounds failed; publishing what the earlier ones loaded"
+                break
+              fi
+              if [ "$round" -lt "$rounds" ]; then
+                rest=$((3660 - (SECONDS - began)))
+                if [ "$rest" -gt 0 ]; then sleep "$rest"; fi
+              fi
+            done
+          else
+            echo "No FTC_DATA_GOV_API_KEY secret; leaving the FTC complaint corpus as it is"
+          fi
+
+          if [ "${{ github.event.schedule }}" = "23 7 1 * *" ] \
+             || [ "${{ inputs.include_lcg }}" = "true" ]; then
+            ratecenter sync --source lcg_prefixes --force
+          fi
+
+      - name: Load Form 499 if somebody has supplied it
+        # Save "Excel Dump of all 499 filings" from
+        # https://apps.fcc.gov/cgb/form499/499a.cfm in a browser, and attach it
+        # to a release tagged `form-499` in this repository. Replace the file
+        # there when a newer one is wanted. The FCC hands it over as
+        # RegistrationData.xlsx.xls, so the pattern takes that name as well.
+        run: |
+          if gh release download form-499 --pattern '*.xls*' --output form499.xlsx --clobber 2>/dev/null; then
+            ratecenter sync --source fcc_499 --from-file form499.xlsx --force
+          elif gh release view form-499 >/dev/null 2>&1; then
+            echo "::warning::The form-499 release has no Excel file attached; Form 499 is left as it is"
+          else
+            echo "No form-499 release; Form 499 is left as it is"
+          fi
+
+      - name: Load rate-centre coordinates from the Census gazetteer
+        shell: bash
+        run: |
+          base=https://www2.census.gov/geo/docs/maps-data/data/gazetteer
+          year=$(date -u +%Y)
+          # The current year's gazetteer is not published until well into the
+          # year, so fall back to the previous one rather than failing.
+          for y in "$year" "$((year - 1))"; do
+            if curl -fsSL -o place.zip "$base/${y}_Gazetteer/${y}_Gaz_place_national.zip"; then
+              curl -fsSL -o cousubs.zip "$base/${y}_Gazetteer/${y}_Gaz_cousubs_national.zip" || true
+              echo "Using the ${y} gazetteer"
+              break
+            fi
+          done
+          unzip -o place.zip
+          unzip -o cousubs.zip || echo "No county-subdivision file; places alone is fine"
+          # Only pass files that exist: an unexpanded glob would be a hard failure,
+          # and the places file on its own is already the bulk of the coverage.
+          shopt -s nullglob
+          files=(*_Gaz_place_national.txt *_Gaz_cousubs_national.txt)
+          ratecenter import-coords "${files[@]}"
+
+      - name: Reclaim the space earlier builds left behind
+        # Each build rewrites tables inside the file it was handed, and DuckDB
+        # keeps the freed blocks. A quarter of the second published file was
+        # empty space. A copy holds the same tables, rows and indexes.
+        run: |
+          python - <<'PY'
+          import os, duckdb
+          path = os.environ["RATECENTER_DB_PATH"]
+          con = duckdb.connect()
+          con.execute(f"ATTACH '{path}' AS built (READ_ONLY)")
+          con.execute(f"ATTACH '{path}.compact' AS compact")
+          con.execute("COPY FROM DATABASE built TO compact")
+          def shape(name):
+              tables = [t for (t,) in con.execute(
+                  "SELECT table_name FROM duckdb_tables() WHERE database_name = ? ORDER BY 1", [name]
+              ).fetchall()]
+              rows = {t: con.execute(f"SELECT count(*) FROM {name}.{t}").fetchone()[0] for t in tables}
+              indexes = con.execute(
+                  "SELECT count(*) FROM duckdb_indexes() WHERE database_name = ?", [name]
+              ).fetchone()[0]
+              return rows, indexes
+          assert shape("built") == shape("compact"), "the copy does not match the original"
+          con.close()
+          before = os.path.getsize(path)
+          os.replace(f"{path}.compact", path)
+          print(f"{before / 1e6:.0f} MB -> {os.path.getsize(path) / 1e6:.0f} MB")
+          PY
+
+      - name: Report what landed
+        # The CLI writes its tables to stderr, so that piping results to a file
+        # stays clean. Without the redirect this file is empty, and GitHub
+        # refuses an empty release asset.
+        shell: bash # with pipefail
+        env:
+          COLUMNS: "140"
+        run: |
+          ratecenter config 2>&1 | tee warehouse-report.txt
+          test -s warehouse-report.txt
+
+      - name: Refuse to publish a warehouse with no block data
+        run: |
+          python - <<'PY'
+          import os, duckdb
+          con = duckdb.connect(os.environ["RATECENTER_DB_PATH"], read_only=True)
+          for table, floor in (("blocks", 1_000_000), ("co_codes", 150_000), ("rmd_filings", 5_000)):
+              n = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+              print(f"{table}: {n:,}")
+              assert n >= floor, f"{table} has {n:,} rows, expected at least {floor:,}"
+          PY
+
+      - name: Compress and checksum
+        run: |
+          gzip -9 --keep telecom.duckdb
+          sha256sum telecom.duckdb.gz > telecom.duckdb.gz.sha256
+          ls -la telecom.duckdb.gz
+          cat telecom.duckdb.gz.sha256
+
+      - name: Publish
+        run: |
+          notes="Built $(date -u +%Y-%m-%d) from the publishers' bulk files by the Warehouse workflow. Download with \`ratecenter sync --prebuilt\`, which verifies the checksum. Rebuilt weekly; this release is replaced each time. The disposable-number list in it is Copyright (c) 2018 iP.1 Networks AB, used under the MIT licence: see [THIRD_PARTY.md](https://github.com/$GITHUB_REPOSITORY/blob/master/THIRD_PARTY.md)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" telecom.duckdb.gz telecom.duckdb.gz.sha256 warehouse-report.txt --clobber
+            gh release edit "$TAG" --notes "$notes"
+          else
+            gh release create "$TAG" telecom.duckdb.gz telecom.duckdb.gz.sha256 warehouse-report.txt \
+              --title "Prebuilt warehouse" --notes "$notes" --prerelease
+          fi

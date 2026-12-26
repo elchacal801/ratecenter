@@ -1,0 +1,59 @@
+# Cease-and-desist and enforcement letter recipients, transcribed from the FCC's
+# own index at https://www.fcc.gov/robocall-facilitators-must-cease-and-desist
+#
+# This is a reviewed transcription, not a scrape. The index is an HTML page of
+# links whose text names the recipient ("Vultik Letter", "Avid Telecom
+# Letter"); mining company names out of headlines automatically would produce
+# guesses, and a wrong company in an enforcement table is worse than a missing
+# one. So the names are copied by hand and the source page is recorded.
+#
+# These letters carry no RMD filing ID and no FRN, so they match on company
+# name only -- the weak bridge. Every row loaded from here reports itself as
+# matched_by "company_name" so an analyst can weigh it accordingly.
+#
+# Four 2024 notices are listed on the index without naming the recipient in the
+# link text. They are deliberately absent rather than guessed:
+#   2024-05-20  Robocall campaign marketing lending services
+#   2024-04-17  Illegal student loan robocall campaign
+#   2024-04-04  "National Tax Relief Program" robocalls
+#   2024-02-06  Entity behind the New Hampshire robocalls
+#
+# document_id groups recipients by the notice that named them, so re-importing
+# a corrected transcription replaces that notice's rows and nothing else.
+document_id,action_date,company,campaign
+CND-2024-10-18,2024-10-18,Identidad Advertising Development LLC,Bank impersonation scam robocalls
+CND-2023-12-20,2023-12-20,Solid Double,Latest cease and desist robocall warnings
+CND-2023-12-20,2023-12-20,CallWin,Latest cease and desist robocall warnings
+CND-2023-08-01,2023-08-01,One Owl Telecom Inc.,Robocalls transmitted by One Owl Telecom
+CND-2023-06-07,2023-06-07,Avid Telecom,Insurance-related robocall campaign
+CND-2023-02-15,2023-02-15,One Eye LLC,Repeat robocall offender evading enforcement
+CND-2023-01-24,2023-01-24,Twilio,Mortgage scam robocalls targeting homeowners
+CND-2023-01-11,2023-01-11,SIPphony,Support for robocallers
+CND-2023-01-11,2023-01-11,Vultik,Support for robocallers
+CND-2022-11-10,2022-11-10,Urth Access,Student loan scam robocalls
+CND-2022-07-07,2022-07-07,Call Pipe,Auto warranty scam robocall campaign
+CND-2022-07-07,2022-07-07,Fugle Telecom,Auto warranty scam robocall campaign
+CND-2022-07-07,2022-07-07,Geist Telecom,Auto warranty scam robocall campaign
+CND-2022-07-07,2022-07-07,Global Lynks,Auto warranty scam robocall campaign
+CND-2022-07-07,2022-07-07,Mobi Telecom,Auto warranty scam robocall campaign
+CND-2022-07-07,2022-07-07,SD Telecom,Auto warranty scam robocall campaign
+CND-2022-07-07,2022-07-07,SipKonnect,Auto warranty scam robocall campaign
+CND-2022-07-07,2022-07-07,Virtual Telecom,Auto warranty scam robocall campaign
+CND-2022-03-22,2022-03-22,Airespring,Facilitators warned to remove illegal traffic
+CND-2022-03-22,2022-03-22,Hello Hello Miami,Facilitators warned to remove illegal traffic
+CND-2022-03-22,2022-03-22,thinQ,Facilitators warned to remove illegal traffic
+CND-2022-02-10,2022-02-10,Great Choice Telecom,Robocall cease-and-desist
+CND-2022-02-10,2022-02-10,TCA Voip,Robocall cease-and-desist
+CND-2021-10-21,2021-10-21,Duratel,Robocall cease-and-desist letters to three companies
+CND-2021-10-21,2021-10-21,Primo Dialler,Robocall cease-and-desist letters to three companies
+CND-2021-10-21,2021-10-21,PZ/Illum Telecommunication,Robocall cease-and-desist letters to three companies
+CND-2021-05-18,2021-05-18,VaultTel Solutions,Illegal robocall campaigns
+CND-2021-05-18,2021-05-18,Prestige DR VoIP,Illegal robocall campaigns
+CND-2021-04-13,2021-04-13,R Square,Enforcement letter accompanying call blocking report
+CND-2021-04-13,2021-04-13,Tellza,Enforcement letter accompanying call blocking report
+CND-2021-03-18,2021-03-18,Icon Global,Cease-and-desist letters to six voice providers
+CND-2021-03-18,2021-03-18,IDT Corp.,Cease-and-desist letters to six voice providers
+CND-2021-03-18,2021-03-18,RSCom,Cease-and-desist letters to six voice providers
+CND-2021-03-18,2021-03-18,Stratics Networks,Cease-and-desist letters to six voice providers
+CND-2021-03-18,2021-03-18,Third Rock,Cease-and-desist letters to six voice providers
+CND-2021-03-18,2021-03-18,Yodel Tech,Cease-and-desist letters to six voice providers

@@ -1,0 +1,259 @@
+{
+ "data": [
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54ccfa7c",
+   "attributes": {
+    "company-phone-number": "",
+    "created-date": "2026-11-17 14:50:28",
+    "violation-date": "2026-11-17 06:41:00",
+    "consumer-city": "Broadview Heights",
+    "consumer-state": "Ohio",
+    "consumer-area-code": "929",
+    "subject": "Dropped call or no message",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907709
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce0079",
+   "attributes": {
+    "company-phone-number": "",
+    "created-date": "2026-11-17 14:50:28",
+    "violation-date": "2026-11-17 06:41:00",
+    "consumer-city": "Broadview Heights",
+    "consumer-state": "Ohio",
+    "consumer-area-code": "929",
+    "subject": "Dropped call or no message",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907710
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cb84d2",
+   "attributes": {
+    "company-phone-number": "844589720284498",
+    "created-date": "2026-11-17 14:49:57",
+    "violation-date": "2026-11-17 10:05:00",
+    "consumer-city": "Astoria",
+    "consumer-state": "Illinois",
+    "consumer-area-code": "309",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907697
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce43e6",
+   "attributes": {
+    "company-phone-number": "2135134639",
+    "created-date": "2026-11-17 14:51:13",
+    "violation-date": "2026-11-17 11:49:00",
+    "consumer-city": "",
+    "consumer-state": "California",
+    "consumer-area-code": "559",
+    "subject": "Dropped call or no message",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907734
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce3dd7",
+   "attributes": {
+    "company-phone-number": "9545300883",
+    "created-date": "2026-11-17 14:51:12",
+    "violation-date": "2026-11-17 02:50:00",
+    "consumer-city": "MIRAMAR",
+    "consumer-state": "Florida",
+    "consumer-area-code": "954",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907732
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce30b3",
+   "attributes": {
+    "company-phone-number": "9545300883",
+    "created-date": "2026-11-17 14:51:12",
+    "violation-date": "2026-11-17 02:50:00",
+    "consumer-city": "MIRAMAR",
+    "consumer-state": "Florida",
+    "consumer-area-code": "954",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907731
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd4668",
+   "attributes": {
+    "company-phone-number": "8663865728",
+    "created-date": "2026-11-17 14:51:10",
+    "violation-date": "2026-11-17 12:00:00",
+    "consumer-city": "Owings mills",
+    "consumer-state": "Maryland",
+    "consumer-area-code": "443",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907730
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd3696",
+   "attributes": {
+    "company-phone-number": "8663865728",
+    "created-date": "2026-11-17 14:51:10",
+    "violation-date": "2026-11-17 12:00:00",
+    "consumer-city": "Owings mills",
+    "consumer-state": "Maryland",
+    "consumer-area-code": "443",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907729
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cbfb2e",
+   "attributes": {
+    "company-phone-number": "3018896972",
+    "created-date": "2026-11-17 14:51:08",
+    "violation-date": "2026-08-19 09:44:00",
+    "consumer-city": "Vernon",
+    "consumer-state": "Colorado",
+    "consumer-area-code": "970",
+    "subject": "Other",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907728
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "ad3285e5748c63a13876556815cbef62",
+   "attributes": {
+    "company-phone-number": "3018896972",
+    "created-date": "2026-11-17 14:51:08",
+    "violation-date": "2026-08-19 09:44:00",
+    "consumer-city": "Vernon",
+    "consumer-state": "Colorado",
+    "consumer-area-code": "970",
+    "subject": "Other",
+    "recorded-message-or-robocall": "N",
+    "seq": 19907727
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce2649",
+   "attributes": {
+    "company-phone-number": "9253189084",
+    "created-date": "2026-11-17 14:51:03",
+    "violation-date": "2026-11-13 14:30:00",
+    "consumer-city": "",
+    "consumer-state": "California",
+    "consumer-area-code": "925",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907726
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "73ceeac35c9ee92dfacf58f220ce1a50",
+   "attributes": {
+    "company-phone-number": "9253189084",
+    "created-date": "2026-11-17 14:51:03",
+    "violation-date": "2026-11-13 14:30:00",
+    "consumer-city": "",
+    "consumer-state": "California",
+    "consumer-area-code": "925",
+    "subject": "Calls pretending to be government, businesses, or family and friends",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907725
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd27fa",
+   "attributes": {
+    "company-phone-number": "8775432246",
+    "created-date": "2026-11-17 14:50:53",
+    "violation-date": "2026-11-17 14:47:00",
+    "consumer-city": "",
+    "consumer-state": "Kentucky",
+    "consumer-area-code": "502",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907724
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  },
+  {
+   "type": "dnc_complaint",
+   "id": "8088c7f7568c57c41985741c54cd2766",
+   "attributes": {
+    "company-phone-number": "8775432246",
+    "created-date": "2026-11-17 14:50:53",
+    "violation-date": "2026-11-17 14:47:00",
+    "consumer-city": "",
+    "consumer-state": "Kentucky",
+    "consumer-area-code": "502",
+    "subject": "Other",
+    "recorded-message-or-robocall": "Y",
+    "seq": 19907723
+   },
+   "relationships": [],
+   "meta": [],
+   "links": {}
+  }
+ ],
+ "meta": {
+  "records-this-page": 14
+ }
+}
