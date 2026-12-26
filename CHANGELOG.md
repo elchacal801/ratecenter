@@ -98,6 +98,11 @@ this file says when it does.
   from the last day held however old it is, then backward until it holds
   `backfill_days`, now 100. A key that runs out part way no longer costs the days
   already read.
+- **The FTC corpus could stop growing.** A day only part read was thrown away
+  and begun again by the next sync, so one with more complaints than a key may
+  read in an hour was never passed. A sync now resumes inside the day where the
+  last one stopped, leaves that day out of the counts until it is whole, and no
+  longer spends requests on re-reading the newest day an hour after reading it.
 - **A foreign number could be given a US carrier.** Several countries write
   theirs with ten digits, and those were split as if they were +1 numbers: one
   from Mexico City came back as New Jersey's MetroPCS. Only +1 numbers are

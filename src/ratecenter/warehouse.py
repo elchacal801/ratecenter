@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import EllipsisType
 from typing import Any
 
 import duckdb
@@ -27,6 +28,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = paths.config_dir() / "telecom.duckdb"
 SCHEMA_VERSION = 11
+
+# warehouse_meta key: the day an FTC sync stopped inside, and how far it got.
+_FTC_UNFINISHED = "ftc_complaints_unfinished"
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -1650,13 +1654,25 @@ class Warehouse:
 
     # --- complaint corpus (FTC Do Not Call) ---
 
-    def append_ftc_complaints(self, columns: list[str], rows: Iterable[tuple]) -> int:
+    def append_ftc_complaints(
+        self,
+        columns: list[str],
+        rows: Iterable[tuple],
+        *,
+        unfinished: tuple[date, int] | None | EllipsisType = ...,
+    ) -> int:
         """Add complaints not already held; return how many were new.
 
         Additive, because the corpus is built a day at a time and a day is
         re-read on the next sync. The API's complaint id is the key.
+
+        `unfinished` is the day a sync stopped part way through and how far it
+        got, or None when it left no such day. It is written with the rows or
+        not at all: half a day held with nothing saying so would pass for a
+        whole one.
         """
         staging = self._stage_rows("ftc_complaints", columns, rows)
+        self.con.execute("BEGIN TRANSACTION")
         try:
             before = self.table_count("ftc_complaints")
             self.con.execute(
@@ -1668,22 +1684,51 @@ class Warehouse:
                 f"  SELECT 1 FROM ftc_complaints f WHERE f.complaint_id = s.complaint_id)",
                 [_utcnow()],
             )
-            return self.table_count("ftc_complaints") - before
+            if unfinished is not ...:
+                self.con.execute("DELETE FROM warehouse_meta WHERE key = ?", [_FTC_UNFINISHED])
+                if unfinished:
+                    self.con.execute(
+                        "INSERT INTO warehouse_meta (key, value) VALUES (?, ?)",
+                        [_FTC_UNFINISHED, f"{unfinished[0].isoformat()} {unfinished[1]}"],
+                    )
+            added = self.table_count("ftc_complaints") - before
+            self.con.execute("COMMIT")
+            return added
+        except Exception:
+            self.con.execute("ROLLBACK")
+            raise
         finally:
             self.con.execute(f"DROP TABLE IF EXISTS {staging}")
+
+    def ftc_unfinished_day(self) -> tuple[date, int] | None:
+        """The day the last FTC sync stopped inside, and how many it had read."""
+        row = self.con.execute(
+            "SELECT value FROM warehouse_meta WHERE key = ?", [_FTC_UNFINISHED]
+        ).fetchone()
+        if row is None:
+            return None
+        day, offset = row[0].split()
+        return date.fromisoformat(day), int(offset)
 
     def ftc_window(self) -> dict[str, Any] | None:
         """The span of complaint dates held, or None when there are none.
 
         Every count drawn from this table is a count *within this window*, and
-        the window is what makes a zero mean anything.
+        the window is what makes a zero mean anything. So a day only half read
+        does not extend it, unless it is the only day there is.
         """
         if not self.has_data("ftc_complaints"):
             return None
-        row = self.query(
+        unfinished = self.ftc_unfinished_day()
+        sql = (
             "SELECT min(created_at)::DATE AS first_day, max(created_at)::DATE AS last_day, "
             "count(*) AS complaints FROM ftc_complaints"
-        )[0]
+        )
+        row = None
+        if unfinished:
+            row = self.query(sql + " WHERE created_at::DATE <> ?", [unfinished[0]])[0]
+        if row is None or not row["complaints"]:
+            row = self.query(sql)[0]
         row["days"] = (row["last_day"] - row["first_day"]).days + 1
         return row
 
@@ -1697,25 +1742,27 @@ class Warehouse:
         if window is None:
             return None
         number = f"{npa}{nxx}{xxxx}"
+        within = "created_at::DATE BETWEEN ? AND ?"
+        span = [window["first_day"], window["last_day"]]
         own = self.query(
             "SELECT count(*) AS complaints, min(created_at)::DATE AS first_seen, "
             "max(created_at)::DATE AS last_seen, "
             "count(*) FILTER (WHERE robocall) AS robocalls "
-            "FROM ftc_complaints WHERE company_number = ?",
-            [number],
+            f"FROM ftc_complaints WHERE company_number = ? AND {within}",
+            [number, *span],
         )[0]
         # One entry per complaint, not per distinct subject: concentration is
         # a share of complaints, and a de-duplicated list cannot express one.
         subjects = self.query(
             "SELECT subject FROM ftc_complaints "
-            "WHERE company_number = ? AND subject IS NOT NULL "
+            f"WHERE company_number = ? AND subject IS NOT NULL AND {within} "
             "ORDER BY created_at, complaint_id",
-            [number],
+            [number, *span],
         )
         density = self.query(
             "SELECT count(DISTINCT company_number) AS numbers FROM ftc_complaints "
-            "WHERE npa = ? AND nxx = ? AND block = ?",
-            [npa, nxx, xxxx[0]],
+            f"WHERE npa = ? AND nxx = ? AND block = ? AND {within}",
+            [npa, nxx, xxxx[0], *span],
         )[0]
         return {
             "complaints": own["complaints"],

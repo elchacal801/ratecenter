@@ -16,7 +16,9 @@ this is an incremental dataset rather than a download:
 * rows are keyed by the API's own complaint id, so re-reading a day adds only
   what is new;
 * a request budget stops the run before the key's hourly limit does, and the
-  next sync carries on from there.
+  next sync carries on from there, in the middle of a day if that is where it
+  stopped. A Friday can hold more complaints than a key may read in an hour,
+  so a sync that could only keep whole days would never get past one.
 
 The API runs days behind, longer over a holiday, so the newest days asked for
 come back empty; that is normal and costs one request each. It holds about a
@@ -77,6 +79,11 @@ COLUMNS = [
 # is a changed API, not an empty day.
 _REQUIRED = ("company-phone-number", "created-date")
 
+# The FTC publishes at most once a day. A sync this soon after another skips
+# the last day held unless a newer one has appeared, so that several runs an
+# hour apart spend their requests going further back.
+_RECENT = timedelta(hours=12)
+
 
 async def resolve_url(client: httpx.AsyncClient) -> str:
     return URL
@@ -96,33 +103,66 @@ async def fetch_payload(
     today = datetime.now(UTC).date()
     oldest = today - timedelta(days=max(cfg.backfill_days, 1) - 1)
     held = warehouse.ftc_window() if warehouse is not None else None
-
-    # Forward from the last day held, however long ago that was. The FTC
-    # publishes days late, so a limit on how far back this looks would step
-    # over the ones that appeared in between and leave a hole nobody sees.
-    forward = _days(held["last_day"], today) if held else []
-    # Then backward, newest first, until the corpus is as deep as asked for.
-    backward = _days(oldest, held["first_day"] - timedelta(days=1) if held else today)[::-1]
+    begun = warehouse.ftc_unfinished_day() if warehouse is not None else None
 
     records: list[dict] = []
     requests = 0
     stopped: str | None = None
     read: list[date] = []
-    for day in (*forward, *backward):
+    unfinished: tuple[date, int] | None = begun
+
+    async def take(day: date, offset: int = 0) -> bool:
+        """Read one day; False when the run has to stop, wherever that was."""
+        nonlocal requests, stopped, unfinished
         found, used, stopped = await _day(
-            client, url, cfg.api_key, day, cfg.max_requests - requests
+            client, url, cfg.api_key, day, cfg.max_requests - requests, offset
         )
         requests += used
+        records.extend(found)
         if stopped is None:
             read.append(day)
-            records.extend(found)
-            continue
-        # Part of a day. Going forward it is kept, because the last day held is
-        # always read again. Going backward it is not: the next run starts
-        # before the first day held and would never come back to finish it.
-        if day in forward or not (held or read):
-            records.extend(found)
-        break
+            unfinished = None
+            return True
+        reached = offset + len(found)
+        # Nothing read means nothing to resume: the day is simply still unread.
+        unfinished = (day, reached) if reached else None
+        return False
+
+    first = held["first_day"] if held else None
+    last = held["last_day"] if held else None
+    going = True
+    if begun:
+        # Finish it before anything else: only one day is ever left half read.
+        # A day lists its newest complaints first, so any added since push the
+        # rest further down. That repeats a few and skips none.
+        going = await take(*begun)
+        first = min(first or begun[0], begun[0])
+
+    if going and last:
+        # Forward from the last day held, however long ago that was. The FTC
+        # publishes days late, so a limit on how far back this looks would step
+        # over the ones that appeared in between and leave a hole nobody sees.
+        if begun and begun[0] >= last:
+            forward = _days(begun[0] + timedelta(days=1), today)
+        else:
+            forward = _days(last, today)
+            if _synced_recently(warehouse):
+                newer, used, stopped = await _any_complaints(
+                    client, url, cfg.api_key, forward[1:], cfg.max_requests - requests
+                )
+                requests += used
+                going = stopped is None
+                if not newer:
+                    forward = []
+        for day in forward if going else ():
+            if not (going := await take(day)):
+                break
+
+    if going:
+        # Then backward, newest first, until the corpus is as deep as asked for.
+        for day in _days(oldest, first - timedelta(days=1) if first else today)[::-1]:
+            if not await take(day):
+                break
 
     if stopped:
         if not records:
@@ -132,7 +172,12 @@ async def fetch_payload(
         "%s: %d complaint(s) from %d day(s) in %d request(s)",
         NAME, len(records), len(read), requests,
     )
-    body = {"requests": requests, "stopped": stopped, "records": records}
+    body = {
+        "requests": requests,
+        "stopped": stopped,
+        "unfinished": [unfinished[0].isoformat(), unfinished[1]] if unfinished else None,
+        "records": records,
+    }
     content = json.dumps(body, sort_keys=True).encode()
     return Payload(url=url, content=content, download_bytes=len(content))
 
@@ -141,17 +186,41 @@ def _days(first: date, last: date) -> list[date]:
     return [first + timedelta(days=n) for n in range((last - first).days + 1)]
 
 
+def _synced_recently(warehouse: Warehouse) -> bool:
+    last = warehouse.last_sync(NAME)
+    if last is None or last.fetched_at is None:
+        return False
+    return datetime.now(UTC).replace(tzinfo=None) - last.fetched_at < _RECENT
+
+
+async def _any_complaints(
+    client: httpx.AsyncClient, url: str, api_key: str, days: list[date], budget: int
+) -> tuple[bool, int, str | None]:
+    """(whether any of these days has complaints, requests used, why it stopped)."""
+    used = 0
+    for day in days:
+        if used >= budget:
+            return False, used, f"the request budget ran out on {day}"
+        used += 1
+        try:
+            if await _page(client, url, api_key, day, 0):
+                return True, used, None
+        except BulkFetchError as exc:
+            return False, used, exc.message
+    return False, used, None
+
+
 async def _day(
-    client: httpx.AsyncClient, url: str, api_key: str, day: date, budget: int
+    client: httpx.AsyncClient, url: str, api_key: str, day: date, budget: int, offset: int = 0
 ) -> tuple[list[dict], int, str | None]:
-    """(complaints, requests used, why it stopped short or None)."""
+    """(complaints from `offset` on, requests used, why it stopped short or None)."""
     found: list[dict] = []
     used = 0
     while True:
         if used >= budget:
             return found, used, f"the request budget ran out on {day}"
         try:
-            page = await _page(client, url, api_key, day, used * PAGE_SIZE)
+            page = await _page(client, url, api_key, day, offset + used * PAGE_SIZE)
         except BulkFetchError as exc:
             # The days already read are kept, and the caller reports this.
             return found, used + 1, exc.message
@@ -182,7 +251,17 @@ async def _page(
             403: "the key was refused",
             429: "the key's hourly limit is spent; lower [sources.ftc] max_requests",
         }.get(status, "unexpected status")
-        raise BulkFetchError(NAME, f"HTTP {status} for {day} offset {offset}: {hint}") from None
+        # What the server says its limit is. Keys have been cut off well short
+        # of the published allowance, and this is the only evidence of why.
+        said = ", ".join(
+            f"{name} {exc.response.headers[name]}"
+            for name in ("X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After")
+            if name in exc.response.headers
+        )
+        raise BulkFetchError(
+            NAME,
+            f"HTTP {status} for {day} offset {offset}: {hint}" + (f" [{said}]" if said else ""),
+        ) from None
     except Exception as exc:
         raise BulkFetchError(NAME, f"request failed for {day} offset {offset}: {exc}") from exc
     try:
@@ -258,7 +337,17 @@ def load(wh: Warehouse, payload: Payload, *, dry_run: bool = False) -> LoadResul
     if dry_run:
         return LoadResult(0, column_map, [], as_of)
 
-    wh.append_ftc_complaints(COLUMNS, rows)
+    unfinished = body.get("unfinished")
+    wh.append_ftc_complaints(
+        COLUMNS,
+        rows,
+        # A hand-saved response says nothing about where a sync had got to.
+        **(
+            {"unfinished": (date.fromisoformat(unfinished[0]), unfinished[1]) if unfinished else None}
+            if "unfinished" in body
+            else {}
+        ),
+    )
     return LoadResult(wh.table_count(TABLE), column_map, [], as_of)
 
 

@@ -37,6 +37,24 @@ def corpus(warehouse):
     return warehouse
 
 
+class FakeApi:
+    """The API as it behaves: a day's complaints newest first, 50 to a page."""
+
+    def __init__(self, days: dict[date, int]):
+        self.days = days
+        self.asked: list[tuple[str, int]] = []
+
+    def __call__(self, request) -> httpx.Response:
+        day, offset = request.url.params["created_date"], int(request.url.params["offset"])
+        self.asked.append((day, offset))
+        ids = range(self.days.get(date.fromisoformat(day), 0))[::-1][offset : offset + 50]
+        return httpx.Response(200, json={"data": [
+            WITH_NUMBER | {"id": f"{day}-{n}", "attributes": WITH_NUMBER["attributes"] | {
+                "created-date": f"{day} 09:00:00"}}
+            for n in ids
+        ]})
+
+
 class TestLoad:
     def test_it_is_not_part_of_a_bare_sync(self):
         assert "ftc_complaints" not in DEFAULT_DATASETS
@@ -184,30 +202,144 @@ class TestFetch:
         ]
 
     @respx.mock
-    async def test_part_of_an_older_day_is_left_for_next_time(self, corpus, keyed):
-        # The next run starts before the first day held, so half of one kept
-        # now would stay half.
-        today = datetime.now(UTC).date()
-        corpus.con.execute(
-            "UPDATE ftc_complaints SET created_at = ?", [datetime.combine(today, time(9))]
-        )
-        before = corpus.table_count("ftc_complaints")
-        keyed.sources.ftc.backfill_days = 4
-        keyed.sources.ftc.max_requests = 2
-        older = [
-            {**r, "id": f"older-{n}", "attributes": r["attributes"] | {
-                "created-date": f"{today - timedelta(days=1)} 09:00:00"}}
-            for n, r in enumerate(PAGE1["data"])
-        ]
-        respx.get(ftc_complaints.URL).mock(side_effect=[
-            httpx.Response(200, json=PAGE2),  # today, finished
-            httpx.Response(200, json={"data": older}),  # yesterday, a full page
-        ])
+    async def test_a_day_too_long_for_one_run_is_finished_by_the_next_ones(self, corpus, keyed):
+        # 18 December 2026 held over 12,000 complaints and the key was cut off
+        # after some 350 requests. Five runs each read part of it, kept none of
+        # it, and began it again.
+        today = self._hold_only_today(corpus)
+        yesterday = today - timedelta(days=1)
+        keyed.sources.ftc.backfill_days = 2
+        keyed.sources.ftc.max_requests = 3
+        api = FakeApi({today: 10, yesterday: 330})
+        respx.get(ftc_complaints.URL).mock(side_effect=api)
+
+        # The first run reads today again and two pages of yesterday. The next
+        # two skip today, read minutes ago, and spend everything on yesterday.
         await sync_datasets(corpus, ["ftc_complaints"], force=True)
-        assert corpus.query(
-            "SELECT count(*) AS n FROM ftc_complaints WHERE complaint_id LIKE 'older-%'"
-        )[0]["n"] == 0
-        assert corpus.table_count("ftc_complaints") >= before
+        assert corpus.ftc_unfinished_day() == (yesterday, 100)
+        assert corpus.ftc_window()["first_day"] == today
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        assert corpus.ftc_unfinished_day() == (yesterday, 250)
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+
+        assert corpus.ftc_unfinished_day() is None
+        assert corpus.ftc_window()["first_day"] == yesterday
+        assert self._held(corpus, yesterday) == 330
+        assert api.asked.count((yesterday.isoformat(), 0)) == 1
+
+    @respx.mock
+    async def test_half_a_day_is_not_counted_until_it_is_whole(self, corpus, keyed):
+        today = self._hold_only_today(corpus)
+        yesterday = today - timedelta(days=1)
+        npa, nxx, line = REPEAT[:3], REPEAT[3:6], REPEAT[6:]
+        before = corpus.ftc_profile(npa, nxx, line)
+        keyed.sources.ftc.backfill_days = 2
+        keyed.sources.ftc.max_requests = 2
+        respx.get(ftc_complaints.URL).mock(side_effect=FakeApi({today: 1, yesterday: 60}))
+
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        assert self._held(corpus, yesterday) == 50
+        half = corpus.ftc_profile(npa, nxx, line)
+        assert half["window_start"] == today
+        # One more today; none of yesterday's fifty.
+        assert half["complaints"] == before["complaints"] + 1
+
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        whole = corpus.ftc_profile(npa, nxx, line)
+        assert whole["window_start"] == yesterday
+        assert whole["complaints"] == half["complaints"] + 60
+
+    @respx.mock
+    async def test_a_long_new_day_is_resumed_too(self, corpus, keyed):
+        last = datetime.now(UTC).date() - timedelta(days=2)
+        self._hold_only(corpus, last)
+        new = last + timedelta(days=1)
+        keyed.sources.ftc.backfill_days = 1
+        keyed.sources.ftc.max_requests = 3
+        api = FakeApi({last: 5, new: 180})
+        respx.get(ftc_complaints.URL).mock(side_effect=api)
+
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        assert corpus.ftc_unfinished_day() == (new, 100)
+        assert corpus.ftc_window()["last_day"] == last
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        assert corpus.ftc_unfinished_day() is None
+        assert corpus.ftc_window()["last_day"] == new
+        assert self._held(corpus, new) == 180
+
+    @respx.mock
+    async def test_a_day_that_grew_between_runs_loses_nothing(self, corpus, keyed):
+        # Newest first, so what was added since pushes the rest further down.
+        today = self._hold_only_today(corpus)
+        yesterday = today - timedelta(days=1)
+        keyed.sources.ftc.backfill_days = 2
+        keyed.sources.ftc.max_requests = 2
+        api = FakeApi({today: 1, yesterday: 90})
+        respx.get(ftc_complaints.URL).mock(side_effect=api)
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        api.days[yesterday] = 97
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        held = {r["complaint_id"] for r in corpus.query("SELECT complaint_id FROM ftc_complaints")}
+        assert {f"{yesterday}-{n}" for n in range(90)} <= held
+
+    @respx.mock
+    async def test_the_last_day_is_read_again_only_when_it_could_have_changed(self, corpus, keyed):
+        today = datetime.now(UTC).date()
+        last = today - timedelta(days=2)
+        self._hold_only(corpus, last)
+        keyed.sources.ftc.backfill_days = 3
+        api = FakeApi({last: 5})
+        respx.get(ftc_complaints.URL).mock(side_effect=api)
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        assert (last.isoformat(), 0) in api.asked
+
+        # An hour later, with nothing newer published: not worth asking.
+        api.asked.clear()
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        assert (last.isoformat(), 0) not in api.asked
+
+        # A newer day has appeared, after which the old one is never last again.
+        api.asked.clear()
+        api.days[today - timedelta(days=1)] = 5
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        assert (last.isoformat(), 0) in api.asked
+        assert corpus.ftc_window()["last_day"] == today - timedelta(days=1)
+
+    @respx.mock
+    async def test_a_refused_run_keeps_its_place(self, corpus, keyed):
+        today = self._hold_only_today(corpus)
+        yesterday = today - timedelta(days=1)
+        keyed.sources.ftc.backfill_days = 2
+        keyed.sources.ftc.max_requests = 2
+        respx.get(ftc_complaints.URL).mock(side_effect=FakeApi({today: 1, yesterday: 90}))
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        respx.get(ftc_complaints.URL).mock(return_value=httpx.Response(429))
+        outcome = (await sync_datasets(corpus, ["ftc_complaints"], force=True))[0]
+        assert outcome.status == "failed"
+        assert corpus.ftc_unfinished_day() == (yesterday, 50)
+
+    @respx.mock
+    async def test_what_the_server_says_its_limit_is_gets_reported(self, warehouse, keyed):
+        respx.get(ftc_complaints.URL).mock(return_value=httpx.Response(
+            429, headers={"X-RateLimit-Limit": "1000", "Retry-After": "1800"}
+        ))
+        outcome = (await sync_datasets(warehouse, ["ftc_complaints"]))[0]
+        assert "X-RateLimit-Limit 1000, Retry-After 1800" in outcome.error
+
+    def _hold_only(self, corpus, day: date) -> None:
+        corpus.con.execute(
+            "UPDATE ftc_complaints SET created_at = ?", [datetime.combine(day, time(9))]
+        )
+
+    def _hold_only_today(self, corpus) -> date:
+        today = datetime.now(UTC).date()
+        self._hold_only(corpus, today)
+        return today
+
+    def _held(self, corpus, day: date) -> int:
+        return corpus.query(
+            "SELECT count(*) AS n FROM ftc_complaints WHERE complaint_id LIKE ?", [f"{day}-%"]
+        )[0]["n"]
 
     @respx.mock
     async def test_a_key_that_runs_out_keeps_the_days_already_read(self, warehouse, keyed):

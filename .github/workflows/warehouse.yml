@@ -35,7 +35,7 @@ on:
         type: boolean
         default: false
       ftc_hours:
-        description: "Hours to spend deepening the FTC complaint window, 1 to 5 (900 requests an hour)"
+        description: "Hours to spend deepening the FTC complaint window, 1 to 5"
         type: number
         default: 1
       from_scratch:
@@ -103,10 +103,10 @@ jobs:
           ratecenter sync --source fcc_enforcement --force
 
           if [ -n "$FTC_DATA_GOV_API_KEY" ]; then
-            # One round is what the key allows in an hour, and a week of new
-            # complaints nearly fills it. The scheduled run takes two, so that
-            # it keeps up and reaches further back as well.
-            rounds="${{ inputs.ftc_hours || 2 }}"
+            # One round is what the key allows in an hour. A week of new
+            # complaints is 750 to 2,000 requests, and the FTC has cut rounds
+            # off after 270 to 410, so the scheduled run takes all five.
+            rounds="${{ inputs.ftc_hours || 5 }}"
             if [ "$rounds" -gt 5 ]; then rounds=5; fi
             for round in $(seq "$rounds"); do
               began=$SECONDS
