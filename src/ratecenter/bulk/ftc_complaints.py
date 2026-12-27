@@ -348,7 +348,11 @@ def load(wh: Warehouse, payload: Payload, *, dry_run: bool = False) -> LoadResul
             else {}
         ),
     )
-    return LoadResult(wh.table_count(TABLE), column_map, [], as_of)
+    # A run that only went further back must not make the corpus look older.
+    window = wh.ftc_window()
+    return LoadResult(
+        wh.table_count(TABLE), column_map, [], window["last_day"] if window else as_of
+    )
 
 
 def _ten_digits(raw: str) -> str | None:

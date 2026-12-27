@@ -124,11 +124,11 @@ class FtcConfig(BaseModel):
 
     api_key: str | None = None
     # How deep a corpus to build. Past complaint_window_min_days, so that no
-    # complaints comes to mean something. A weekday is 150 to 400 requests, so
+    # complaints comes to mean something. A weekday is 150 to 330 requests, so
     # this takes dozens of syncs; each carries on from where the last stopped.
     backfill_days: int = 100
     # Stop before the key's hourly limit does. That is 1,000 on a standard key
-    # by the published rule; in practice keys have been cut off after 270 to 410.
+    # by the published rule; in practice keys have been cut off after 220 to 500.
     max_requests: int = 900
 
     def is_available(self) -> bool:

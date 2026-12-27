@@ -104,8 +104,8 @@ jobs:
 
           if [ -n "$FTC_DATA_GOV_API_KEY" ]; then
             # One round is what the key allows in an hour. A week of new
-            # complaints is 750 to 2,000 requests, and the FTC has cut rounds
-            # off after 270 to 410, so the scheduled run takes all five.
+            # complaints is 750 to 1,650 requests, and the FTC has cut rounds
+            # off after 220 to 500, so the scheduled run takes all five.
             rounds="${{ inputs.ftc_hours || 5 }}"
             if [ "$rounds" -gt 5 ]; then rounds=5; fi
             for round in $(seq "$rounds"); do

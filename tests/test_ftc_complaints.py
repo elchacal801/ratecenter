@@ -228,6 +228,15 @@ class TestFetch:
         assert api.asked.count((yesterday.isoformat(), 0)) == 1
 
     @respx.mock
+    async def test_going_further_back_does_not_make_the_corpus_look_older(self, corpus, keyed):
+        today = self._hold_only_today(corpus)
+        keyed.sources.ftc.backfill_days = 3
+        api = FakeApi({today - timedelta(days=1): 5, today - timedelta(days=2): 5})
+        respx.get(ftc_complaints.URL).mock(side_effect=api)
+        await sync_datasets(corpus, ["ftc_complaints"], force=True)
+        assert corpus.last_sync("ftc_complaints").source_as_of == today
+
+    @respx.mock
     async def test_half_a_day_is_not_counted_until_it_is_whole(self, corpus, keyed):
         today = self._hold_only_today(corpus)
         yesterday = today - timedelta(days=1)
