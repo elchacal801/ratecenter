@@ -61,7 +61,8 @@ A dataset is one module in `src/ratecenter/bulk/` exposing `NAME`, `TABLE`,
 1. Move the changelog's entries under a new version heading and set the same
    version in `pyproject.toml`.
 2. Merge to `master` and wait for CI.
-3. Tag it: `git tag v0.5.0 && git push origin v0.5.0`.
+3. Tag it: `git tag v0.5.0 && git push origin v0.5.0`, or publish a release with
+   a new tag of that name on GitHub's Releases page.
 
 The Release workflow checks that the tag matches the package version, runs the
 tests, publishes to PyPI by trusted publishing, and creates the GitHub release

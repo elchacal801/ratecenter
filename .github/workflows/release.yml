@@ -1,10 +1,11 @@
 name: Release
 
-# Pushing a tag like v0.5.0 builds the package, publishes it to PyPI, and
-# creates the GitHub release. Publishing uses PyPI trusted publishing: there
-# is no token stored in this repository. The one-time setup is on PyPI --
-# add this repository, this workflow file (release.yml) and the environment
-# name `pypi` as a trusted publisher for the project `ratecenter`.
+# A tag like v0.5.0, pushed or made with a release on GitHub's website, builds
+# the package, publishes it to PyPI, and fills in the GitHub release. Publishing
+# uses PyPI trusted publishing: there is no token stored in this repository. The
+# one-time setup is on PyPI -- add this repository, this workflow file
+# (release.yml) and the environment name `pypi` as a trusted publisher for the
+# project `ratecenter`.
 
 on:
   push:
@@ -82,4 +83,10 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           # Everything under this version's heading, up to the next one.
           awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+          # A tag made on GitHub's Releases page comes with a release already.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+          fi
