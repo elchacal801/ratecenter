@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,10 +19,17 @@ import httpx
 
 from ratecenter.bulk.columns import sql_contact_phone
 from ratecenter.cache import ResponseCache
-from ratecenter.config import get_config
+from ratecenter.exceptions import WarehouseUnavailable
 from ratecenter.http_client import create_client
-from ratecenter.sources import localcallingguide, robokiller, telcodata
-from ratecenter.warehouse import Warehouse
+from ratecenter.models import Disclosure
+from ratecenter.sources import (
+    fcc_complaints,
+    ftc_dnc,
+    localcallingguide,
+    robokiller,
+    telcodata,
+)
+from ratecenter.warehouse import Warehouse, open_for_reading
 from ratecenter.watchlist import Watchlist
 
 logger = logging.getLogger(__name__)
@@ -57,7 +64,7 @@ WITH {targets_cte},
 rmd_by_name AS (
     SELECT business_name_norm AS name_key, 'ocn_name' AS link, * FROM rmd_filings
     QUALIFY row_number() OVER (
-        PARTITION BY business_name_norm ORDER BY last_updated DESC NULLS LAST
+        PARTITION BY business_name_norm ORDER BY last_updated DESC NULLS LAST, filing_id
     ) = 1
 ),
 rmd_pick AS (
@@ -67,13 +74,13 @@ rmd_pick AS (
 f499_by_frn AS (
     SELECT * FROM form499
     QUALIFY row_number() OVER (
-        PARTITION BY coresid ORDER BY last_filing DESC NULLS LAST
+        PARTITION BY coresid ORDER BY last_filing DESC NULLS LAST, filer_499_id
     ) = 1
 ),
 f499_by_name AS (
     SELECT * FROM form499
     QUALIFY row_number() OVER (
-        PARTITION BY legal_name_norm ORDER BY last_filing DESC NULLS LAST
+        PARTITION BY legal_name_norm ORDER BY last_filing DESC NULLS LAST, filer_499_id
     ) = 1
 ),
 cnac_held AS (
@@ -242,13 +249,27 @@ async def map_npa_nxx_blocks(
     cache: ResponseCache,
     npa: str,
     nxx: str,
+    disclosures: list[Disclosure],
 ) -> dict:
-    """Get full carrier mapping for all thousands blocks in an NPA-NXX.
+    """Carrier mapping for all thousands blocks in an NPA-NXX, asked online.
 
     Returns dict with prefix-level info and per-block carrier assignments.
     """
-    lcg_data = await localcallingguide.lookup(client, cache, npa, nxx)
-    telco_data = await telcodata.lookup(client, cache, npa, nxx)
+    def recorder(party: str) -> Callable[[bool], None]:
+        def record(from_cache: bool) -> None:
+            note = "; answered from the cache of an earlier request" if from_cache else ""
+            disclosures.append(
+                Disclosure(party=party, identifier=f"{npa}-{nxx}", identifier_type="npa_nxx",
+                           at=datetime.now(UTC), purpose="prefix carrier lookup" + note)
+            )
+        return record
+
+    lcg_data = await localcallingguide.lookup(
+        client, cache, npa, nxx, allow_network=True, on_send=recorder("localcallingguide")
+    )
+    telco_data = await telcodata.lookup(
+        client, cache, npa, nxx, allow_network=True, on_send=recorder("telcodata")
+    )
 
     return {
         "npa_nxx": f"{npa}-{nxx}",
@@ -289,12 +310,12 @@ def _grouped(
     sql = _base_cte(wh, targets_cte) + f"""
         SELECT {keys}, {extra + ', ' if extra else ''}
                count(DISTINCT e164) AS number_count,
-               list(DISTINCT e164) AS numbers
+               list(DISTINCT e164 ORDER BY e164) AS numbers
         FROM resolved
         WHERE {where or '1=1'}
         GROUP BY {keys}
         HAVING count(DISTINCT e164) > 1 {'AND ' + having if having else ''}
-        ORDER BY number_count DESC
+        ORDER BY number_count DESC, {keys}
     """
     rows = wh.query(sql, list(params))
     for row in rows:
@@ -305,6 +326,7 @@ def _grouped(
 
 def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
     """Answer the investigative questions with local joins instead of fetches."""
+    wh.prepare(t["e164"][2:] for t in targets)
     targets_cte, params = _targets_cte(targets)
 
     resolved = wh.query(
@@ -317,22 +339,22 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
         "shared_block": _grouped(
             wh, targets_cte, params,
             keys="npa, nxx, block",
-            extra="any_value(company) AS carrier, any_value(ocn) AS ocn, "
-                  "any_value(rate_center) AS rate_center",
+            extra="min(company) AS carrier, min(ocn) AS ocn, "
+                  "min(rate_center) AS rate_center",
             label="shared_block",
             where="ocn IS NOT NULL",
         ),
         "shared_ocn": _grouped(
             wh, targets_cte, params,
             keys="ocn",
-            extra="any_value(company) AS carrier",
+            extra="min(company) AS carrier",
             label="shared_ocn",
             where="ocn IS NOT NULL",
         ),
         "shared_carrier": _grouped(
             wh, targets_cte, params,
             keys="company_norm",
-            extra="any_value(company) AS carrier",
+            extra="min(company) AS carrier",
             label="shared_carrier",
             where="company_norm IS NOT NULL",
         ),
@@ -348,7 +370,7 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
         "shared_registration": _grouped(
             wh, targets_cte, params,
             keys="contact_phone",
-            extra="list(DISTINCT company) AS carriers",
+            extra="list(DISTINCT company ORDER BY company) AS carriers",
             label="shared_registration",
             where="contact_phone IS NOT NULL",
             having="count(DISTINCT company_norm) > 1",
@@ -364,9 +386,9 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
     foreign = wh.query(
         _base_cte(wh, targets_cte) + """
             SELECT business_name AS provider, country, count(DISTINCT e164) AS number_count,
-                   list(DISTINCT e164) AS numbers
+                   list(DISTINCT e164 ORDER BY e164) AS numbers
             FROM resolved WHERE foreign_provider = 'Yes'
-            GROUP BY 1, 2 ORDER BY number_count DESC
+            GROUP BY 1, 2 ORDER BY number_count DESC, 1, 2
         """,
         list(params),
     )
@@ -378,11 +400,11 @@ def run_warehouse_correlation(wh: Warehouse, targets: list[dict]) -> dict:
             SELECT business_name AS provider, implementation,
                    bool_or(role_gateway) AS gateway,
                    bool_or(role_intermediate) AS intermediate,
-                   count(DISTINCT e164) AS number_count, list(DISTINCT e164) AS numbers
+                   count(DISTINCT e164) AS number_count, list(DISTINCT e164 ORDER BY e164) AS numbers
             FROM resolved
             WHERE implementation IS NOT NULL
               AND implementation NOT ILIKE 'Complete%'
-            GROUP BY 1, 2 ORDER BY number_count DESC
+            GROUP BY 1, 2 ORDER BY number_count DESC, 1, 2
         """,
         list(params),
     )
@@ -616,25 +638,6 @@ def _signal_key(name: str, row: dict) -> str:
     return "?"
 
 
-def open_investigation_warehouse() -> Warehouse | None:
-    """Open the configured warehouse read-only if it holds block data."""
-    cfg = get_config()
-    path = Path(cfg.warehouse.db_path).expanduser()
-    if not path.exists():
-        logger.warning("No warehouse at %s — run 'ratecenter sync'", path)
-        return None
-    try:
-        wh = Warehouse(path, read_only=True)
-        if not wh.has_data("blocks"):
-            logger.warning("Warehouse at %s holds no block data — run 'sync'", path)
-            wh.close()
-            return None
-        return wh
-    except Exception:
-        logger.exception("Could not open warehouse at %s", path)
-        return None
-
-
 async def run_block_investigation(
     targets: list[dict],
     cache: ResponseCache,
@@ -642,12 +645,15 @@ async def run_block_investigation(
     sample_size: int = 20,
     warehouse: Warehouse | None = None,
     watchlist: Watchlist | None = None,
+    allow_network: bool = False,
 ) -> dict:
     """Run a full investigation for a list of target numbers.
 
-    With a warehouse present the correlations are exact local joins and the
-    run stays offline: no RoboKiller sampling, nothing disclosed to a third
-    party. Without one, the original network path runs unchanged.
+    The correlations are exact local joins and nothing is disclosed to a third
+    party. Without a usable warehouse this raises WarehouseUnavailable, unless
+    `allow_network` was given: then it asks two public sites about each prefix
+    and RoboKiller about twenty numbers in each target's block, and lists all
+    of it under `disclosures` in the report.
 
     The report keeps every key the previous version emitted; new findings are
     added as new sections.
@@ -659,20 +665,24 @@ async def run_block_investigation(
         sample_size: how many numbers to probe per block (network path only)
         warehouse: an open warehouse, or None to use the configured one
         watchlist: numbers already known about, to be matched against these
+        allow_network: agree to the online path when there is no warehouse
 
     Returns:
         Investigation report dict
     """
-    wh = warehouse or open_investigation_warehouse()
-    owns_warehouse = warehouse is None and wh is not None
+    targets = list({t["e164"]: t for t in targets}.values())
+    wh, owns_warehouse = warehouse, False
+    if wh is None:
+        try:
+            wh, owns_warehouse = open_for_reading(), True
+        except WarehouseUnavailable as exc:
+            if not allow_network:
+                raise
+            logger.warning("%s Asking online instead.", exc)
     try:
         if wh is not None:
             report = _build_warehouse_report(wh, targets)
         else:
-            logger.warning(
-                "No warehouse available — falling back to network investigation. "
-                "Run 'ratecenter sync' for offline, exact correlation."
-            )
             report = await _run_network_investigation(targets, cache, sample_size)
     finally:
         if owns_warehouse and wh is not None:
@@ -771,6 +781,8 @@ def _build_warehouse_report(wh: Warehouse, targets: list[dict]) -> dict:
     return {
         "investigation_ts": datetime.now(UTC).isoformat(),
         "mode": "warehouse",
+        # Every line of this report is a local join.
+        "disclosures": [],
         "targets": targets,
         "block_scans": [],
         "carrier_maps": carrier_maps,
@@ -843,6 +855,7 @@ def _score_resolved(wh: Warehouse, row: dict) -> dict:
         block_ocn=row.get("ocn"),
         block_carrier=row.get("company"),
         block_assign_date=row.get("date_assigned") or row.get("code_assign_date"),
+        **_complaint_fields(wh, row),
         rate_center=row.get("rate_center"),
         rate_center_state=row.get("state"),
         provider_entity=row.get("legal_name") or row.get("business_name"),
@@ -865,6 +878,13 @@ def _score_resolved(wh: Warehouse, row: dict) -> dict:
     return score_record(record, warehouse=wh)
 
 
+def _complaint_fields(wh: Warehouse, row: dict) -> dict:
+    """The complaints `enrich` puts on a record, so the two score alike."""
+    where = (row["npa"], row["nxx"], row["e164"][-4:])
+    found = ftc_dnc.lookup_local(wh, *where) | fcc_complaints.lookup_local(wh, *where)
+    return {k: v for k, v in found.items() if not k.startswith("_")}
+
+
 def _call_role(row: dict) -> str | None:
     roles = []
     if row.get("role_voice_service"):
@@ -881,7 +901,8 @@ async def _run_network_investigation(
     cache: ResponseCache,
     sample_size: int = 20,
 ) -> dict:
-    """Original network-only investigation, used when no warehouse exists."""
+    """The online investigation, for somebody with no warehouse who agreed to it."""
+    disclosures: list[Disclosure] = []
     async with create_client() as client:
         report = {
             "investigation_ts": datetime.now(UTC).isoformat(),
@@ -892,11 +913,13 @@ async def _run_network_investigation(
         }
 
         # 1. Map all NPA-NXX carrier landscapes
-        unique_prefixes = {(t["npa"], t["nxx"]) for t in targets}
+        unique_prefixes = dict.fromkeys((t["npa"], t["nxx"]) for t in targets)
         carrier_maps = {}
         for npa, nxx in unique_prefixes:
             logger.info("Mapping carrier blocks for %s-%s...", npa, nxx)
-            carrier_maps[(npa, nxx)] = await map_npa_nxx_blocks(client, cache, npa, nxx)
+            carrier_maps[(npa, nxx)] = await map_npa_nxx_blocks(
+                client, cache, npa, nxx, disclosures
+            )
 
         # 2. Scan thousands blocks around each target
         block_scans = {}
@@ -910,6 +933,14 @@ async def _run_network_investigation(
 
             logger.info("Scanning block %sXXX for reputation signals...", block_key)
             hits, coverage = await scan_thousands_block(client, npa, nxx, block_digit)
+            disclosures.append(
+                Disclosure(
+                    party="robokiller", identifier=block_key, identifier_type="thousands_block",
+                    at=datetime.now(UTC),
+                    purpose=f"reputation of {coverage['attempted']} numbers spaced through "
+                    "the block",
+                )
+            )
             if not coverage["complete"]:
                 logger.warning(
                     "Block %s scanned %d/%d samples before RoboKiller %s — "
@@ -993,5 +1024,6 @@ async def _run_network_investigation(
         }
         report["targets"] = targets
         report["mode"] = "network"
+        report["disclosures"] = [d.model_dump(mode="json") for d in disclosures]
 
         return report

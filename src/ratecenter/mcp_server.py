@@ -29,7 +29,8 @@ from typing import Any, Literal
 
 from ratecenter.cache import ResponseCache
 from ratecenter.config import get_config
-from ratecenter.warehouse import Warehouse
+from ratecenter.exceptions import WarehouseUnavailable
+from ratecenter.warehouse import Warehouse, open_for_reading
 from ratecenter.watchlist import Watchlist, annotate
 
 logger = logging.getLogger(__name__)
@@ -117,26 +118,13 @@ def build_server(
     def warehouse():
         # Opened for one call and closed after it, so a `sync` in another
         # terminal is not locked out for as long as an agent is connected.
-        path = Path(db_path or get_config().warehouse.db_path).expanduser()
-        if not path.exists():
-            raise ToolError(
-                f"There is no database at {path}. The person running this server needs to "
-                "run `ratecenter sync --prebuilt` first."
-            )
         try:
-            wh = Warehouse(path, read_only=True)
-            ready = wh.has_data("blocks")
-        except Exception as exc:
+            with open_for_reading(db_path) as wh:
+                yield wh
+        except WarehouseUnavailable as exc:
             raise ToolError(
-                f"The database at {path} could not be opened ({exc}). If a `ratecenter sync` "
-                "is running, try again when it finishes."
+                f"{exc} The person running this server has to do that."
             ) from exc
-        try:
-            if not ready:
-                raise ToolError(f"The database at {path} holds no numbering data; run a sync.")
-            yield wh
-        finally:
-            wh.close()
 
     @server.tool(title="Look up phone numbers", annotations=local)
     async def lookup_numbers(
@@ -367,7 +355,7 @@ async def _lookup(
         if detail == "full":
             row = record.model_dump(mode="json", exclude_none=True) | scores
         else:
-            row = _summary(record, scores, wh)
+            row = _summary(record, scores)
         if sources - OFFLINE_SOURCES:
             row["paid"] = {
                 "carrier_now": record.current_carrier or record.current_spid_carrier,
@@ -388,9 +376,8 @@ async def _lookup(
     return answer
 
 
-def _summary(record, scores: dict[str, dict], wh: Warehouse) -> dict[str, Any]:
+def _summary(record, scores: dict[str, dict]) -> dict[str, Any]:
     """One number, without the fields that are only there to be audited."""
-    complaints = wh.complaint_profile(record.npa, record.nxx, record.e164[-4:]) or {}
     place = ", ".join(p for p in (record.rate_center, record.rate_center_state) if p)
     row: dict[str, Any] = {
         "number": record.e164,
@@ -410,9 +397,10 @@ def _summary(record, scores: dict[str, dict], wh: Warehouse) -> dict[str, Any]:
         "fcc_enforcement": record.provider_enforcement,
         "fcc_enforcement_basis": record.provider_enforcement_basis,
         "reinstated_since": record.provider_reinstated,
-        "fcc_complaints": complaints.get("complaints"),
-        "fcc_complaints_last": str(complaints["last_seen"]) if complaints.get("last_seen") else None,
-        "fcc_complaints_nearby": complaints.get("block_numbers_complained"),
+        "fcc_complaints": record.fcc_complaint_count,
+        "fcc_complaints_past_year": record.fcc_complaint_recent,
+        "fcc_complaints_last": record.fcc_last_complaint,
+        "fcc_complaints_nearby": record.fcc_complaint_block_numbers,
         "ftc_complaints": record.ftc_complaint_count,
         "ftc_complaints_counted_from": record.ftc_window_start,
         "disposable_number_last_seen": record.disposable_last_seen,
@@ -434,7 +422,8 @@ def _summary(record, scores: dict[str, dict], wh: Warehouse) -> dict[str, Any]:
             "band": score["band"],
             "signals_checked": f"{coverage.get('signals_evaluated', 0)} of "
             f"{coverage.get('signals_total', 0)}",
-            "because": [c["note"] for c in score["contributions"]],
+            "because": [r for r in (score.get("floor_reason"),) if r]
+            + [c["note"] for c in score["contributions"]],
         }
     return row
 

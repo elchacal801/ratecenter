@@ -6,7 +6,15 @@ import duckdb
 import pytest
 
 from ratecenter.bulk import Payload, nanpa_blocks
-from ratecenter.warehouse import SCHEMA_VERSION, SyncStatus, Warehouse, open_warehouse
+from ratecenter.exceptions import WarehouseUnavailable
+from ratecenter.warehouse import (
+    SCHEMA_VERSION,
+    SyncStatus,
+    Warehouse,
+    _unavailable,
+    open_for_reading,
+    open_warehouse,
+)
 from tests.conftest import BLOCKS_FIXTURE
 
 
@@ -47,9 +55,57 @@ class TestSchema:
     def test_read_only_open_does_not_create_file(self, tmp_path):
         path = tmp_path / "missing.duckdb"
         wh = Warehouse(path, read_only=True)
-        with pytest.raises(duckdb.Error):
+        with pytest.raises(WarehouseUnavailable, match="no database at"):
             wh.con
         assert not path.exists()
+
+
+class TestOpenForReading:
+    """Missing, empty and damaged are different problems with different fixes."""
+
+    def test_missing(self, tmp_path):
+        with pytest.raises(WarehouseUnavailable, match="no database at"):
+            open_for_reading(tmp_path / "missing.duckdb")
+
+    def test_nothing_in_it(self, warehouse):
+        warehouse.con.execute("CHECKPOINT")
+        warehouse.close()
+        with pytest.raises(WarehouseUnavailable, match="holds no numbering data"):
+            open_for_reading(warehouse.path)
+
+    @pytest.mark.parametrize("content", [b"", b"not a database" * 500])
+    def test_not_a_database(self, tmp_path, content):
+        path = tmp_path / "junk.duckdb"
+        path.write_bytes(content)
+        with pytest.raises(WarehouseUnavailable, match="damaged, or is not"):
+            open_for_reading(path)
+
+    def test_damage_found_part_way_through_is_not_an_empty_answer(self, loaded_warehouse):
+        # DuckDB checks each block as it is read, so the file opens.
+        class Broken:
+            def execute(self, *_):
+                raise duckdb.Error("Corrupt database file: computed checksum 1 does not "
+                                   "match stored checksum 2 in block at location 3")
+
+            def close(self):
+                pass
+
+        loaded_warehouse.close()
+        loaded_warehouse._con = Broken()
+        with pytest.raises(WarehouseUnavailable, match="damaged"):
+            loaded_warehouse.lookup_prefix("225", "224")
+        with pytest.raises(WarehouseUnavailable, match="damaged"):
+            loaded_warehouse.has_data("blocks")
+
+    def test_a_locked_file_is_not_called_damaged(self, tmp_path):
+        path = tmp_path / "t.duckdb"
+        path.touch()
+        told = _unavailable(path, duckdb.IOException(
+            "IO Error: Could not set lock on file: Conflicting lock is held in python"))
+        assert "in use by another program" in str(told)
+
+    def test_a_table_an_older_file_lacks_counts_as_empty(self, warehouse):
+        assert warehouse.table_count("no_such_table") == 0
 
 
 class TestSyncLog:

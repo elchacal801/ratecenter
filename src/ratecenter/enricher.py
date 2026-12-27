@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
+from typing import Any
 
 import httpx
 import phonenumbers
 
+from ratecenter.bulk.columns import normalize_company
 from ratecenter.cache import ResponseCache
 from ratecenter.config import get_config
+from ratecenter.exceptions import WarehouseUnavailable
 from ratecenter.http_client import create_client
 from ratecenter.models import Disclosure, PhoneEnrichment
 from ratecenter.sources import (
-    freecnam,
+    fcc_complaints,
     ftc_dnc,
     ipqs,
     localcallingguide,
@@ -27,31 +30,31 @@ from ratecenter.sources import (
     twilio_lookup,
     web_search,
 )
-from ratecenter.warehouse import Warehouse
+from ratecenter.warehouse import Warehouse, open_for_reading
 
 logger = logging.getLogger(__name__)
 
 # All available sources in pipeline order
 ALL_SOURCES = [
     "phonenumbers", "localcallingguide", "telcodata", "ftc_dnc",
-    "numverify", "ipqs", "freecnam", "telnyx", "twilio", "robokiller", "web_search",
+    "numverify", "ipqs", "telnyx", "twilio", "robokiller", "web_search",
 ]
 
 # Sources that transmit the subject's own number to a third party. Running one
 # discloses a case-associated identifier, so they are opt-in: the default
 # posture is offline and every one of these is off unless the caller asks.
 DISCLOSING_SOURCES = frozenset({
-    "numverify", "ipqs", "freecnam", "telnyx", "twilio",
+    "numverify", "ipqs", "telnyx", "twilio",
     "robokiller", "web_search",
 })
 
-# Network sources that transmit only NPA-NXX. A prefix is not the subject's
-# number -- it is shared with up to ten thousand other subscribers -- so these
-# stay on by default, and a synced warehouse answers them without any call at
-# all. They are still recorded in the disclosure log when they do go out.
+# Answered from the warehouse. For a prefix it does not hold they can ask a
+# public site, which is told NPA-NXX and not the number. Six digits of ten is
+# still something about the subject, so that is a separate opt-in
+# (`prefix_network`) and off like everything else.
 PREFIX_ONLY_SOURCES = frozenset({"localcallingguide", "telcodata"})
 
-# What runs when nothing is opted in.
+# What runs when nothing is opted in. None of it sends anything.
 DEFAULT_SOURCES = frozenset(ALL_SOURCES) - DISCLOSING_SOURCES
 
 
@@ -81,13 +84,36 @@ def parse_phone(raw: str, *, strict: bool = True) -> tuple[str, str, str, str] |
         )
         if not acceptable:
             return None
-        e164 = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
-        national = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.NATIONAL)
-        digits = "".join(c for c in national if c.isdigit())
+        # Not taken from the formatted number, which carries any extension with
+        # it: "202-456-1414 x12" was rejected for having twelve digits.
+        digits = str(parsed.national_number)
         if len(digits) != 10:
             return None
-        return e164, digits[:3], digits[3:6], digits[6:]
+        return f"+1{digits}", digits[:3], digits[3:6], digits[6:]
     except phonenumbers.NumberParseException:
+        return None
+
+
+def extension_of(raw: str) -> str | None:
+    """The extension written after a number, which no lookup here can use."""
+    try:
+        return phonenumbers.parse(raw, "US").extension or None
+    except phonenumbers.NumberParseException:
+        return None
+
+
+def _ask(what: str, question: Callable[..., Any], *args: Any) -> Any:
+    """One question to the warehouse; None, and a logged error, if it fails.
+
+    A database that cannot be read at all is not a failed lookup. It would
+    leave every field empty on every record, so it ends the run.
+    """
+    try:
+        return question(*args)
+    except WarehouseUnavailable:
+        raise
+    except Exception:
+        logger.exception("%s failed", what)
         return None
 
 
@@ -106,15 +132,21 @@ async def enrich_number(
     enable_paid: bool = True,
     enabled_sources: set[str] | None = None,
     warehouse: Warehouse | None = None,
+    prefix_disclosures: list[Disclosure] | None = None,
 ) -> PhoneEnrichment:
-    """Enrich a single phone number using all enabled sources."""
+    """Enrich a single phone number from the enabled sources.
+
+    With none named, only the ones that send nothing.
+    """
     block = xxxx[0]
     sources_consulted: list[str] = []
     sources_failed: list[str] = []
     sources_skipped: dict[str, str] = {}
     lookup_costs: dict[str, float] = {}
     provenance: dict[str, str] = {}
-    disclosures: list[Disclosure] = []
+    # The prefix may already have gone out: it is looked up once for every
+    # number that shares it, and is on the record of each.
+    disclosures: list[Disclosure] = list(prefix_disclosures or [])
 
     def disclose(party: str, identifier: str, kind: str, purpose: str,
                  cost: float | None = None) -> Disclosure:
@@ -142,8 +174,7 @@ async def enrich_number(
         if record is not None:
             record.cost_usd = charged
 
-    # If specific sources requested, use that set; otherwise use all
-    active = enabled_sources if enabled_sources else set(ALL_SOURCES)
+    active = DEFAULT_SOURCES if enabled_sources is None else enabled_sources
 
     result_kwargs: dict = {
         "e164": e164,
@@ -166,11 +197,7 @@ async def enrich_number(
 
     # --- 1b. The area code itself (local; nothing transmitted) ---
     if warehouse is not None:
-        try:
-            area = warehouse.lookup_npa(npa)
-        except Exception:
-            area = None
-            logger.exception("Area code lookup failed for %s", npa)
+        area = _ask(f"Area code lookup for {npa}", warehouse.lookup_npa, npa)
         if area is not None:
             result_kwargs["npa_country"] = area.get("country")
             result_kwargs["npa_location"] = area.get("location")
@@ -182,27 +209,38 @@ async def enrich_number(
 
     # --- 1c. Published list of disposable numbers (local; nothing transmitted) ---
     if warehouse is not None:
-        try:
-            listed = warehouse.disposable_listings([e164])
-        except Exception:
-            listed = None
-            logger.exception("Disposable-number lookup failed for %s", e164)
+        listed = _ask(
+            f"Disposable-number lookup for {e164}", warehouse.disposable_listings, [e164]
+        )
         if listed is not None:
             result_kwargs["disposable_listed"] = e164 in listed
             seen = listed.get(e164)
             result_kwargs["disposable_last_seen"] = seen.isoformat() if seen else None
             provenance["disposable_listed"] = "warehouse:disposable_numbers"
+            result_kwargs["disposable_in_block"] = _ask(
+                f"Disposable-number lookup for the block of {e164}",
+                warehouse.disposable_in_block, npa, nxx, block,
+            )
+
+    # --- 1d. FCC complaints naming this number (local; nothing transmitted) ---
+    if warehouse is not None:
+        fcc = _ask(
+            f"FCC complaint lookup for {e164}", fcc_complaints.lookup_local,
+            warehouse, npa, nxx, xxxx,
+        )
+        if fcc:
+            result_kwargs.update(fcc)
+            provenance["fcc_complaint_count"] = "warehouse:fcc_complaints"
 
     # --- 2. LocalCallingGuide (prefix-level, pre-fetched) ---
-    if "localcallingguide" in active and lcg_data is not None:
+    if "localcallingguide" in active and lcg_data is not None and lcg_data.get("_skipped"):
+        sources_skipped["localcallingguide"] = lcg_data["_reason"]
+    elif "localcallingguide" in active and lcg_data is not None:
         sources_consulted.append("localcallingguide")
         if lcg_data.get("_failed"):
             sources_failed.append("localcallingguide")
         else:
             origin = lcg_data.get("_provenance", "network:localcallingguide")
-            if lcg_data.get("_source_path") == "network":
-                disclose("localcallingguide", f"{npa}-{nxx}", "npa_nxx",
-                         "rate centre and prefix carrier lookup")
             result_kwargs["rate_center"] = lcg_data.get("rate_center")
             result_kwargs["rate_center_state"] = lcg_data.get("rate_center_state")
             result_kwargs["rate_center_coords"] = lcg_data.get("rate_center_coords")
@@ -234,7 +272,9 @@ async def enrich_number(
                     provenance.setdefault(field, origin)
 
     # --- 3. Telcodata (prefix-level, pre-fetched) ---
-    if "telcodata" in active and telco_data is not None:
+    if "telcodata" in active and telco_data and telco_data[0].get("_skipped"):
+        sources_skipped["telcodata"] = telco_data[0]["_reason"]
+    elif "telcodata" in active and telco_data is not None:
         sources_consulted.append("telcodata")
         if any(d.get("_failed") or d.get("_blocked") for d in telco_data):
             sources_failed.append("telcodata")
@@ -250,9 +290,6 @@ async def enrich_number(
                     result_kwargs["block_frn"] = td.get("frn")
                     result_kwargs["block_rmd_id"] = td.get("rmd_id")
                     origin = td.get("_provenance", "network:telcodata")
-                    if td.get("_source_path") == "network":
-                        disclose("telcodata", f"{npa}-{nxx}", "npa_nxx",
-                                 "thousands-block detail lookup")
                     for field in ("block_ocn", "block_carrier", "block_assign_date"):
                         if result_kwargs.get(field) is not None:
                             provenance[field] = origin
@@ -263,6 +300,13 @@ async def enrich_number(
                     result_kwargs.setdefault("block_ocn", td.get("ocn"))
                     result_kwargs.setdefault("block_carrier", td.get("company"))
                     result_kwargs.setdefault("block_type", td.get("block_type"))
+
+    if result_kwargs.get("block_assign_date") is None and lcg_data is not None:
+        # No date for the block, or no blocks: its holder has had it since the
+        # code was assigned.
+        if lcg_data.get("_source_path") == "warehouse" and lcg_data.get("effdate"):
+            result_kwargs["block_assign_date"] = lcg_data["effdate"]
+            provenance["block_assign_date"] = lcg_data["_provenance"]
 
     # --- 4. FTC DNC (per-number, from the local corpus; nothing transmitted) ---
     if "ftc_dnc" in active:
@@ -279,6 +323,8 @@ async def enrich_number(
                     if key in ftc:
                         result_kwargs[key] = ftc[key]
                 provenance["ftc_complaint_count"] = ftc["_provenance"]
+        except WarehouseUnavailable:
+            raise
         except Exception:
             sources_failed.append("ftc_dnc")
             logger.exception("FTC DNC failed for %s", e164)
@@ -316,23 +362,7 @@ async def enrich_number(
             sources_failed.append("ipqs")
             logger.exception("IPQS failed for %s", e164)
 
-    # --- 6b. freecnam (free community CNAM, best-effort, before any paid dip) ---
-    if "freecnam" in active and freecnam.is_available():
-        sources_consulted.append("freecnam")
-        try:
-            disclose("freecnam", e164, "e164", "community CNAM dip")
-            fc = await freecnam.lookup(client, cache, e164)
-            if fc.get("_skipped"):
-                sources_skipped["freecnam"] = fc.get("_reason", "unavailable")
-            elif fc.get("cnam"):
-                result_kwargs["cnam"] = fc["cnam"]
-                provenance["cnam"] = "network:freecnam"
-        except Exception:
-            # A volunteer service is never allowed to fail an enrichment.
-            logger.info("freecnam best-effort lookup failed for %s", e164)
-            sources_skipped["freecnam"] = "unavailable"
-
-    # --- 6c. Telnyx LRN (cheapest paid tier, ~$0.0015) ---
+    # --- 6b. Telnyx LRN (cheapest paid tier, ~$0.0015) ---
     if "telnyx" in active and enable_paid and telnyx.is_available():
         sources_consulted.append("telnyx")
         telnyx_disclosure = None
@@ -368,10 +398,7 @@ async def enrich_number(
     if "twilio" in active and enable_twilio and twilio_lookup.is_available():
         sources_consulted.append("twilio")
         try:
-            # A freecnam hit means the $0.01 caller_name package is already
-            # satisfied; do not pay for it twice.
-            skip = ["caller_name"] if result_kwargs.get("cnam") else []
-            tw = await twilio_lookup.lookup(client, e164, skip_packages=skip)
+            tw = await twilio_lookup.lookup(client, e164)
             disclose("twilio", e164, "e164",
                      f"Lookup v2: {', '.join(tw.get('_packages_requested', []))}",
                      tw.get("_cost_usd"))
@@ -439,7 +466,12 @@ async def enrich_number(
             provider = warehouse.resolve_provider(
                 ocn=result_kwargs.get("block_ocn"),
                 frn=result_kwargs.get("block_frn"),
+                # The name on this block. One OCN can appear under more than
+                # one, and `investigate` goes by the name on the row as well.
+                company_norm=normalize_company(result_kwargs.get("block_carrier")),
             )
+        except WarehouseUnavailable:
+            raise
         except Exception:
             logger.exception("Entity resolution failed for %s", e164)
             sources_failed.append("warehouse_entity")
@@ -478,59 +510,113 @@ async def enrich_batch(
     enable_scrape: bool = True,
     enable_paid: bool = True,
     enabled_sources: set[str] | None = None,
-    on_result: callable | None = None,
+    on_result: Callable[[PhoneEnrichment], None] | None = None,
     warehouse: Warehouse | None = None,
     use_warehouse: bool = True,
-    prefix_network: bool = True,
+    prefix_network: bool = False,
 ) -> list[PhoneEnrichment]:
-    """Enrich a batch of phone numbers with deduped NPA-NXX lookups.
+    """Enrich a batch of phone numbers, one record for each different one.
 
-    Prefix data is served from the local warehouse when it is present; the
-    network sources are only consulted for prefixes the bulk data misses.
-    `prefix_network=False` does not consult them even then.
+    As called with nothing but numbers and a cache, this sends nothing
+    anywhere. Two arguments change that, and nothing else does:
+
+    * `enabled_sources` naming any of DISCLOSING_SOURCES sends each full
+      number to that service;
+    * `prefix_network=True` lets localcallingguide and telcodata, where they
+      are enabled, ask online about a prefix the warehouse does not hold. That
+      sends the first six digits.
+
+    With no usable warehouse, `enabled_sources` left alone and no
+    `prefix_network`, there is nothing to answer from and this raises
+    WarehouseUnavailable. `use_warehouse=False` says that is understood.
     """
+    active = DEFAULT_SOURCES if enabled_sources is None else enabled_sources
 
-    parsed: list[tuple[str, str, str, str, str]] = []
+    parsed: dict[str, tuple[str, str, str]] = {}
     for raw in numbers:
         result = parse_phone(raw)
         if result is None:
             logger.warning("Not a valid +1 phone number, skipping: %s", raw.strip())
             continue
         e164, npa, nxx, xxxx = result
-        parsed.append((raw, e164, npa, nxx, xxxx))
+        parsed.setdefault(e164, (npa, nxx, xxxx))
 
     if not parsed:
         return []
 
-    unique_prefixes: set[tuple[str, str]] = {(npa, nxx) for _, _, npa, nxx, _ in parsed}
+    unique_prefixes = dict.fromkeys((npa, nxx) for npa, nxx, _ in parsed.values())
     sem = asyncio.Semaphore(concurrency)
 
     owns_warehouse = False
     if warehouse is None and use_warehouse:
-        warehouse = _open_warehouse_if_available()
-        owns_warehouse = warehouse is not None
+        try:
+            warehouse = open_for_reading()
+            owns_warehouse = True
+        except WarehouseUnavailable as exc:
+            if enabled_sources is None and not prefix_network:
+                raise
+            logger.warning("%s", exc)
 
+    try:
+        if warehouse is not None:
+            warehouse.prepare(e164[2:] for e164 in parsed)
+        return await _enrich_parsed(
+            parsed, unique_prefixes, cache, active, sem, warehouse,
+            enable_twilio=enable_twilio, enable_scrape=enable_scrape, enable_paid=enable_paid,
+            prefix_network=prefix_network, on_result=on_result,
+        )
+    finally:
+        if owns_warehouse and warehouse is not None:
+            warehouse.close()
+
+
+async def _enrich_parsed(
+    parsed: dict[str, tuple[str, str, str]],
+    unique_prefixes: dict[tuple[str, str], None],
+    cache: ResponseCache,
+    active: set[str] | frozenset[str],
+    sem: asyncio.Semaphore,
+    warehouse: Warehouse | None,
+    *,
+    enable_twilio: bool,
+    enable_scrape: bool,
+    enable_paid: bool,
+    prefix_network: bool,
+    on_result: Callable[[PhoneEnrichment], None] | None,
+) -> list[PhoneEnrichment]:
     # One client factory, so timeout/UA/redirect config cannot drift.
     async with create_client() as client:
 
         lcg_results: dict[tuple[str, str], dict] = {}
         telco_results: dict[tuple[str, str], list[dict]] = {}
+        sent: dict[tuple[str, str], list[Disclosure]] = {}
+
+        def recorder(party: str, npa: str, nxx: str, purpose: str) -> Callable[[bool], None]:
+            def record(from_cache: bool) -> None:
+                note = "; answered from the cache of an earlier request" if from_cache else ""
+                sent.setdefault((npa, nxx), []).append(
+                    Disclosure(
+                        party=party, identifier=f"{npa}-{nxx}", identifier_type="npa_nxx",
+                        at=datetime.now(UTC), purpose=purpose + note,
+                    )
+                )
+            return record
 
         async def fetch_prefix(npa: str, nxx: str) -> None:
             async with sem:
-                lcg_results[(npa, nxx)] = await localcallingguide.lookup(
-                    client, cache, npa, nxx, warehouse=warehouse,
-                    allow_network=prefix_network,
-                )
-                local_hit = lcg_results[(npa, nxx)].get("_source_path") == "warehouse"
-                if enable_scrape or local_hit:
+                if "localcallingguide" in active:
+                    lcg_results[(npa, nxx)] = await localcallingguide.lookup(
+                        client, cache, npa, nxx, warehouse=warehouse,
+                        allow_network=prefix_network,
+                        on_send=recorder("localcallingguide", npa, nxx,
+                                         "rate centre and prefix carrier lookup"),
+                    )
+                if "telcodata" in active:
                     telco_results[(npa, nxx)] = await telcodata.lookup(
-                        client,
-                        cache,
-                        npa,
-                        nxx,
-                        warehouse=warehouse,
+                        client, cache, npa, nxx, warehouse=warehouse,
                         allow_network=enable_scrape and prefix_network,
+                        on_send=recorder("telcodata", npa, nxx,
+                                         "thousands-block detail lookup"),
                     )
 
         await asyncio.gather(*[fetch_prefix(npa, nxx) for npa, nxx in unique_prefixes])
@@ -540,7 +626,7 @@ async def enrich_batch(
         slots: list[PhoneEnrichment | None] = [None] * len(parsed)
 
         async def enrich_one(
-            index: int, raw: str, e164: str, npa: str, nxx: str, xxxx: str
+            index: int, e164: str, npa: str, nxx: str, xxxx: str
         ) -> None:
             async with sem:
                 enrichment = await enrich_number(
@@ -555,8 +641,9 @@ async def enrich_batch(
                     enable_twilio=enable_twilio,
                     enable_scrape=enable_scrape,
                     enable_paid=enable_paid,
-                    enabled_sources=enabled_sources,
+                    enabled_sources=active,
                     warehouse=warehouse,
+                    prefix_disclosures=sent.get((npa, nxx)),
                 )
                 slots[index] = enrichment
                 if on_result:
@@ -564,34 +651,8 @@ async def enrich_batch(
 
         await asyncio.gather(
             *[
-                enrich_one(index, raw, e164, npa, nxx, xxxx)
-                for index, (raw, e164, npa, nxx, xxxx) in enumerate(parsed)
+                enrich_one(index, e164, npa, nxx, xxxx)
+                for index, (e164, (npa, nxx, xxxx)) in enumerate(parsed.items())
             ]
         )
-        results = [record for record in slots if record is not None]
-
-    if owns_warehouse and warehouse is not None:
-        warehouse.close()
-
-    return results
-
-
-def _open_warehouse_if_available() -> Warehouse | None:
-    """Open the configured warehouse read-only, or None if it has no data."""
-    cfg = get_config()
-    if not cfg.warehouse.prefer_local:
-        return None
-    path = Path(cfg.warehouse.db_path).expanduser()
-    if not path.exists():
-        logger.info("No warehouse at %s; using network sources (run 'sync')", path)
-        return None
-    try:
-        wh = Warehouse(path, read_only=True)
-        if not wh.has_data("blocks"):
-            logger.warning("Warehouse at %s has no block data; run 'sync'", path)
-            wh.close()
-            return None
-        return wh
-    except Exception:
-        logger.exception("Could not open warehouse at %s", path)
-        return None
+        return [record for record in slots if record is not None]

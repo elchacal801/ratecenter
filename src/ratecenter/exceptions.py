@@ -47,3 +47,12 @@ class BulkSchemaError(BulkError):
     Raised instead of loading nulls: government files rename columns, and a
     silent partial load is worse than a failed sync.
     """
+
+
+class WarehouseUnavailable(Exception):
+    """There is no database to answer from: missing, empty, damaged, or locked.
+
+    Its own type because it must never be mistaken for an answer. A lookup
+    that finds nothing and a lookup that could not look produce the same empty
+    fields, so whoever catches a failed lookup lets this one through.
+    """

@@ -85,22 +85,6 @@ class TelnyxConfig(BaseModel):
         return bool(self.api_key)
 
 
-class FreecnamConfig(BaseModel):
-    """freecnam.org — free community CNAM dip, no key.
-
-    Best-effort only: it is a volunteer service, so it is rate limited
-    conservatively and never treated as authoritative. Worth trying before
-    spending a paid CNAM dip.
-    """
-
-    enabled: bool = True
-    # Seconds between requests. Deliberately slow — do not hammer a free service.
-    min_interval: float = 3.0
-
-    def is_available(self) -> bool:
-        return self.enabled
-
-
 class IpqsConfig(BaseModel):
     api_key: str | None = None
 
@@ -170,7 +154,6 @@ class AnthropicConfig(BaseModel):
 class SourcesConfig(BaseModel):
     twilio: TwilioConfig = Field(default_factory=TwilioConfig)
     telnyx: TelnyxConfig = Field(default_factory=TelnyxConfig)
-    freecnam: FreecnamConfig = Field(default_factory=FreecnamConfig)
     ipqs: IpqsConfig = Field(default_factory=IpqsConfig)
     numverify: NumverifyConfig = Field(default_factory=NumverifyConfig)
     ftc: FtcConfig = Field(default_factory=FtcConfig)
@@ -180,8 +163,6 @@ class SourcesConfig(BaseModel):
 class RateLimitsConfig(BaseModel):
     default_interval: float = 1.0
     robokiller_interval: float = 2.0
-    # freecnam.org is a volunteer service — be conservative.
-    freecnam_interval: float = 3.0
 
 
 class CacheConfig(BaseModel):
@@ -194,8 +175,6 @@ class WarehouseConfig(BaseModel):
 
     db_path: Path = _DEFAULT_CONFIG_DIR / "telecom.duckdb"
     max_age_days: int = 30
-    # Prefer local bulk data over a network lookup when the prefix is present.
-    prefer_local: bool = True
     # Where `sync --prebuilt` fetches a finished warehouse from. A `.sha256`
     # file must sit beside it. None means the project's own published build.
     prebuilt_url: str | None = None
@@ -210,7 +189,7 @@ class ScoringConfig(BaseModel):
 
     Fraud signals — evidence of abuse:
       complaint_count          FTC Do-Not-Call complaints exist for the number
-      complaint_velocity       complaints per 30 days across the reported window
+      complaint_velocity       complaints per 30 days, over at least two weeks
       subject_concentration    complaints cluster on one scam subject
       block_complaint_density  neighbours in the same thousands block also reported
       provider_enforcement     provider declared a robocall government action
@@ -287,8 +266,26 @@ class ScoringConfig(BaseModel):
     # is all there is on record.
     reinstated_scale: float = 0.5
     complaint_velocity_saturation: float = 10.0
+    # A rate of complaints is never worked out over fewer days than this, so
+    # that one complaint is not read as thirty a month.
+    complaint_rate_min_days: int = 14
+    # Complaints about the number itself that put it in a band on their own,
+    # whatever is known about its carrier: FTC complaints per 30 days, and FCC
+    # complaints in a year. Checked against 19,825 hospital and nursing-home
+    # numbers (at most 2 a month) and 35 public lines that scammers imitate (at
+    # most 17 a month from the FTC, 6 a year from the FCC).
+    complaint_rate_medium: float = 6.0
+    complaint_rate_high: float = 50.0
+    fcc_recent_medium: int = 10
+    fcc_recent_high: int = 25
     block_density_saturation: float = 0.05
     subject_concentration_threshold: float = 0.5
+    # Complaints naming a subject before they can be said to agree on one.
+    subject_concentration_min: int = 3
+    # FCC complaints about a number before "never given as the number to call
+    # back" says anything. After one or two it is only what most complaints
+    # leave out, and it put one hospital in a hundred in the medium band.
+    spoofing_min_complaints: int = 3
 
     # A block assigned within this many months counts as recently provisioned.
     recent_assignment_months: int = 12

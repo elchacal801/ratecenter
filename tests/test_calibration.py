@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from ratecenter.calibration import (
     CalibrationError,
+    _rescore,
     auc,
     calibrate,
     load_labels,
@@ -199,3 +200,13 @@ class TestCommand:
         labels.write_text("2252240001,1\n")
         result = CliRunner().invoke(app, ["calibrate", str(missing), str(labels)])
         assert result.exit_code == 1
+
+
+def test_changing_the_weights_cannot_talk_down_heavy_complaints():
+    """The floor rests on the complaints alone, so no weight moves it."""
+    result = {
+        "contributions": [{"signal": "complaint_count", "weight": 0.4}],
+        "coverage": {"weight_evaluated": 10.0}, "missing_inputs": [], "floor": 65,
+    }
+    weights = {"complaint_count": 2.0, "provider_enforcement": 3.0}
+    assert _rescore(result, weights, weights, supporting=frozenset(), low=35.0) >= 65

@@ -32,6 +32,7 @@ import httpx
 
 from ratecenter.exceptions import BulkFetchError
 from ratecenter.http_client import create_client
+from ratecenter.warehouse import SCHEMA_VERSION, Warehouse
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,7 @@ async def fetch_prebuilt(
         with gzip.open(archive, "rb") as src, unpacked.open("wb") as dst:
             shutil.copyfileobj(src, dst, _CHUNK)
         summary = _inspect(unpacked)
+        _bring_up_to_date(unpacked)
         os.replace(unpacked, target)
     except (OSError, EOFError, gzip.BadGzipFile) as exc:
         raise BulkFetchError("prebuilt", f"could not unpack the download: {exc}") from exc
@@ -134,6 +136,19 @@ async def _download(
     except httpx.HTTPError as exc:
         raise BulkFetchError("prebuilt", f"download failed for {url}: {exc}") from exc
     return digest.hexdigest(), size
+
+
+def _bring_up_to_date(path: Path) -> None:
+    """Migrate a warehouse published by an earlier version, before it is used.
+
+    Everything after this opens the file read-only, and a migration runs only
+    when it is opened to be written to.
+    """
+    with Warehouse(path, read_only=True) as wh:
+        built = wh.query("SELECT value FROM warehouse_meta WHERE key = 'schema_version'")
+    if built and int(built[0]["value"]) < SCHEMA_VERSION:
+        with Warehouse(path) as wh:
+            wh.query("CHECKPOINT")
 
 
 def _inspect(path: Path) -> dict:

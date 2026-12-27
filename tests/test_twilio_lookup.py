@@ -64,19 +64,6 @@ class TestPackageRequest:
         assert "sms_pumping_risk" in route.calls[0].request.url.params["Fields"]
 
     @respx.mock
-    async def test_skip_packages_drops_a_paid_dip(self):
-        """A freecnam hit means caller_name is $0.01 not worth spending."""
-        route = respx.get(url__startswith=LOOKUP_URL).mock(
-            return_value=httpx.Response(200, json=FULL_RESPONSE)
-        )
-        async with httpx.AsyncClient() as client:
-            result = await twilio_lookup.lookup(
-                client, "+12252240001", skip_packages=["caller_name"]
-            )
-        assert "caller_name" not in route.calls[0].request.url.params["Fields"]
-        assert result["_cost_usd"] < 0.018
-
-    @respx.mock
     async def test_package_list_is_configurable(self, twilio_config):
         twilio_config.sources.twilio.packages = ["line_type_intelligence"]
         set_config(twilio_config)

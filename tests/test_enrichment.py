@@ -3,7 +3,7 @@
 import pytest
 import respx
 
-from ratecenter.enricher import enrich_batch, parse_phone
+from ratecenter.enricher import ALL_SOURCES, enrich_batch, extension_of, parse_phone
 from tests.conftest import (
     LCG_XML_225_224,
     LCG_XML_281_454,
@@ -40,6 +40,14 @@ class TestParsePhone:
         result = parse_phone("2252240001")
         assert result is not None
         assert result[0] == "+12252240001"
+
+    @pytest.mark.parametrize("written", [
+        "225-224-0001 x12", "(225) 224-0001 ext. 12", "+1 225 224 0001;ext=12", "2252240001 #12",
+    ])
+    def test_an_extension_is_set_aside(self, written):
+        assert parse_phone(written) == ("+12252240001", "225", "224", "0001")
+        assert extension_of(written) == "12"
+        assert extension_of("225-224-0001") is None
 
     def test_invalid(self):
         assert parse_phone("123") is None
@@ -117,6 +125,14 @@ def mock_routes():
         yield rsp
 
 
+async def enrich_online(numbers, cache, **kwargs):
+    """Every source and no database, which has to be asked for in full."""
+    return await enrich_batch(
+        numbers, cache, enabled_sources=set(ALL_SOURCES), prefix_network=True,
+        use_warehouse=False, **kwargs,
+    )
+
+
 @pytest.mark.asyncio
 async def test_lcg_fields_populate_for_all_five(tmp_cache, mock_routes):
     """Core LCG fields populate for all five test numbers."""
@@ -127,7 +143,7 @@ async def test_lcg_fields_populate_for_all_five(tmp_cache, mock_routes):
         "+15042944001",
         "+19852005001",
     ]
-    results = await enrich_batch(
+    results = await enrich_online(
         numbers, tmp_cache, concurrency=5, enable_twilio=False, enable_scrape=True
     )
 
@@ -153,7 +169,7 @@ async def test_lcg_fields_populate_for_all_five(tmp_cache, mock_routes):
 @pytest.mark.asyncio
 async def test_robokiller_populates_for_spam_number(tmp_cache, mock_routes):
     """RoboKiller fields populate for the known spam number."""
-    results = await enrich_batch(
+    results = await enrich_online(
         ["+12252240001"], tmp_cache, concurrency=1, enable_twilio=False, enable_scrape=True
     )
     assert len(results) == 1
@@ -167,7 +183,7 @@ async def test_robokiller_populates_for_spam_number(tmp_cache, mock_routes):
 @pytest.mark.asyncio
 async def test_business_listings_are_read(tmp_cache, mock_routes):
     """Business listings are non-empty for a number a business publishes."""
-    results = await enrich_batch(
+    results = await enrich_online(
         ["+15042246001"], tmp_cache, concurrency=1, enable_twilio=False, enable_scrape=True
     )
     assert len(results) == 1
@@ -183,7 +199,7 @@ async def test_twilio_none_without_env_vars(tmp_cache, mock_routes, monkeypatch)
     monkeypatch.delenv("TWILIO_ACCOUNT_SID", raising=False)
     monkeypatch.delenv("TWILIO_AUTH_TOKEN", raising=False)
 
-    results = await enrich_batch(
+    results = await enrich_online(
         ["+12252240001"], tmp_cache, concurrency=1, enable_twilio=True, enable_scrape=False
     )
     assert len(results) == 1
@@ -196,7 +212,7 @@ async def test_twilio_none_without_env_vars(tmp_cache, mock_routes, monkeypatch)
 @pytest.mark.asyncio
 async def test_985_200_bandwidth_clec(tmp_cache, mock_routes):
     """985-200 shows Bandwidth.com CLEC."""
-    results = await enrich_batch(
+    results = await enrich_online(
         ["+19852005001"], tmp_cache, concurrency=1, enable_twilio=False, enable_scrape=False
     )
     assert len(results) == 1
@@ -208,7 +224,7 @@ async def test_985_200_bandwidth_clec(tmp_cache, mock_routes):
 @pytest.mark.asyncio
 async def test_504_294_tmobile(tmp_cache, mock_routes):
     """504-294 shows T-Mobile origin."""
-    results = await enrich_batch(
+    results = await enrich_online(
         ["+15042944001"], tmp_cache, concurrency=1, enable_twilio=False, enable_scrape=False
     )
     assert len(results) == 1
@@ -220,7 +236,7 @@ async def test_504_294_tmobile(tmp_cache, mock_routes):
 @pytest.mark.asyncio
 async def test_no_scrape_skips_robokiller_and_websearch(tmp_cache, mock_routes):
     """--no-scrape should skip RoboKiller and web search."""
-    results = await enrich_batch(
+    results = await enrich_online(
         ["+12252240001"], tmp_cache, concurrency=1, enable_twilio=False, enable_scrape=False
     )
     assert len(results) == 1
@@ -234,11 +250,11 @@ async def test_no_scrape_skips_robokiller_and_websearch(tmp_cache, mock_routes):
 async def test_cache_hit_on_second_call(tmp_cache, mock_routes):
     """Second call for same prefix should hit cache."""
     # First call populates cache
-    await enrich_batch(
+    await enrich_online(
         ["+12252240001"], tmp_cache, concurrency=1, enable_twilio=False, enable_scrape=False
     )
     # Second call should use cache
-    results = await enrich_batch(
+    results = await enrich_online(
         ["+12252240001"], tmp_cache, concurrency=1, enable_twilio=False, enable_scrape=False
     )
     assert len(results) == 1

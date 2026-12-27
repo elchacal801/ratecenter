@@ -6,21 +6,21 @@ import asyncio
 import csv
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, TextIO
 
 import typer
 from rich.console import Console
 from rich.logging import RichHandler
+from rich.markup import escape
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
+from typer.core import TyperGroup
 
 from ratecenter import paths
-from ratecenter.analysis import (
-    open_investigation_warehouse,
-    run_block_investigation,
-    run_warehouse_correlation,
-)
+from ratecenter.analysis import run_block_investigation, run_warehouse_correlation
 from ratecenter.bulk import DATASETS
 from ratecenter.bulk import fcc_enforcement_discovery as discovery
 from ratecenter.bulk.fcc_enforcement import (
@@ -40,12 +40,15 @@ from ratecenter.enricher import (
     ALL_SOURCES,
     DEFAULT_SOURCES,
     DISCLOSING_SOURCES,
+    PREFIX_ONLY_SOURCES,
     enrich_batch,
+    extension_of,
     parse_phone,
 )
-from ratecenter.exceptions import BulkFetchError
+from ratecenter.exceptions import BulkFetchError, WarehouseUnavailable
 from ratecenter.graph import build_graph, write_graph
 from ratecenter.http_client import create_client
+from ratecenter.inputs import InputError, read_numbers, target
 from ratecenter.llm import client_from_config as llm_client_from_config
 from ratecenter.scoring import parse_claimed_location, score_record
 from ratecenter.sync import DEFAULT_MAX_AGE_DAYS, resolve_sources, sync_datasets
@@ -57,15 +60,29 @@ from ratecenter.verify import (
     summarize,
     verify_targets,
 )
-from ratecenter.warehouse import Warehouse
+from ratecenter.warehouse import Warehouse, open_for_reading
 from ratecenter.watchlist import Watchlist, WatchlistError, annotate
 from ratecenter.watchlist import load as load_watchlist
 
+console = Console(stderr=True)
+
+
+class _Commands(TyperGroup):
+    """Every command, with one answer to a database that cannot be used."""
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except WarehouseUnavailable as exc:
+            console.print(f"[red]{escape(str(exc))}[/]", soft_wrap=True)
+            raise typer.Exit(1) from exc
+
+
 app = typer.Typer(
     name="ratecenter",
+    cls=_Commands,
     help="Offline telecom intelligence for US and Canadian phone numbers.",
 )
-console = Console(stderr=True)
 
 
 @app.callback()
@@ -82,20 +99,64 @@ def _setup_logging(verbose: bool = False) -> None:
     )
 
 
+def _read_input(path: Path, *, strict: bool = True) -> list[str]:
+    """The numbers in a file as E.164, having said what was left out of it."""
+    try:
+        found = read_numbers(path, strict=strict)
+    except InputError as exc:
+        console.print(f"[red]{escape(str(exc))}[/]", soft_wrap=True)
+        raise typer.Exit(1) from exc
+    if found.unusable:
+        shown = "; ".join(f"line {line}: {text[:40]!r}" for line, text in found.unusable[:5])
+        more = f"; and {len(found.unusable) - 5} more" if len(found.unusable) > 5 else ""
+        console.print(
+            f"[yellow]Left out {len(found.unusable)} line(s) that are not US or Canadian "
+            f"numbers:[/] {escape(shown)}{more}",
+            soft_wrap=True,
+        )
+    if found.repeats:
+        console.print(f"[dim]{found.repeats} repeated number(s) are looked up once.[/]")
+    if found.extensions:
+        console.print(f"[dim]{found.extensions} extension(s) ignored; only the number counts.[/]")
+    return found.e164
+
+
+def _check_writable(path: Path) -> Path:
+    """Stop before the work is done if there will be nowhere to put it."""
+    path = Path(path).expanduser()
+    existed = path.exists()
+    try:
+        with open(path, "a"):
+            pass
+    except OSError as exc:
+        console.print(
+            f"[red]Cannot write to {escape(str(path))}: {exc.strerror or exc}[/]", soft_wrap=True
+        )
+        raise typer.Exit(1) from exc
+    if not existed:
+        path.unlink()
+    return path
+
+
 def _default_output(suffix: str) -> str:
     ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     return f"enriched_{ts}.{suffix}"
 
 
-def _write_csv(jsonl_path: Path, csv_path: Path) -> None:
-    """Flatten JSONL to CSV with proper escaping."""
-    rows: list[dict] = []
-    with open(jsonl_path) as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
+def _cell(value: Any) -> Any:
+    """A value no spreadsheet will run.
 
+    Carrier names and watchlist labels are other people's text, and Excel takes
+    a cell beginning with one of these for a formula. Numbers and +1 phone
+    numbers begin that way too and are left as they are.
+    """
+    if isinstance(value, str) and re.match(r"[=+\-@\t\r](?![\d.]*$)", value):
+        return "'" + value
+    return value
+
+
+def _write_csv(rows: list[dict], csv_path: Path) -> None:
+    """One flat row per record, with proper escaping."""
     if not rows:
         return
 
@@ -135,7 +196,7 @@ def _write_csv(jsonl_path: Path, csv_path: Path) -> None:
     with open(csv_path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, quoting=csv.QUOTE_MINIMAL)
         writer.writeheader()
-        writer.writerows(flat_rows)
+        writer.writerows({k: _cell(v) for k, v in row.items()} for row in flat_rows)
 
 
 def _band_cell(score: dict | None) -> str:
@@ -202,6 +263,11 @@ def _print_summary(results: list[dict]) -> None:
         )
 
     console.print(table)
+    lifted = [r for r in results if (r.get("fraud_score") or {}).get("floor_reason")]
+    for r in lifted[:20]:
+        console.print(f"  [yellow]{r['e164']}:[/] {r['fraud_score']['floor_reason']}.")
+    if len(lifted) > 20:
+        console.print(f"  [dim]and {len(lifted) - 20} more like these, in the output file[/]")
 
 
 def _print_warehouse_status(db_path: Path, max_age_days: int) -> None:
@@ -526,8 +592,8 @@ def sync(
             if not outcome.column_map:
                 continue
             console.print(f"\n[bold]{outcome.source}[/] column mapping ({outcome.url}):")
-            for target, header in outcome.column_map.items():
-                console.print(f"  {target:24} <- {header!r}")
+            for column, header in outcome.column_map.items():
+                console.print(f"  {column:24} <- {header!r}")
             if outcome.unmapped:
                 console.print(f"  [yellow]unmapped:[/] {', '.join(outcome.unmapped)}")
 
@@ -1019,8 +1085,14 @@ def enrich(
     allow_network: bool = typer.Option(
         False,
         "--allow-network",
-        help="Opt in to sources that transmit the subject's number off-box. "
-        "Without it only local joins and prefix-level lookups run.",
+        help="Agree to send the full number to every online source, and its first six "
+        "digits to the prefix sites. Without it nothing is sent anywhere.",
+    ),
+    allow_prefix_lookups: bool = typer.Option(
+        False,
+        "--allow-prefix-lookups",
+        help="Agree to send the first six digits, and no more, to LocalCallingGuide and "
+        "Telcodata for a prefix the database does not hold.",
     ),
     claimed_location: str | None = typer.Option(
         None,
@@ -1042,43 +1114,58 @@ def enrich(
     _setup_logging(verbose)
     cfg = get_config()
 
-    # Determine input numbers
+    if fmt not in ("jsonl", "json", "csv"):
+        console.print(f"[red]Unknown format: {fmt}. Use jsonl, json, or csv.[/]")
+        raise typer.Exit(1)
+
     if number:
-        numbers = [number]
-    elif input_file:
-        if not input_file.exists():
-            console.print(f"[red]Input file not found: {input_file}[/]")
+        parsed = parse_phone(number)
+        if parsed is None:
+            console.print(f"[red]Not a US or Canadian phone number: {escape(number)}[/]")
             raise typer.Exit(1)
-        numbers = [line.strip() for line in input_file.read_text().splitlines() if line.strip()]
+        numbers = [parsed[0]]
+        if extension_of(number):
+            console.print("[dim]The extension is ignored; only the number counts.[/]")
+    elif input_file:
+        numbers = _read_input(input_file)
     else:
         console.print("[red]Provide --input FILE or --number NUMBER[/]")
         raise typer.Exit(1)
 
-    if not numbers:
-        console.print("[yellow]No phone numbers found.[/]")
-        raise typer.Exit(0)
-
-    # Parse source selection. Naming a source explicitly IS the opt-in, so
-    # --source ipqs works without --allow-network; leaving it unset falls back
-    # to the offline default rather than to everything.
+    # Naming a source is agreeing to use it, so --source ipqs works without
+    # --allow-network. Naming none falls back to what sends nothing.
+    prefix_network = allow_network or allow_prefix_lookups
     if sources:
-        enabled_sources = {s.strip() for s in sources.split(",")}
+        enabled_sources = {s.strip() for s in sources.split(",") if s.strip()}
         invalid = enabled_sources - set(ALL_SOURCES)
         if invalid:
             console.print(f"[red]Unknown sources: {', '.join(invalid)}[/]")
             console.print(f"[dim]Available: {', '.join(ALL_SOURCES)}[/]")
             raise typer.Exit(1)
+        prefix_network = prefix_network or bool(enabled_sources & PREFIX_ONLY_SOURCES)
     elif allow_network:
         enabled_sources = set(ALL_SOURCES)
     else:
         enabled_sources = set(DEFAULT_SOURCES)
 
-    disclosing = sorted(enabled_sources & DISCLOSING_SOURCES)
+    switched_off = ({"twilio"} if no_twilio else set()) | (
+        {"telcodata", "robokiller", "web_search"} if no_scrape else set()
+    )
+    told_number = sorted((enabled_sources & DISCLOSING_SOURCES) - switched_off)
+    told_prefix = (
+        sorted((enabled_sources & PREFIX_ONLY_SOURCES) - switched_off) if prefix_network else []
+    )
 
-    # Determine output path
-    if output is None:
-        ext = "csv" if fmt == "csv" else "jsonl" if fmt == "jsonl" else "json"
-        output = Path(_default_output(ext))
+    try:
+        wh = open_for_reading()
+    except WarehouseUnavailable as exc:
+        if not told_number and not told_prefix:
+            raise
+        # They asked for something that can still be done without it.
+        console.print(f"[yellow]{escape(str(exc))}[/]", soft_wrap=True)
+        wh = None
+
+    output = _check_writable(output or Path(_default_output(fmt)))
 
     resolved_cache_dir = cache_dir or cfg.cache.dir
     known = _load_watchlist(watchlist)
@@ -1097,77 +1184,81 @@ def enrich(
     if sources:
         console.print(f"  Sources: {sources}")
     console.print(f"  Output: {output} ({fmt})")
-    console.print(f"  Twilio: {'disabled' if no_twilio else 'enabled (if credentials set)'}")
-    console.print(f"  Scraping: {'disabled' if no_scrape else 'enabled'}")
-    if disclosing:
+    if told_number:
         console.print(
-            f"  [yellow]Discloses the subject's number to:[/] {', '.join(disclosing)}"
+            f"  [yellow]Sends the full number to:[/] {', '.join(told_number)} "
+            "[dim](any that needs credentials you have not set is skipped)[/]"
         )
-    else:
-        console.print("  [green]Offline:[/] no source receives the subject's number")
+    if told_prefix:
+        console.print(
+            "  [yellow]Sends the first six digits, where the database has no answer, to:[/] "
+            + ", ".join(told_prefix)
+        )
+    if not told_number and not told_prefix:
+        console.print("  [green]Offline:[/] nothing is sent anywhere")
     if claimed:
         console.print(f"  Claimed location: {claimed.raw} (resolved by {claimed.resolved_by})")
     console.print()
 
     cache = ResponseCache(resolved_cache_dir)
-    scoring_warehouse = open_investigation_warehouse()
-    all_results: list[dict] = []
+    # Written a record at a time, so an interrupted run keeps what it had. A
+    # fresh file each time, since appending doubled every row on the second run,
+    # and not until there is a record, so a run that fails leaves the last alone.
+    lines: TextIO | None = None
 
     def on_result(enrichment) -> None:
+        nonlocal lines
         scores = score_record(
-            enrichment,
-            claimed_location=claimed,
-            config=cfg.scoring,
-            warehouse=scoring_warehouse,
+            enrichment, claimed_location=claimed, config=cfg.scoring, warehouse=wh
         )
         enrichment.fraud_score = scores["fraud_score"]
         enrichment.synthetic_identity_score = scores["synthetic_identity_score"]
         if known is not None:
             annotate(enrichment, known)
-        record = enrichment.model_dump(mode="json")
-        all_results.append(record)
-        # Write incrementally for JSONL
         if fmt == "jsonl":
-            with open(output, "a") as f:
-                f.write(json.dumps(record, default=str) + "\n")
+            lines = lines or open(output, "w")
+            lines.write(json.dumps(enrichment.model_dump(mode="json"), default=str) + "\n")
+            lines.flush()
 
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        console=console,
-    ) as progress:
-        task = progress.add_task("Enriching...", total=None)
+    try:
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            console=console,
+        ) as progress:
+            task = progress.add_task("Enriching...", total=None)
 
-        results = asyncio.run(
-            enrich_batch(
-                numbers,
-                cache,
-                concurrency=concurrency,
-                enable_twilio=not no_twilio,
-                enable_scrape=not no_scrape,
-                enabled_sources=enabled_sources,
-                on_result=on_result,
+            results = asyncio.run(
+                enrich_batch(
+                    numbers,
+                    cache,
+                    concurrency=concurrency,
+                    enable_twilio=not no_twilio,
+                    enable_scrape=not no_scrape,
+                    enabled_sources=enabled_sources,
+                    on_result=on_result,
+                    warehouse=wh,
+                    use_warehouse=wh is not None,
+                    prefix_network=prefix_network,
+                )
             )
-        )
 
-        progress.update(task, completed=True, description=f"Done — {len(results)} numbers enriched")
+            progress.update(
+                task, completed=True, description=f"Done — {len(results)} numbers enriched"
+            )
+    finally:
+        cache.close()
+        if lines is not None:
+            lines.close()
+        if wh is not None:
+            wh.close()
 
-    cache.close()
-    if scoring_warehouse is not None:
-        scoring_warehouse.close()
-
-    # Write final output in requested format
+    all_results = [record.model_dump(mode="json") for record in results]
     if fmt == "json":
         with open(output, "w") as f:
             json.dump(all_results, f, indent=2, default=str)
     elif fmt == "csv":
-        # Write JSONL temp, then convert
-        tmp_jsonl = output.with_suffix(".jsonl.tmp")
-        with open(tmp_jsonl, "w") as f:
-            for record in all_results:
-                f.write(json.dumps(record, default=str) + "\n")
-        _write_csv(tmp_jsonl, output)
-        tmp_jsonl.unlink(missing_ok=True)
+        _write_csv(all_results, output)
 
     console.print(f"\n[green]Written to {output}[/]")
     console.print()
@@ -1341,6 +1432,12 @@ def investigate(
         help="CSV of numbers you already know about, with a 'number' column and optionally "
         "label, source, confidence, date, url, notes. Matched locally and never stored",
     ),
+    allow_network: bool = typer.Option(
+        False,
+        "--allow-network",
+        help="With no database, ask online instead: sends each number's first six digits "
+        "to two public sites and twenty numbers from its block to RoboKiller.",
+    ),
     cache_dir: Path | None = typer.Option(None, "--cache-dir", help="Cache directory"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
@@ -1348,43 +1445,36 @@ def investigate(
     _setup_logging(verbose)
     cfg = get_config()
 
-    if not input_file.exists():
-        console.print(f"[red]Input file not found: {input_file}[/]")
-        raise typer.Exit(1)
+    targets = [target(e164) for e164 in _read_input(input_file)]
 
-    raw_numbers = [line.strip() for line in input_file.read_text().splitlines() if line.strip()]
-    targets: list[dict] = []
-    for raw in raw_numbers:
-        parsed = parse_phone(raw)
-        if parsed is None:
-            console.print(f"[yellow]Skipping invalid: {raw}[/]")
-            continue
-        e164, npa, nxx, xxxx = parsed
-        targets.append({"e164": e164, "npa": npa, "nxx": nxx, "xxxx": xxxx})
-
-    if not targets:
-        console.print("[yellow]No valid phone numbers found.[/]")
-        raise typer.Exit(0)
+    try:
+        wh = open_for_reading()
+    except WarehouseUnavailable as exc:
+        if not allow_network:
+            raise
+        console.print(f"[yellow]{escape(str(exc))}[/]", soft_wrap=True)
+        wh = None
 
     if output is None:
         ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
         output = Path(f"investigation_{ts}.json")
+    output = _check_writable(output)
 
     known = _load_watchlist(watchlist)
-    resolved_cache_dir = cache_dir or cfg.cache.dir
-    cache = ResponseCache(resolved_cache_dir)
+    cache = ResponseCache(cache_dir or cfg.cache.dir)
 
-    from ratecenter.analysis import open_investigation_warehouse
-
-    wh = open_investigation_warehouse()
     console.print(f"[bold]Investigating {len(targets)} numbers...[/]")
     if wh is not None:
-        console.print(f"  [green]Warehouse:[/] {cfg.warehouse.db_path} (offline, exact joins)")
+        console.print(f"  [green]Offline:[/] exact joins in {cfg.warehouse.db_path}")
         console.print("  Correlation: shared block, OCN, carrier, parent, rate center")
     else:
-        console.print("  [yellow]No warehouse — falling back to network sources[/]")
-        console.print("  Block scans (RoboKiller sampling per thousands block)")
-        console.print("  Carrier mapping (LCG + Telcodata per NPA-NXX)")
+        prefixes = {(t["npa"], t["nxx"]) for t in targets}
+        blocks = {(t["npa"], t["nxx"], t["xxxx"][0]) for t in targets}
+        console.print(
+            f"  [yellow]Asking online:[/] {len(prefixes)} prefix(es) go to LocalCallingGuide "
+            f"and Telcodata, and {20 * len(blocks)} numbers from {len(blocks)} block(s) go "
+            "to RoboKiller"
+        )
     console.print(f"  Output: {output}")
     console.print()
 
@@ -1396,7 +1486,10 @@ def investigate(
         task = progress.add_task("Investigating...", total=None)
 
         report = asyncio.run(
-            run_block_investigation(targets, cache, output, warehouse=wh, watchlist=known)
+            run_block_investigation(
+                targets, cache, output, warehouse=wh, watchlist=known,
+                allow_network=allow_network,
+            )
         )
 
         progress.update(task, completed=True, description="Investigation complete")
@@ -1492,7 +1585,6 @@ def graph(
 ) -> None:
     """Export an investigation as a node/edge graph for external analysis."""
     _setup_logging(verbose)
-    cfg = get_config()
 
     if fmt not in ("graphml", "json", "both"):
         console.print(f"[red]Unknown format: {fmt}. Use graphml, json, or both.[/]")
@@ -1523,30 +1615,10 @@ def graph(
                 "without a warehouse?[/]"
             )
             raise typer.Exit(1)
-        wh = None if no_callbacks else open_investigation_warehouse()
+        wh = None if no_callbacks else open_for_reading(db_path)
     else:
-        if not input_file.exists():
-            console.print(f"[red]Input file not found: {input_file}[/]")
-            raise typer.Exit(1)
-        wh = Warehouse(Path(db_path or cfg.warehouse.db_path).expanduser(), read_only=True)
-        if not wh.has_data("blocks"):
-            console.print("[red]Warehouse has no block data — run 'sync' first.[/]")
-            raise typer.Exit(1)
-
-        targets = []
-        for raw in input_file.read_text().splitlines():
-            parsed = parse_phone(raw) if raw.strip() else None
-            if parsed is None:
-                if raw.strip():
-                    console.print(f"[yellow]Skipping invalid: {raw.strip()}[/]")
-                continue
-            e164, npa, nxx, xxxx = parsed
-            targets.append({"e164": e164, "npa": npa, "nxx": nxx, "xxxx": xxxx})
-
-        if not targets:
-            console.print("[yellow]No valid phone numbers found.[/]")
-            raise typer.Exit(0)
-
+        targets = [target(e164) for e164 in _read_input(input_file)]
+        wh = open_for_reading(db_path)
         result = run_warehouse_correlation(wh, targets)
         correlations = result["correlations"]
         resolved = [
@@ -1614,35 +1686,26 @@ def deep_scan(
     output: Path | None = typer.Option(None, "--output", "-o", help="Output JSON report path"),
     no_neighbors: bool = typer.Option(False, "--no-neighbors", help="Skip adjacent thousands-block scanning"),
     no_twilio: bool = typer.Option(False, "--no-twilio", help="Skip Twilio verification of hits"),
+    allow_network: bool = typer.Option(
+        False,
+        "--allow-network",
+        help="Agree to send every number in those blocks to RoboKiller, and the ones with "
+        "reports to Twilio. Without it the plan is shown and nothing is sent.",
+    ),
     concurrency: int = typer.Option(5, "--concurrency", "-c", help="Max concurrent requests"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose logging"),
 ) -> None:
     """Exhaustive block scan: scan every number in target thousands blocks + neighbors via RoboKiller."""
     _setup_logging(verbose)
 
-    if not input_file.exists():
-        console.print(f"[red]Input file not found: {input_file}[/]")
-        raise typer.Exit(1)
-
-    raw_numbers = [line.strip() for line in input_file.read_text().splitlines() if line.strip()]
-    targets: list[dict] = []
-    for raw in raw_numbers:
-        # Scanning deliberately probes unassigned ranges, so a number only has
-        # to be structurally possible, not currently valid.
-        parsed = parse_phone(raw, strict=False)
-        if parsed is None:
-            console.print(f"[yellow]Skipping unparseable: {raw}[/]")
-            continue
-        e164, npa, nxx, xxxx = parsed
-        targets.append({"e164": e164, "npa": npa, "nxx": nxx, "xxxx": xxxx})
-
-    if not targets:
-        console.print("[yellow]No usable phone numbers found.[/]")
-        raise typer.Exit(0)
+    # Scanning deliberately probes unassigned ranges, so a number only has to be
+    # structurally possible, not currently valid.
+    targets = [target(e164) for e164 in _read_input(input_file, strict=False)]
 
     if output is None:
         ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
         output = Path(f"deep_scan_{ts}.json")
+    output = _check_writable(output)
 
     blocks_per_target = 3 if not no_neighbors else 1
     unique_blocks = len(set(
@@ -1664,6 +1727,14 @@ def deep_scan(
     console.print()
     console.print(f"[yellow]Rate limiting: {cfg.rate_limits.robokiller_interval}s per RoboKiller request.[/]")
     console.print()
+    if not allow_network:
+        console.print(
+            f"Nothing has been sent. Running this sends about {est_numbers:,} full phone "
+            "numbers to RoboKiller"
+            + ("" if no_twilio else ", and the ones it has reports on to Twilio, which charges")
+            + ". Add --allow-network to go ahead."
+        )
+        raise typer.Exit(1)
 
     with Progress(
         SpinnerColumn(),

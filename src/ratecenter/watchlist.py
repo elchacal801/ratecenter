@@ -14,19 +14,19 @@ used.
 
 from __future__ import annotations
 
-import csv
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ratecenter.inputs import NUMBER_HEADINGS, InputError, heading, read_text, table_rows
 from ratecenter.models import PhoneEnrichment
 
 logger = logging.getLogger(__name__)
 
 # Column in the file -> field on the match. The first name is the documented one.
 _COLUMNS = {
-    "number": ("number", "phone", "phone_number", "e164"),
+    "number": NUMBER_HEADINGS,
     "label": ("label", "name", "tag"),
     "source": ("source",),
     "confidence": ("confidence",),
@@ -97,16 +97,13 @@ def load(path: Path) -> Watchlist:
 
     path = Path(path).expanduser()
     try:
-        text = path.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise WatchlistError(f"Could not read the watchlist {path}: {exc}") from None
-
-    rows = [(n, row) for n, row in enumerate(csv.reader(text.splitlines()), 1)
-            if any(cell.strip() for cell in row) and not row[0].lstrip().startswith("#")]
+        rows = table_rows(read_text(path))
+    except InputError as exc:
+        raise WatchlistError(f"Could not use the watchlist: {exc}") from None
     if not rows:
         raise WatchlistError(f"The watchlist {path} is empty.")
 
-    header = [cell.strip().lower() for cell in rows[0][1]]
+    header = [heading(cell) for cell in rows[0][1]]
     positions = {
         field: next((header.index(name) for name in names if name in header), None)
         for field, names in _COLUMNS.items()

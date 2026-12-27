@@ -20,7 +20,6 @@ a generic failure — an analyst needs to see "not entitled for CA" rather than
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
 
 import httpx
 
@@ -99,22 +98,16 @@ async def _request(
 async def lookup(
     client: httpx.AsyncClient,
     e164: str,
-    *,
-    skip_packages: Sequence[str] = (),
 ) -> dict:
-    """Fetch Twilio Lookup v2 for a phone number. Returns parsed dict.
-
-    `skip_packages` drops packages the caller has already satisfied elsewhere —
-    a freecnam hit means caller_name is $0.01 that does not need spending.
-    """
+    """Fetch Twilio Lookup v2 for a phone number. Returns parsed dict."""
     cfg = get_config().sources.twilio
     if not cfg.is_available():
         return {"_skipped": True, "_reason": "no credentials"}
 
     auth = (cfg.account_sid, cfg.auth_token)
-    requested = [p for p in cfg.packages if p not in set(skip_packages)]
+    requested = list(cfg.packages)
     if not requested:
-        return {"_skipped": True, "_reason": "all packages already satisfied"}
+        return {"_skipped": True, "_reason": "no Twilio packages configured"}
 
     region = region_of(e164)
     data, code = await _request(client, e164, requested, auth)

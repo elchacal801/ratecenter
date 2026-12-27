@@ -1,4 +1,4 @@
-"""Telnyx LRN, freecnam, and the selective verification flow."""
+"""Telnyx LRN, and the selective verification flow."""
 
 import json
 
@@ -7,7 +7,7 @@ import pytest
 import respx
 
 from ratecenter.config import Config, set_config
-from ratecenter.sources import freecnam, telnyx
+from ratecenter.sources import telnyx
 from ratecenter.verify import (
     load_candidates,
     project_cost,
@@ -39,8 +39,6 @@ TELNYX_RESPONSE = {
 def fast_config():
     cfg = Config()
     cfg.rate_limits.default_interval = 0.0
-    cfg.rate_limits.freecnam_interval = 0.0
-    cfg.sources.freecnam.min_interval = 0.0
     cfg.sources.telnyx.api_key = "KEY123"
     set_config(cfg)
     yield cfg
@@ -123,79 +121,6 @@ class TestTelnyx:
             result = await telnyx.lookup(client, "+12252240001")
         assert result["_failed"] is True
         assert "Invalid API key" in result["_reason"]
-
-
-class TestFreecnam:
-    @respx.mock
-    async def test_returns_the_cnam_string(self, tmp_cache):
-        respx.get(url__startswith="https://freecnam.org/dip").mock(
-            return_value=httpx.Response(200, text="ACME PLUMBING")
-        )
-        async with httpx.AsyncClient() as client:
-            result = await freecnam.lookup(client, tmp_cache, "+12252240001")
-        assert result["cnam"] == "ACME PLUMBING"
-
-    @respx.mock
-    async def test_strips_the_plus_from_the_query(self, tmp_cache):
-        route = respx.get(url__startswith="https://freecnam.org/dip").mock(
-            return_value=httpx.Response(200, text="ACME")
-        )
-        async with httpx.AsyncClient() as client:
-            await freecnam.lookup(client, tmp_cache, "+12252240001")
-        assert route.calls[0].request.url.params["q"] == "12252240001"
-
-    @respx.mock
-    async def test_rejects_anything_longer_than_a_cnam_field(self, tmp_cache):
-        respx.get(url__startswith="https://freecnam.org/dip").mock(
-            return_value=httpx.Response(200, text="<html>rate limit exceeded</html>")
-        )
-        async with httpx.AsyncClient() as client:
-            result = await freecnam.lookup(client, tmp_cache, "+12252240001")
-        assert result["cnam"] is None
-
-    @pytest.mark.parametrize("body", ["", "UNKNOWN", "not found", "n/a"])
-    @respx.mock
-    async def test_empty_sentinels_are_none(self, tmp_cache, body):
-        respx.get(url__startswith="https://freecnam.org/dip").mock(
-            return_value=httpx.Response(200, text=body)
-        )
-        async with httpx.AsyncClient() as client:
-            result = await freecnam.lookup(client, tmp_cache, "+12252240001")
-        assert result["cnam"] is None
-
-    @respx.mock
-    async def test_outage_is_a_skip_not_a_failure(self, tmp_cache):
-        respx.get(url__startswith="https://freecnam.org/dip").mock(
-            return_value=httpx.Response(503, text="down")
-        )
-        async with httpx.AsyncClient() as client:
-            result = await freecnam.lookup(client, tmp_cache, "+12252240001")
-        assert result["_skipped"] is True
-        assert "_failed" not in result
-
-    @respx.mock
-    async def test_response_is_cached(self, tmp_cache):
-        route = respx.get(url__startswith="https://freecnam.org/dip").mock(
-            return_value=httpx.Response(200, text="ACME")
-        )
-        async with httpx.AsyncClient() as client:
-            await freecnam.lookup(client, tmp_cache, "+12252240001")
-            await freecnam.lookup(client, tmp_cache, "+12252240001")
-        assert route.call_count == 1
-
-    async def test_disabled_in_config(self, tmp_cache, fast_config):
-        fast_config.sources.freecnam.enabled = False
-        set_config(fast_config)
-        async with httpx.AsyncClient() as client:
-            result = await freecnam.lookup(client, tmp_cache, "+12252240001")
-        assert result["_skipped"] is True
-
-    def test_rate_limited_more_conservatively_than_other_sources(self, fast_config):
-        from ratecenter.http_client import _get_interval
-
-        cfg = Config()
-        set_config(cfg)
-        assert _get_interval("freecnam.org") > _get_interval("example.com")
 
 
 def _scored(e164: str, fraud: str, synth: str, evaluated: int = 5) -> dict:

@@ -180,6 +180,12 @@ class TestFraudScorer:
         result = score_fraud(make_record(), caller_id_only=True)
         assert "spoofing_indicator" in signals(result)
 
+    def test_being_imitated_is_not_enough_to_be_accused(self):
+        # A toll-free number: nothing else about it can be checked.
+        result = score_fraud(make_record(npa="877"), caller_id_only=True)
+        assert signals(result) == {"spoofing_indicator"}
+        assert result.band == "low"
+
     def test_number_seen_as_callback_is_not_flagged_as_spoofed(self):
         result = score_fraud(make_record(), caller_id_only=False)
         assert "spoofing_indicator" not in signals(result)
@@ -194,6 +200,75 @@ class TestFraudScorer:
         result = score_fraud(record, block_complaint_density=0.0, caller_id_only=False)
         assert result.score == 0
         assert result.band == "low"
+
+
+class TestComplaintsAreEnoughByThemselves:
+    """A clean carrier must not talk down what people say about the number."""
+
+    CLEAN = {
+        "provider_foreign": False, "provider_enforcement": False, "provider_reinstated": False,
+        "ftc_window_start": "2026-12-14", "ftc_window_end": "2026-12-25",
+    }
+
+    def score(self, count, first="2026-12-14", last="2026-12-25", **kw):
+        return score_fraud(
+            make_record(
+                **self.CLEAN, ftc_complaint_count=count, ftc_first_complaint=first,
+                ftc_last_complaint=last, **kw,
+            ),
+            block_complaint_density=0.001,
+        )
+
+    @pytest.mark.parametrize("count, band", [
+        (1, "low"), (2, "low"), (3, "medium"), (12, "medium"), (24, "high"), (487, "high"),
+    ])
+    def test_the_band_follows_the_rate(self, count, band):
+        result = self.score(count)
+        assert result.band == band
+        assert (result.floor is None) == (count < 3)
+
+    def test_it_says_why_and_that_a_caller_id_can_be_faked(self):
+        said = self.score(487).as_dict()["floor_reason"]
+        assert "487 FTC complaints between 2026-12-14 and 2026-12-25" in said
+        assert "faked" in said
+
+    def test_one_complaint_is_not_thirty_a_month(self):
+        result = self.score(1, last="2026-12-14")
+        assert result.score < 10
+
+    def test_the_same_number_over_a_year_is_not_a_campaign(self):
+        assert self.score(12, first="2026-01-01").floor is None
+
+    @pytest.mark.parametrize("recent, band", [(9, "low"), (10, "medium"), (25, "high")])
+    def test_a_year_of_fcc_complaints_counts_too(self, recent, band):
+        result = self.score(0, first=None, last=None, fcc_complaint_recent=recent)
+        assert result.band == band
+
+    def test_old_fcc_complaints_do_not(self):
+        # Somebody else may well have had the number in 2016.
+        result = self.score(
+            0, first=None, last=None, fcc_complaint_count=400, fcc_complaint_recent=0
+        )
+        assert result.floor is None
+
+    def test_a_subject_nobody_chose_is_not_agreement(self):
+        assert "subject_concentration" not in signals(
+            self.score(4, ftc_subjects=["Other", "Other", "No Subject Provided", "Other"])
+        )
+        assert "subject_concentration" not in signals(
+            self.score(2, ftc_subjects=["Warranties", "Warranties"])
+        )
+        assert "subject_concentration" in signals(
+            self.score(4, ftc_subjects=["Warranties", "Warranties", "Warranties", "Other"])
+        )
+
+
+class TestTollFree:
+    def test_its_neighbours_belong_to_somebody_else(self):
+        record = make_record(e164="+18007721213", npa="800", nxx="772", block="1")
+        result = score_fraud(record, block_complaint_density=0.043)
+        assert "block_complaint_density" not in signals(result)
+        assert "block_complaint_density" in missing_signals(result)
 
 
 class TestWholesalerInTheFraudScore:
@@ -333,6 +408,16 @@ class TestGeography:
     def test_unresolvable_place_stays_unresolved(self):
         assert parse_claimed_location("somewhere nice").is_resolved is False
 
+    def test_a_canadian_province_is_a_place(self):
+        claimed = parse_claimed_location("Toronto, ON")
+        assert claimed.state == "ON"
+        here = make_record(e164="+14162010001", npa="416", nxx="201", rate_center_state="ON")
+        away = make_record(e164="+16042010001", npa="604", nxx="201", rate_center_state="BC")
+        assert "state_mismatch" not in signals(
+            score_synthetic_identity(here, claimed_location=claimed))
+        assert "state_mismatch" in signals(
+            score_synthetic_identity(away, claimed_location=claimed))
+
     def test_zip_without_gazetteer_is_unresolved(self):
         location = parse_claimed_location("80202")
         assert location.zip_code == "80202"
@@ -381,7 +466,7 @@ class TestGeography:
         note = next(
             m for m in result.missing_inputs if m.startswith("geographic_inconsistency")
         )
-        assert "LocalCallingGuide" in note
+        assert "import-coords" in note
 
     def test_no_claimed_location_reports_both_geo_signals_missing(self):
         result = score_synthetic_identity(make_record(rate_center_coords=(1.0, 2.0)))
@@ -478,8 +563,28 @@ class TestWarehouseBackedSignals:
         missing = {m.split(":", 1)[0] for m in fraud["missing_inputs"]}
 
         assert "block_complaint_density" in fired
-        assert "spoofing_indicator" in fired
         assert "block_complaint_density" not in missing
+
+    def test_it_takes_three_complaints_to_say_none_gives_a_callback(self, loaded_warehouse):
+        [row] = loaded_warehouse.query(
+            "SELECT caller_npa AS a, caller_nxx AS b, caller_id_number AS n FROM fcc_complaints "
+            "WHERE caller_id_number NOT IN (SELECT advertiser_number FROM fcc_complaints "
+            "WHERE advertiser_number IS NOT NULL) AND caller_npa IS NOT NULL LIMIT 1"
+        )
+        record = make_record(e164="+1" + row["n"], npa=row["a"], nxx=row["b"])
+
+        def fired():
+            fraud = score_record(record, warehouse=loaded_warehouse)["fraud_score"]
+            return "spoofing_indicator" in {c["signal"] for c in fraud["contributions"]}
+
+        assert not fired()
+        for _ in range(2):
+            loaded_warehouse.con.execute(
+                "INSERT INTO fcc_complaints SELECT * REPLACE (ticket_id || 'x' AS "
+                "ticket_id) FROM fcc_complaints WHERE caller_id_number = ? LIMIT 1",
+                [row["n"]],
+            )
+        assert fired()
 
     def test_number_advertised_as_a_callback_is_not_spoofing(self, loaded_warehouse):
         profile = loaded_warehouse.complaint_profile("225", "224", "0777")

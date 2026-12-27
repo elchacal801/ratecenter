@@ -60,7 +60,7 @@ class TestWarehouseFirstPrefixLookup:
         )
         async with httpx.AsyncClient() as client:
             result = await localcallingguide.lookup(
-                client, tmp_cache, "999", "999", warehouse=loaded_warehouse
+                client, tmp_cache, "999", "999", warehouse=loaded_warehouse, allow_network=True
             )
 
         assert route.called
@@ -73,15 +73,10 @@ class TestWarehouseFirstPrefixLookup:
     ):
         async with httpx.AsyncClient() as client:
             result = await localcallingguide.lookup(
-                client,
-                tmp_cache,
-                "999",
-                "999",
-                warehouse=loaded_warehouse,
-                allow_network=False,
+                client, tmp_cache, "999", "999", warehouse=loaded_warehouse
             )
-        assert result["_failed"] is True
-        assert result["_reason"] == "offline"
+        assert result["_skipped"] is True
+        assert "not looked up online" in result["_reason"]
 
     @respx.mock
     async def test_telcodata_served_from_warehouse(self, loaded_warehouse, tmp_cache):
@@ -101,14 +96,15 @@ class TestWarehouseFirstPrefixLookup:
         # FRN only comes from the scrape.
         assert first["frn"] is None
 
-    async def test_no_warehouse_keeps_original_signature_working(self, tmp_cache):
-        """The enricher calls these positionally; that must keep working."""
+    async def test_it_works_without_a_warehouse_once_allowed(self, tmp_cache):
         with respx.mock:
             respx.get(url__startswith="https://localcallingguide.com").mock(
                 return_value=httpx.Response(200, text=LCG_XML)
             )
             async with httpx.AsyncClient() as client:
-                result = await localcallingguide.lookup(client, tmp_cache, "225", "224")
+                result = await localcallingguide.lookup(
+                    client, tmp_cache, "225", "224", allow_network=True
+                )
         assert result["rate_center"] == "NOWHERE"
 
 

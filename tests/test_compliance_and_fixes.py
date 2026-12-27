@@ -9,6 +9,7 @@ import respx
 from ratecenter.analysis import scan_thousands_block
 from ratecenter.config import Config, ScoringConfig, set_config
 from ratecenter.enricher import enrich_batch
+from ratecenter.exceptions import WarehouseUnavailable
 from ratecenter.models import PhoneEnrichment
 from ratecenter.scoring import score_fraud
 
@@ -21,8 +22,6 @@ LCG_XML = """<?xml version="1.0"?>
 def fast_config():
     cfg = Config()
     cfg.rate_limits.default_interval = 0.0
-    cfg.rate_limits.freecnam_interval = 0.0
-    cfg.sources.freecnam.min_interval = 0.0
     set_config(cfg)
     yield cfg
     set_config(Config())
@@ -60,6 +59,7 @@ class TestDisclosureLog:
             enable_scrape=False,
             enabled_sources={"phonenumbers", "localcallingguide"},
             warehouse=loaded_warehouse,
+            prefix_network=True,
         )
         disclosures = results[0].disclosures
         assert [d.party for d in disclosures] == ["localcallingguide"]
@@ -97,19 +97,18 @@ class TestDisclosureLog:
     async def test_disclosures_serialize_into_the_output_record(
         self, loaded_warehouse, tmp_cache
     ):
-        respx.get(url__startswith="https://freecnam.org").mock(
-            return_value=httpx.Response(200, text="ACME")
+        respx.get(url__startswith="https://localcallingguide.com").mock(
+            return_value=httpx.Response(200, text=LCG_XML)
         )
         results = await enrich_batch(
-            ["+12252240001"],
+            ["+12128675309"],
             tmp_cache,
-            enable_twilio=False,
-            enable_scrape=False,
-            enabled_sources={"phonenumbers", "freecnam"},
+            enabled_sources={"phonenumbers", "localcallingguide"},
             warehouse=loaded_warehouse,
+            prefix_network=True,
         )
         record = results[0].model_dump(mode="json")
-        assert record["disclosures"][0]["party"] == "freecnam"
+        assert record["disclosures"][0]["party"] == "localcallingguide"
         assert record["disclosures"][0]["at"]
 
 
@@ -173,7 +172,8 @@ class TestScanCoverage:
     async def test_blocked_scan_reports_partial_coverage(self):
         ok = httpx.Response(200, text="<html></html>")
         blocked = httpx.Response(429, text="rate limited")
-        respx.get(url__startswith="https://lookup.robokiller.com").mock(
+        respx.get("https://lookup.robokiller.com/robots.txt").respond(200, text="")
+        respx.get(url__startswith="https://lookup.robokiller.com/p/").mock(
             side_effect=[ok, blocked, ok, ok]
         )
         async with httpx.AsyncClient() as client:
@@ -344,11 +344,11 @@ class TestOfflineByDefault:
         # These need no API key, so nothing else would have stopped them.
         from ratecenter.enricher import DISCLOSING_SOURCES
 
-        assert {"robokiller", "web_search", "freecnam"} <= DISCLOSING_SOURCES
+        assert {"robokiller", "web_search"} <= DISCLOSING_SOURCES
 
     def test_prefix_only_sources_stay_on(self):
-        # NPA-NXX is shared with up to ten thousand subscribers, so it is not
-        # the subject's identifier and does not need an opt-in.
+        # On, and answered from the warehouse. Asking online about a prefix it
+        # does not hold is `prefix_network`, and that is off.
         from ratecenter.enricher import DEFAULT_SOURCES, PREFIX_ONLY_SOURCES
 
         assert PREFIX_ONLY_SOURCES <= DEFAULT_SOURCES
@@ -365,21 +365,114 @@ class TestOfflineByDefault:
         assert set(ALL_SOURCES) == DISCLOSING_SOURCES | PREFIX_ONLY_SOURCES | local
 
     @respx.mock
-    async def test_a_default_run_discloses_nothing(self, tmp_cache, tmp_path):
-        from ratecenter.enricher import DEFAULT_SOURCES
+    async def test_a_default_run_sends_nothing(self, loaded_warehouse, tmp_cache):
+        """Called with numbers and a cache and nothing else.
 
-        # Any outbound call to a disclosing host would fail the mock, but the
-        # disclosure log is the actual assertion: it must stay empty.
-        results = await enrich_batch(
-            ["+12128675309"],
-            tmp_cache,
-            enabled_sources=set(DEFAULT_SOURCES),
-            use_warehouse=False,
-            enable_scrape=False,
+        respx has no routes, so any request at all is an error. The numbers are
+        a prefix the database holds, one it does not, and a toll-free one.
+        """
+        records = await enrich_batch(
+            ["+12252240001", "+12128675309", "+18008291040"], tmp_cache,
+            warehouse=loaded_warehouse,
         )
-        assert results
-        for record in results:
-            assert [d for d in record.disclosures if d.identifier_type == "e164"] == []
+        assert [r.disclosures for r in records] == [[], [], []]
+        assert not respx.calls
+        assert not any(r.sources_failed for r in records)
+        assert "not looked up online" in records[1].sources_skipped["localcallingguide"]
+        assert "toll-free" in records[2].sources_skipped["telcodata"]
+
+    @respx.mock
+    async def test_naming_no_sources_is_not_naming_them_all(self, loaded_warehouse, tmp_cache):
+        [record] = await enrich_batch(
+            ["+12128675309"], tmp_cache, warehouse=loaded_warehouse, enabled_sources=set(),
+            prefix_network=True,
+        )
+        assert record.sources_consulted == []
+        assert not respx.calls
+
+    async def test_nothing_to_answer_from_is_an_error_and_not_an_empty_record(self, tmp_cache):
+        with pytest.raises(WarehouseUnavailable, match="sync --prebuilt"):
+            await enrich_batch(["+12128675309"], tmp_cache)
+
+
+class TestPrefixLookupsOnline:
+    """Six digits of ten is still something about the subject."""
+
+    ONLINE = {"phonenumbers", "localcallingguide", "telcodata"}
+
+    async def ask(self, warehouse, cache, *numbers, sources=None):
+        return await enrich_batch(
+            list(numbers), cache, warehouse=warehouse,
+            enabled_sources=sources or self.ONLINE, prefix_network=True,
+        )
+
+    @respx.mock
+    async def test_a_request_that_fails_is_on_the_record(self, loaded_warehouse, tmp_cache):
+        respx.get(url__startswith="https://localcallingguide.com").mock(
+            return_value=httpx.Response(404)
+        )
+        respx.get("https://www.telcodata.us/robots.txt").respond(200, text="")
+        respx.get(url__startswith="https://www.telcodata.us/search").mock(
+            return_value=httpx.Response(200, text="<html></html>")
+        )
+        [record] = await self.ask(loaded_warehouse, tmp_cache, "+12128675309")
+        assert "localcallingguide" in record.sources_failed
+        assert {(d.party, d.identifier) for d in record.disclosures} == {
+            ("localcallingguide", "212-867"), ("telcodata", "212-867"),
+        }
+
+    @respx.mock
+    async def test_one_stopped_by_robots_txt_never_went_out(self, loaded_warehouse, tmp_cache):
+        respx.get("https://www.telcodata.us/robots.txt").respond(
+            200, text="User-agent: *\nDisallow: /search"
+        )
+        [record] = await self.ask(
+            loaded_warehouse, tmp_cache, "+12128675309", sources={"telcodata"}
+        )
+        assert record.disclosures == []
+
+    @respx.mock
+    async def test_only_the_site_that_was_named_is_asked(self, loaded_warehouse, tmp_cache):
+        respx.get(url__startswith="https://localcallingguide.com").respond(200, text=LCG_XML)
+        [record] = await self.ask(
+            loaded_warehouse, tmp_cache, "+12128675309", sources={"localcallingguide"}
+        )
+        assert [d.party for d in record.disclosures] == ["localcallingguide"]
+
+    @respx.mock
+    async def test_every_number_sharing_the_prefix_carries_it(self, loaded_warehouse, tmp_cache):
+        route = respx.get(url__startswith="https://localcallingguide.com").respond(
+            200, text=LCG_XML
+        )
+        records = await self.ask(
+            loaded_warehouse, tmp_cache, "+12128675309", "+12128675310",
+            sources={"localcallingguide"},
+        )
+        assert route.call_count == 1
+        assert all(len(r.disclosures) == 1 for r in records)
+        [again] = await self.ask(
+            loaded_warehouse, tmp_cache, "+12128675309", sources={"localcallingguide"}
+        )
+        assert route.call_count == 1
+        assert "cache" in again.disclosures[0].purpose
+
+    @respx.mock
+    async def test_toll_free_numbers_are_never_asked_about(self, loaded_warehouse, tmp_cache):
+        [record] = await self.ask(loaded_warehouse, tmp_cache, "+18008291040")
+        assert record.disclosures == []
+        assert not respx.calls
+
+    @respx.mock
+    async def test_a_prefix_with_no_block_detail_is_not_asked_about(
+        self, loaded_warehouse, tmp_cache
+    ):
+        # Three US prefixes in ten are not pooled: the database holds the
+        # carrier, and has no blocks because there are none.
+        loaded_warehouse.con.execute("DELETE FROM blocks WHERE npa = '225' AND nxx = '224'")
+        assert loaded_warehouse.lookup_prefix("225", "224")["blocks"] == []
+        [record] = await self.ask(loaded_warehouse, tmp_cache, "+12252240001")
+        assert record.block_carrier
+        assert record.disclosures == []
 
 
 class TestDisclosedCostIsWhatWasSpent:

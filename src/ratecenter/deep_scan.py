@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 
 from ratecenter.http_client import create_client
+from ratecenter.models import Disclosure
 from ratecenter.sources import robokiller, twilio_lookup
 
 logger = logging.getLogger(__name__)
@@ -117,7 +118,15 @@ async def run_deep_scan(
             "anonyome_hits": [],
             "other_carrier_hits": [],
             "summary": {},
+            "disclosures": [],
         }
+
+        def disclose(party: str, identifier: str, kind: str, purpose: str) -> None:
+            entry = Disclosure(
+                party=party, identifier=identifier, identifier_type=kind,
+                at=datetime.now(UTC), purpose=purpose,
+            )
+            report["disclosures"].append(entry.model_dump(mode="json"))
 
         # Determine blocks to scan
         blocks_to_scan: list[tuple[str, str, str]] = []  # (npa, nxx, block_digit)
@@ -142,6 +151,8 @@ async def run_deep_scan(
         all_hits: list[dict] = []
         for i, (npa, nxx, bd) in enumerate(blocks_to_scan):
             progress(f"[{i+1}/{len(blocks_to_scan)}] Scanning {npa}-{nxx}-{bd}XXX...")
+            disclose("robokiller", f"{npa}-{nxx}-{bd}", "thousands_block",
+                     "reputation of every number in the block")
             hits = await scan_block_exhaustive(client, npa, nxx, bd, sem)
             progress(f"  -> {len(hits)} negative numbers found")
 
@@ -168,6 +179,9 @@ async def run_deep_scan(
         # Twilio verification
         if twilio_verify and all_hits:
             progress(f"Running Twilio Lookup on {len(all_hits)} negative numbers...")
+            if twilio_lookup.is_available():
+                for hit in all_hits:
+                    disclose("twilio", hit["e164"], "e164", "current carrier and line type")
             all_hits = await twilio_verify_hits(client, all_hits, sem)
 
             anonyome = [h for h in all_hits if "anonyome" in (h.get("current_carrier") or "").lower()]

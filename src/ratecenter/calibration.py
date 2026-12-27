@@ -340,15 +340,18 @@ def _rescore(
     """A record's score under other weights, reusing each signal's scale."""
     missing = {m.split(":", 1)[0] for m in result.get("missing_inputs", [])}
     available = sum(w for name, w in suggested.items() if name not in missing)
+    # What the complaints alone support does not depend on any weight.
+    floor = float(result.get("floor") or 0.0)
     if available <= 0:
-        return 0.0
+        return floor
     earned = 0.0
     for c in result.get("contributions", []):
         was = current.get(c["signal"], 0.0)
         if was > 0:
             earned += suggested.get(c["signal"], 0.0) * min(1.0, c["weight"] / was)
     fired = (c["signal"] for c in result.get("contributions", []))
-    return cap_supporting(min(100.0, 100.0 * earned / available), fired, supporting, low)
+    score = cap_supporting(min(100.0, 100.0 * earned / available), fired, supporting, low)
+    return max(score, floor)
 
 
 def auc(truth: list[bool], scores: list[float]) -> float | None:

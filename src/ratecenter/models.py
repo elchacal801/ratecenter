@@ -22,7 +22,7 @@ class Disclosure(BaseModel):
 
     party: str
     identifier: str
-    identifier_type: str  # "e164" | "npa_nxx"
+    identifier_type: str  # "e164" | "npa_nxx" | "thousands_block"
     at: datetime
     purpose: str | None = None
     cost_usd: float | None = None
@@ -142,11 +142,27 @@ class PhoneEnrichment(BaseModel):
     ftc_window_start: str | None = None
     ftc_window_end: str | None = None
 
+    # FCC unwanted-call complaints naming this number as the caller. The corpus
+    # goes back to 2014, so the count over the last 365 days is given beside
+    # the whole, and `fcc_complaints_as_of` is the day both end on. A caller ID
+    # can be faked: a complaint names the number shown, not whoever called.
+    fcc_complaint_count: int | None = None
+    fcc_complaint_recent: int | None = None
+    fcc_last_complaint: str | None = None
+    fcc_complaints_as_of: str | None = None
+    # How many numbers in the same thousands block are complained about, this
+    # one included, and how many complaints give this one as the callback.
+    fcc_complaint_block_numbers: int | None = None
+    fcc_callback_count: int | None = None
+
     # On a published list of numbers that show incoming texts to anyone. None
     # means the list was not synced. The day is when a site last showed it: an
     # old one describes whoever held the number before.
     disposable_listed: bool | None = None
     disposable_last_seen: str | None = None
+    # How many numbers in the same thousands block are on that list. A block
+    # full of them says who rents from it, and nothing certain about this one.
+    disposable_in_block: int | None = None
 
     # Matches in the watchlist the operator supplied, and entries for other
     # numbers in the same thousands block. Reported, never scored.
@@ -215,7 +231,7 @@ class PhoneEnrichment(BaseModel):
     sources_consulted: list[str] = []
     sources_failed: list[str] = []
     # Sources that declined for a known, explainable reason (a Canadian number
-    # without NPAC approval, a disabled community service). Distinct from a
+    # without NPAC approval, a prefix nobody agreed to look up online). Distinct from a
     # failure: the analyst needs to see why, not just that it is absent.
     sources_skipped: dict[str, str] = {}
     # Every identifier that left the box, to whom, and when.

@@ -306,6 +306,8 @@ worse than the gap recorded here. The per-number FTC lookup never worked: the
 API accepts a `phone_number` parameter and ignores it, so every lookup
 reported a page of unrelated complaints as the subject's count. `ftc_complaints`
 pulls the corpus by date into the warehouse and the count is a local join.
+The API also returns nearly every complaint twice under two ids, so records are
+compared by content and kept once.
 
 The daily CSV files remain unread. `www.ftc.gov` refuses automated clients the
 way `www.fcc.gov` does, so the API -- 50 complaints a request -- is the only
@@ -350,9 +352,10 @@ number today, plus a ported flag and the current SPID. Porting away from the
 original block assignee is the discrepancy the warehouse cannot see on its own,
 and this is the cheapest paid tier in the stack.
 
-`freecnam.py` adds a free community CNAM dip, tried before any paid CNAM. A hit
-drops `caller_name` from the Twilio request, saving ~$0.01 per number. It is
-rate limited harder than anything else and never fails an enrichment.
+A free community caller-name source, freecnam.org, was here until 0.5.0. By
+December 2026 it answered every request with `402 Payment Required`, so all it
+did was send numbers to a site that no longer replied. It was removed, and
+caller name comes from Twilio only.
 
 ## 8. Code-level findings from the review — closed
 

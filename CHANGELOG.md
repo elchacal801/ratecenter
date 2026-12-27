@@ -18,7 +18,71 @@ this file says when it does.
   - The `phonenum-osint` command is still installed.
   - Python imports change from `phonenum_osint` to `ratecenter`.
 
+### Nothing is sent unless you ask
+
+0.4.0 kept the subject's full number at home by default, and still sent things
+that a reader of the documentation would not expect. These all change what a
+command or a library call does:
+
+- **A bare `enrich` sends nothing at all.** It used to send the first six digits
+  to LocalCallingGuide or Telcodata for a prefix the database did not hold, and
+  to Telcodata for the three US prefixes in ten that it does hold but that have
+  no block detail to find. Add `--allow-prefix-lookups` to allow it, or name the
+  source. Toll-free prefixes are never sent.
+- **`enrich_batch()` called without `enabled_sources` uses the sources that send
+  nothing.** It used every source, including the ones that transmit the full
+  number, and so did an empty set. `prefix_network` is now off unless passed.
+- **No database means stop.** `investigate` went online by itself when the
+  database was missing or damaged, and sent twenty numbers from each target's
+  block to RoboKiller. It now needs `--allow-network`, and lists what it sent.
+  `enrich` produced empty records that looked like clean ones.
+- **`deep-scan` needs `--allow-network`.** Without it, it shows the plan.
+- **Prefix requests that failed or found nothing are in the disclosure log.**
+- The lines printed before a run say what will be sent and to whom. They used
+  to say "Twilio: enabled" and "Scraping: enabled" on a run that did neither.
+- **freecnam is removed.** The site answers `402 Payment Required`. A config
+  file that still has `[sources.freecnam]` loads as before.
+
 ### Fixed
+
+- **Every FTC complaint was counted twice.** The API returns nearly every
+  complaint two times, under two ids. Each is now kept once, by content. A
+  database from an earlier build is read correctly as it is, and loses the
+  repeats the next time it is written to or installed with `--prebuilt`.
+  Schema 12.
+- **A heavily reported number could score "low".** The score is divided by every
+  signal checked, so a carrier with a clean record outweighed any number of
+  complaints. Enough complaints about the number itself now put it in a band on
+  their own, with the reason in `floor_reason`. The thresholds are in
+  `config.toml`.
+- **One complaint was read as thirty a month**, because the rate was taken over
+  the single day it arrived on. It is now taken over at least two weeks.
+- **The spoofing signal fired on one complaint**, which put one hospital in a
+  hundred in the medium band. It takes three, and by itself it no longer reaches
+  a band, since the number's owner is often the one being imitated. Agreement on a subject also takes
+  three complaints, and "Other" is not a subject. Toll-free numbers are no
+  longer scored on their neighbours, which belong to other companies.
+- **`investigate` ignored FTC complaints** and could disagree with `enrich` about
+  the same number. Both now score alike.
+- **`investigate` listed the same findings in a different order each run**, as
+  did ties between two filings under one name. Two runs now match exactly.
+- **An extension made a number unreadable.** `202-456-1414 x12` was dropped.
+- **A spreadsheet, UTF-16 file or damaged database ended in a traceback**, and a
+  damaged database was reported as an empty one. Each now says what is wrong
+  and what to do. So does an output path that cannot be written, before any
+  work is done.
+- **Running `enrich` twice to one JSONL file doubled its rows.** The file is now
+  started afresh, as the other formats always were.
+- **Text in a CSV can no longer run as a spreadsheet formula.** A carrier name or
+  watchlist label beginning with `=`, `+`, `-` or `@` is written with a leading
+  apostrophe. Phone numbers and coordinates are unchanged.
+- `graph` no longer links a number to itself as its own callback.
+- **`enrich` is about nine times faster**: 5,000 numbers in about a minute.
+  `investigate` takes about half a minute for the same list.
+- A legal name shared by several registered companies is matched to the one with
+  the newest Form 499 filing. It could be a company that closed years ago.
+- The setting `prefer_local` is gone, as nothing used it. A config file that has
+  it still loads.
 
 - **The FTC complaint count was wrong for every number.** The FTC API accepts
   a `phone_number` parameter and ignores it, returning the newest complaints
@@ -117,6 +181,16 @@ this file says when it does.
 
 ### Added
 
+- **FCC complaints are on the `enrich` record**: `fcc_complaint_count`,
+  `fcc_complaint_recent` (the past year), `fcc_last_complaint`,
+  `fcc_complaint_block_numbers`, `fcc_callback_count` and
+  `fcc_complaints_as_of`. Dates that cannot be right, such as the year 9999, are
+  left out.
+- `disposable_in_block`: how many numbers in the same thousand are on the
+  disposable list. Reported, not scored.
+- Input files can be a CSV with a `number` or `phone` column. Lines that cannot
+  be used are named, and repeats counted.
+- `--claimed-location` understands Canadian provinces and US territories.
 - **`fraud_score` counts a carrier that wholesales numbers to online services**
   (`voip_wholesaler`, weight 1.5), as `synthetic_identity_score` already did.
   About a quarter of US numbers qualify, so it cannot reach the medium band when
@@ -125,7 +199,7 @@ this file says when it does.
 - **`disposable_numbers`**: 37,000 US and Canadian numbers seen on sites that show
   incoming texts to anyone, part of a plain `sync`. The record gains
   `disposable_listed` and `disposable_last_seen`, and `synthetic_identity_score`
-  counts one seen in the last 12 months. The warehouse schema is now 11.
+  counts one seen in the last 12 months.
 - **`--watchlist`** for `enrich`, `investigate` and `mcp`: match against numbers you
   already know about. Local, never stored in the warehouse, reported and never
   scored. The record gains `watchlist_matches` and `watchlist_nearby`.
@@ -170,7 +244,7 @@ this file says when it does.
 ### Changed
 
 - `ftc_dnc` transmits nothing and now runs by default. Four sources run by
-  default; seven disclose an identifier and are opt-in.
+  default; six transmit the number and are opt-in.
 - A zero FTC complaint count is reported *unmeasured* in both scores until the
   corpus spans `scoring.complaint_window_min_days` (90).
 - The FTC key is sent in a header rather than the query string.

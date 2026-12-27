@@ -8,6 +8,7 @@ import httpx
 import pytest
 import respx
 
+from ratecenter import prebuilt
 from ratecenter.bulk import DEFAULT_DATASETS, Payload, ftc_complaints
 from ratecenter.enricher import DEFAULT_SOURCES, DISCLOSING_SOURCES, enrich_batch
 from ratecenter.exceptions import BulkFetchError, BulkSchemaError
@@ -15,14 +16,16 @@ from ratecenter.models import PhoneEnrichment
 from ratecenter.scoring import score_fraud, score_synthetic_identity
 from ratecenter.sources import ftc_dnc
 from ratecenter.sync import sync_datasets
+from ratecenter.warehouse import SCHEMA_VERSION, Warehouse
 
 FIXTURES = Path(__file__).parent / "fixtures" / "bulk"
 PAGE1 = json.loads((FIXTURES / "ftc_dnc_page1.json").read_text())
 PAGE2 = json.loads((FIXTURES / "ftc_dnc_page2.json").read_text())
 RECORDS = PAGE1["data"] + PAGE2["data"]
 
-# 835-252-8421 is complained about twice in the real pages the fixture is cut
-# from; 844589720284498 is what one complainant typed instead of a number.
+# 835-252-8421 is complained about once, and the API gives that complaint twice
+# under two ids, as it does nearly every other in the real pages these are cut
+# from. 844589720284498 is what one complainant typed instead of a number.
 REPEAT = "8352528421"
 WITH_NUMBER = next(r for r in RECORDS if r["attributes"]["company-phone-number"] == REPEAT)
 
@@ -50,7 +53,7 @@ class FakeApi:
         ids = range(self.days.get(date.fromisoformat(day), 0))[::-1][offset : offset + 50]
         return httpx.Response(200, json={"data": [
             WITH_NUMBER | {"id": f"{day}-{n}", "attributes": WITH_NUMBER["attributes"] | {
-                "created-date": f"{day} 09:00:00"}}
+                "created-date": f"{day} 10:{n // 60:02}:{n % 60:02}"}}
             for n in ids
         ]})
 
@@ -61,9 +64,33 @@ class TestLoad:
 
     def test_only_complaints_naming_a_number_are_stored(self, warehouse):
         result = ftc_complaints.load(warehouse, payload())
-        with_number = [r for r in RECORDS if len(r["attributes"]["company-phone-number"]) == 10]
+        with_number = {
+            json.dumps(r["attributes"] | {"seq": None}, sort_keys=True)
+            for r in RECORDS if len(r["attributes"]["company-phone-number"]) == 10
+        }
         assert result.row_count == len(with_number) == warehouse.table_count("ftc_complaints")
-        assert result.row_count < len(RECORDS)
+
+    def test_a_complaint_the_api_gives_twice_is_kept_once(self, warehouse):
+        given = [
+            r for r in RECORDS if r["attributes"]["company-phone-number"] == REPEAT
+        ]
+        assert len({r["id"] for r in given}) == 2
+        ftc_complaints.load(warehouse, payload(given))
+        assert warehouse.table_count("ftc_complaints") == 1
+
+    def test_the_second_copy_may_arrive_on_a_later_page(self, warehouse):
+        first, second = (
+            r for r in RECORDS if r["attributes"]["company-phone-number"] == REPEAT
+        )
+        ftc_complaints.load(warehouse, payload([first]))
+        ftc_complaints.load(warehouse, payload([second]))
+        assert warehouse.table_count("ftc_complaints") == 1
+
+    def test_two_people_reporting_one_number_are_two_complaints(self, warehouse):
+        other = WITH_NUMBER | {"id": "x", "attributes": WITH_NUMBER["attributes"] | {
+            "consumer-city": "Elsewhere"}}
+        ftc_complaints.load(warehouse, payload([WITH_NUMBER, other]))
+        assert warehouse.table_count("ftc_complaints") == 2
 
     def test_a_string_that_is_not_a_number_is_rejected_and_said_so(self, warehouse, caplog):
         with caplog.at_level("WARNING"):
@@ -132,7 +159,8 @@ class TestFetch:
         assert route.call_count == 2
         offsets = [c.request.url.params["offset"] for c in route.calls]
         assert offsets == ["0", "50"]
-        assert outcome.row_count == warehouse.table_count("ftc_complaints") > 50
+        # 59 records, all but one of which the API gives twice.
+        assert outcome.row_count == warehouse.table_count("ftc_complaints") > 25
 
     @respx.mock
     async def test_the_key_travels_in_a_header_and_never_in_the_url(self, warehouse, keyed):
@@ -385,9 +413,9 @@ class TestPerNumber:
 
     def test_a_number_is_counted_from_its_own_rows_only(self, corpus):
         result = ftc_dnc.lookup_local(corpus, "835", "252", "8421")
-        assert result["ftc_complaint_count"] == 2
+        assert result["ftc_complaint_count"] == 1
         assert result["ftc_first_complaint"] == "2026-11-17"
-        assert len(result["ftc_subjects"]) == 2
+        assert len(result["ftc_subjects"]) == 1
 
     def test_a_number_nobody_complained_about_is_zero_with_its_window(self, corpus):
         result = ftc_dnc.lookup_local(corpus, "212", "555", "0100")
@@ -406,7 +434,7 @@ class TestPerNumber:
                     enabled_sources={"phonenumbers", "ftc_dnc"},
                 )
             )[0]
-        assert record.ftc_complaint_count == 2
+        assert record.ftc_complaint_count == 1
         assert record.ftc_window_start == "2026-11-17"
         assert record.data_provenance["ftc_complaint_count"] == "warehouse:ftc_complaints"
         assert record.disclosures == []
@@ -423,6 +451,40 @@ class TestPerNumber:
             )[0]
         assert record.ftc_complaint_count is None
         assert "ftc_complaints" in record.sources_skipped["ftc_dnc"]
+
+
+class TestAWarehouseFromBeforeTheRepeatsWereFound:
+    """Schema 11 and earlier hold every complaint twice."""
+
+    @pytest.fixture
+    def old(self, corpus):
+        corpus.con.execute(
+            "INSERT INTO ftc_complaints SELECT * REPLACE (complaint_id || '-again' AS "
+            "complaint_id) FROM ftc_complaints"
+        )
+        corpus.con.execute("UPDATE warehouse_meta SET value = '11' WHERE key = 'schema_version'")
+        corpus.close()
+        return corpus.path
+
+    def test_opened_to_read_it_counts_each_once(self, old):
+        with Warehouse(old, read_only=True) as wh:
+            rows = wh.table_count("ftc_complaints")
+            assert wh.ftc_window()["complaints"] == rows / 2
+            assert wh.ftc_profile("835", "252", "8421")["complaints"] == 1
+
+    def test_opened_to_write_it_drops_the_repeats(self, old):
+        with Warehouse(old, read_only=True) as wh:
+            before = wh.table_count("ftc_complaints")
+        with Warehouse(old) as wh:
+            assert wh.table_count("ftc_complaints") == before / 2
+            assert wh.ftc_profile("835", "252", "8421")["complaints"] == 1
+
+    def test_a_download_is_migrated_before_it_is_used(self, old):
+        prebuilt._bring_up_to_date(old)
+        with Warehouse(old, read_only=True) as wh:
+            assert wh.ftc_window()["complaints"] == wh.table_count("ftc_complaints")
+            [version] = wh.query("SELECT value FROM warehouse_meta WHERE key = 'schema_version'")
+        assert int(version["value"]) == SCHEMA_VERSION
 
 
 class TestAZeroNeedsAWindow:

@@ -13,13 +13,16 @@ name bridge rather than the direct FRN join (see warehouse.resolve_provider).
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import date
 
 import httpx
 from bs4 import BeautifulSoup
 
 from ratecenter.cache import ResponseCache
-from ratecenter.http_client import fetch_with_robots_check
+from ratecenter.exceptions import WarehouseUnavailable
+from ratecenter.http_client import check_robots_txt, fetch
+from ratecenter.sources.localcallingguide import why_not_online
 
 logger = logging.getLogger(__name__)
 
@@ -70,14 +73,15 @@ def _normalize_type(raw: str) -> str | None:
 def lookup_local(warehouse, npa: str, nxx: str) -> list[dict] | None:
     """Return per-block records from the warehouse, or None if not covered."""
     prefix = warehouse.lookup_prefix(npa, nxx)
-    if prefix is not None and prefix.get("_table"):
-        # Covered, and there is no block detail to find: neither Canada nor
-        # the 5XX codes are pooled, so the code holder already on the record
-        # is the whole answer. None
-        # here would send a prefix the warehouse has answered out to a scrape.
-        return []
-    if prefix is None or not prefix.get("blocks"):
+    if prefix is None:
         return None
+    if not prefix.get("blocks"):
+        # Covered, and there is no block detail to find: the prefix is not
+        # pooled, so the code holder already on the record is the whole
+        # answer. That is all of Canada, the 5XX codes, and three US prefixes
+        # in ten. None here would send a prefix the warehouse has answered out
+        # to a scrape.
+        return []
 
     return [
         {
@@ -105,34 +109,43 @@ async def lookup(
     nxx: str,
     *,
     warehouse=None,
-    allow_local: bool = True,
-    allow_network: bool = True,
+    allow_network: bool = False,
+    on_send: Callable[[bool], None] | None = None,
 ) -> list[dict]:
-    """Block detail for NPA-NXX. Warehouse first, scrape as fallback."""
-    if warehouse is not None and allow_local:
+    """Block detail for NPA-NXX. Warehouse first; scraped only if allowed.
+
+    `on_send` works as it does in localcallingguide.lookup.
+    """
+    if warehouse is not None:
         try:
             local = lookup_local(warehouse, npa, nxx)
+        except WarehouseUnavailable:
+            raise
         except Exception:
             logger.exception("Warehouse block lookup failed for %s-%s", npa, nxx)
             local = None
         if local is not None:
             logger.debug("Telcodata served from warehouse for %s-%s", npa, nxx)
             return local
-        logger.info("Prefix %s-%s missing from bulk data, falling back to Telcodata", npa, nxx)
 
-    if not allow_network:
-        return [{"_skipped": True, "_source_path": "none", "_reason": "offline"}]
+    if reason := why_not_online(npa, allow_network):
+        return [{"_skipped": True, "_source_path": "none", "_reason": reason}]
+    logger.info("Prefix %s-%s is not in the database; asking Telcodata", npa, nxx)
 
     cache_key = f"telcodata:{npa}:{nxx}"
     cached = cache.get(cache_key)
+    if cached is not None and on_send:
+        on_send(True)
 
     if cached is None:
         url = f"https://www.telcodata.us/search-area-code-exchange-detail?npa={npa}&exchange={nxx}"
         try:
-            resp = await fetch_with_robots_check(client, url)
-            if resp is None:
+            if not await check_robots_txt(client, url):
                 logger.warning("Telcodata blocked by robots.txt for %s-%s", npa, nxx)
                 return [{"_blocked": True}]
+            if on_send:
+                on_send(False)
+            resp = await fetch(client, url)
             cached = resp.text
             cache.set(cache_key, cached, TTL_SECONDS)
         except Exception:

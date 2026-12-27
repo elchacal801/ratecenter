@@ -18,11 +18,13 @@ not, the field stays None and the scorer reports it as uncollected.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from xml.etree import ElementTree
 
 import httpx
 
 from ratecenter.cache import ResponseCache
+from ratecenter.exceptions import WarehouseUnavailable
 from ratecenter.http_client import fetch
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,21 @@ TTL_SECONDS = 30 * 24 * 3600  # 30 days
 # Fields the bulk data cannot supply; kept explicit so their absence is a
 # documented gap rather than a silent null.
 LOCAL_UNAVAILABLE = ("lata", "switch_clli", "ilec_ocn")
+
+# Toll-free numbers are assigned one at a time and belong to no exchange, so
+# no public source can say who holds the prefix. Asking would send out six of
+# the ten digits for nothing.
+TOLL_FREE = frozenset({"800", "833", "844", "855", "866", "877", "888"})
+
+
+def why_not_online(npa: str, allow_network: bool) -> str | None:
+    """Why a prefix the warehouse does not hold stays unasked, or None to ask."""
+    if npa in TOLL_FREE:
+        return "a toll-free number belongs to no exchange, so there is no prefix to look up"
+    if not allow_network:
+        return "prefix not in the local database, and not looked up online"
+    return None
+
 
 # Where each of those lives in an lcg_prefixes row.
 _LCG_FIELDS = {"lata": "lata", "switch_clli": "switch_clli", "ilec_ocn": "ilec_ocn"}
@@ -112,28 +129,35 @@ async def lookup(
     nxx: str,
     *,
     warehouse=None,
-    allow_local: bool = True,
-    allow_network: bool = True,
+    allow_network: bool = False,
+    on_send: Callable[[bool], None] | None = None,
 ) -> dict:
-    """Fetch prefix data for an NPA-NXX. Warehouse first, network as fallback."""
-    if warehouse is not None and allow_local:
+    """Prefix data for an NPA-NXX. Warehouse first; online only if allowed.
+
+    `on_send` is called just before the prefix goes out, so a request that
+    fails or finds nothing is on record like any other. It is passed True when
+    the answer comes from the cache of an earlier request instead.
+    """
+    if warehouse is not None:
         try:
             local = lookup_local(warehouse, npa, nxx)
+        except WarehouseUnavailable:
+            raise
         except Exception:
             logger.exception("Warehouse prefix lookup failed for %s-%s", npa, nxx)
             local = None
         if local is not None:
             logger.debug("LCG served from warehouse for %s-%s", npa, nxx)
             return local
-        logger.info(
-            "Prefix %s-%s missing from bulk data, falling back to LocalCallingGuide", npa, nxx
-        )
 
-    if not allow_network:
-        return {"_failed": True, "_source_path": "none", "_reason": "offline"}
+    if reason := why_not_online(npa, allow_network):
+        return {"_skipped": True, "_source_path": "none", "_reason": reason}
+    logger.info("Prefix %s-%s is not in the database; asking LocalCallingGuide", npa, nxx)
 
     cache_key = f"lcg:{npa}:{nxx}"
     cached = cache.get(cache_key)
+    if on_send:
+        on_send(cached is not None)
 
     if cached is None:
         url = f"https://localcallingguide.com/xmlprefix.php?npa={npa}&nxx={nxx}&blocks=1"

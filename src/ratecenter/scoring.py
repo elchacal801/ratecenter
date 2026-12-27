@@ -33,18 +33,22 @@ from typing import Any
 
 from ratecenter.config import ScoringConfig, get_config
 from ratecenter.models import PhoneEnrichment
+from ratecenter.sources import fcc_complaints
+from ratecenter.sources.localcallingguide import TOLL_FREE
 
 logger = logging.getLogger(__name__)
 
 WHOLESALER_CSV = Path(__file__).parent / "data" / "voip_wholesalers.csv"
 
-# US state abbreviations, for the offline "claimed state vs rate-center state"
-# check that works even when no coordinates are available.
+# States, territories and provinces, for the offline "claimed state vs
+# rate-center state" check that works even when no coordinates are available.
 _STATE_ABBR = {
     "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID",
     "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO",
     "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA",
     "PR", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY",
+    "AS", "GU", "MP", "VI",
+    "AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT",
 }
 
 _LATLON_RE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$")
@@ -87,6 +91,10 @@ class ScoreResult:
     # How much of the model could actually be evaluated. A score of 0 over zero
     # evaluated signals is not a clean number, it is an unmeasured one.
     coverage: dict = field(default_factory=dict)
+    # The least this score could be, whatever else was found, and why. Set when
+    # there is evidence about the number itself strong enough to stand alone.
+    floor: int | None = None
+    floor_reason: str | None = None
 
     @property
     def is_measured(self) -> bool:
@@ -99,6 +107,8 @@ class ScoreResult:
             "contributions": [c.as_dict() for c in self.contributions],
             "missing_inputs": self.missing_inputs,
             "coverage": self.coverage,
+            "floor": self.floor,
+            "floor_reason": self.floor_reason,
         }
 
 
@@ -140,9 +150,19 @@ class _Scorer:
         self.missing.append(f"{signal}: {reason}")
 
     def result(
-        self, bands: tuple[float, float], *, supporting: frozenset[str] = frozenset()
+        self,
+        bands: tuple[float, float],
+        *,
+        supporting: frozenset[str] = frozenset(),
+        floor: tuple[int, str] | None = None,
     ) -> ScoreResult:
-        """Normalize to 0-100. See `cap_supporting` for what `supporting` does."""
+        """Normalize to 0-100. See `cap_supporting` for what `supporting` does.
+
+        `floor` is the opposite of that cap: a score the evidence about this
+        number alone supports, and the reason. Normalizing divides by every
+        signal that was checked, so without it a number with hundreds of
+        complaints scored "medium" because its carrier had a clean record.
+        """
         evaluated = [
             signal
             for signal in self.weights
@@ -171,6 +191,8 @@ class _Scorer:
         score = min(100, round(100 * self._earned / available))
         low, high = bands
         score = cap_supporting(score, (c.signal for c in self.contributions), supporting, low)
+        if floor:
+            score = max(score, floor[0])
         band = "high" if score >= high else "medium" if score >= low else "low"
         self.contributions.sort(key=lambda c: -c.weight)
         return ScoreResult(
@@ -179,12 +201,16 @@ class _Scorer:
             contributions=self.contributions,
             missing_inputs=self.missing,
             coverage=coverage,
+            floor=floor[0] if floor else None,
+            floor_reason=floor[1] if floor else None,
         )
 
 
 # Signals true of too many ordinary numbers to mean something by themselves. A
-# quarter of all US numbers are held by a wholesaler.
-FRAUD_SUPPORTING = frozenset({"voip_wholesaler"})
+# quarter of all US numbers are held by a wholesaler. And a number that callers
+# display and never ask to be called back on is, more often than not, somebody
+# else's being imitated: alone, that signal accuses the person it happened to.
+FRAUD_SUPPORTING = frozenset({"voip_wholesaler", "spoofing_indicator"})
 
 
 def cap_supporting(
@@ -343,8 +369,13 @@ def _thin_complaint_window(record: PhoneEnrichment, cfg) -> str | None:
     )
 
 
-def _complaint_velocity(record: PhoneEnrichment) -> float | None:
-    """Complaints per 30 days across the reported complaint window."""
+def _complaint_rate(record: PhoneEnrichment, cfg: ScoringConfig) -> float | None:
+    """FTC complaints per 30 days, over the days they arrived in.
+
+    Never read over less than `complaint_rate_min_days`. One complaint is one
+    day of complaints, and dividing by that day made it thirty a month: the
+    same as a number that thirty people had reported.
+    """
     count = record.ftc_complaint_count
     if not count:
         return None
@@ -356,8 +387,41 @@ def _complaint_velocity(record: PhoneEnrichment) -> float | None:
         end = datetime.fromisoformat(str(last)[:10]).date()
     except ValueError:
         return None
-    span_days = max((end - start).days, 1)
-    return count / (span_days / 30.44)
+    return 30 * count / max((end - start).days + 1, cfg.complaint_rate_min_days)
+
+
+def _complaint_floor(record: PhoneEnrichment, cfg: ScoringConfig) -> tuple[int, str] | None:
+    """The band complaints about this very number support on their own.
+
+    Set against numbers known to be legitimate, in December 2026: none of
+    19,825 hospital and nursing-home numbers came near either bar, and of 35
+    public lines scammers imitate (banks, the IRS, Amazon) the most complained
+    about drew 17 a month from the FTC and 6 a year from the FCC.
+    """
+    rate = _complaint_rate(record, cfg) or 0.0
+    recent = record.fcc_complaint_recent or 0
+    found = []
+    for band, ftc_bar, fcc_bar in (
+        (cfg.fraud_band_high, cfg.complaint_rate_high, cfg.fcc_recent_high),
+        (cfg.fraud_band_medium, cfg.complaint_rate_medium, cfg.fcc_recent_medium),
+    ):
+        if rate >= ftc_bar:
+            found.append(
+                f"{record.ftc_complaint_count} FTC complaints between "
+                f"{record.ftc_first_complaint} and {record.ftc_last_complaint}"
+            )
+        if recent >= fcc_bar:
+            found.append(f"{recent} FCC complaints in a year")
+        if found:
+            return band, (
+                " and ".join(found) + " name this number, which is enough by itself. "
+                "Caller ID can be faked, so they may be about somebody imitating it"
+            )
+    return None
+
+
+# Subjects that say the consumer did not pick one. Two of those agree on nothing.
+_NO_SUBJECT = frozenset({"other", "no subject provided"})
 
 
 def score_fraud(
@@ -369,10 +433,9 @@ def score_fraud(
 ) -> ScoreResult:
     """Evidence of abuse: complaints, enforcement exposure, foreign origination.
 
-    `block_complaint_density` and `caller_id_only` come from complaint corpora
-    that are not ingested yet (FTC DNC daily bulk files and the FCC unwanted-call
-    complaints dataset). Pass them in if you have them; otherwise they are
-    reported as missing rather than scored as clean.
+    `block_complaint_density` and `caller_id_only` come from the FCC complaint
+    corpus; `score_record` supplies them. Left out, they are reported as
+    missing rather than scored as clean.
     """
     cfg = config or get_config().scoring
     scorer = _Scorer(cfg.fraud_weights)
@@ -395,7 +458,7 @@ def score_fraud(
             f"{count} FTC Do-Not-Call complaints",
             scale=min(1.0, count / cfg.complaint_count_saturation),
         )
-        velocity = _complaint_velocity(record)
+        velocity = _complaint_rate(record, cfg)
         if velocity is None:
             scorer.miss("complaint_velocity", "complaint date range not reported")
         else:
@@ -406,9 +469,15 @@ def score_fraud(
                 f"{velocity:.1f} complaints per 30 days",
                 scale=min(1.0, velocity / cfg.complaint_velocity_saturation),
             )
-        subjects = record.ftc_subjects or []
-        if not subjects:
-            scorer.miss("subject_concentration", "no complaint subjects reported")
+        subjects = [
+            s for s in record.ftc_subjects or [] if s.strip().lower() not in _NO_SUBJECT
+        ]
+        if len(subjects) < cfg.subject_concentration_min:
+            scorer.miss(
+                "subject_concentration",
+                f"{len(subjects)} complaint(s) name a subject, and it takes "
+                f"{cfg.subject_concentration_min} to say they agree",
+            )
         else:
             top = max(subjects.count(s) for s in set(subjects))
             concentration = top / len(subjects)
@@ -420,11 +489,16 @@ def score_fraud(
                 scale=concentration,
             )
 
-    if block_complaint_density is None:
+    if record.npa in TOLL_FREE:
         scorer.miss(
             "block_complaint_density",
-            "needs the FTC DNC daily bulk files or the FCC unwanted-call complaints "
-            "dataset; neither is ingested into the warehouse yet",
+            "toll-free numbers are assigned one at a time, so the ones beside this "
+            "belong to somebody else",
+        )
+    elif block_complaint_density is None:
+        scorer.miss(
+            "block_complaint_density",
+            "no FCC complaint data (sync --source fcc_complaints)",
         )
     else:
         scorer.add(
@@ -466,10 +540,13 @@ def score_fraud(
     _score_wholesaler(scorer, record)
 
     if caller_id_only is None:
+        few = record.fcc_complaint_count
         scorer.miss(
             "spoofing_indicator",
-            "needs the FCC unwanted-call complaints dataset (Caller ID Number vs "
-            "Advertiser Business Number); not ingested yet",
+            f"{few} FCC complaint(s) name this number, and it takes "
+            f"{cfg.spoofing_min_complaints} to say none gives it as the number to call back"
+            if few
+            else "no FCC complaint data (sync --source fcc_complaints)",
         )
     else:
         scorer.add(
@@ -480,7 +557,9 @@ def score_fraud(
         )
 
     return scorer.result(
-        (cfg.fraud_band_medium, cfg.fraud_band_high), supporting=FRAUD_SUPPORTING
+        (cfg.fraud_band_medium, cfg.fraud_band_high),
+        supporting=FRAUD_SUPPORTING,
+        floor=_complaint_floor(record, cfg),
     )
 
 
@@ -703,8 +782,7 @@ def _score_geography(
         scorer.miss(
             "geographic_inconsistency",
             "no rate-center coordinates: neither NANPA bulk file carries them, so "
-            "either load a coordinate file with `import-coords` or let the "
-            "LocalCallingGuide network fallback run",
+            "load a coordinate file with `import-coords`, or sync lcg_prefixes",
         )
     else:
         scorer.miss(
@@ -812,20 +890,26 @@ def score_record(
 ) -> dict[str, dict]:
     """Run both scorers over one record.
 
-    When a warehouse holding the FCC complaint corpus is supplied, the block
-    density and spoofing signals are read from it; explicit arguments win.
+    The block density and spoofing signals come from the FCC complaint fields
+    on the record, or from the warehouse for a record made without them.
+    Explicit arguments win.
     """
-    if warehouse is not None and (block_complaint_density is None or caller_id_only is None):
-        try:
-            profile = warehouse.complaint_profile(record.npa, record.nxx, record.e164[-4:])
-        except Exception:
-            logger.exception("Complaint profile lookup failed for %s", record.e164)
-            profile = None
-        if profile:
-            if block_complaint_density is None:
-                block_complaint_density = profile["block_density"]
-            if caller_id_only is None:
-                caller_id_only = profile["caller_id_only"]
+    cfg = config or get_config().scoring
+    if warehouse is not None and record.fcc_complaint_count is None:
+        record = record.model_copy(
+            update=fcc_complaints.lookup_local(
+                warehouse, record.npa, record.nxx, record.e164[-4:]
+            )
+        )
+    if record.fcc_complaint_count is not None:
+        if block_complaint_density is None:
+            # A thousands block holds 1,000 numbers. This one is left out: what
+            # is said about it is counted already, and is not its neighbours'.
+            others = (record.fcc_complaint_block_numbers or 0) - bool(record.fcc_complaint_count)
+            block_complaint_density = max(0, others) / 1000
+        few = 0 < record.fcc_complaint_count < cfg.spoofing_min_complaints
+        if caller_id_only is None and not few:
+            caller_id_only = record.fcc_complaint_count > 0 and not record.fcc_callback_count
 
     return {
         "fraud_score": score_fraud(

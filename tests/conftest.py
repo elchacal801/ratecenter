@@ -2,6 +2,7 @@
 
 import csv
 import io
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -59,7 +60,13 @@ def isolated_config(tmp_path, monkeypatch):
     set_config(cfg)
     # The area-code fixture is cut down from the real 800 rows, and the
     # loader refuses a file that short as a truncated download.
+    from ratecenter import http_client
     from ratecenter.bulk import disposable_numbers, nanpa_npas
+
+    # Remembered for the life of the process, so one test's robots.txt would
+    # answer for the next.
+    monkeypatch.setattr(http_client, "_robots_cache", {})
+    monkeypatch.setattr(http_client, "_robots_checked", set())
 
     monkeypatch.setattr(nanpa_npas, "MIN_ROWS", 10)
     monkeypatch.setattr(disposable_numbers, "MIN_ROWS", 3)
@@ -111,9 +118,12 @@ def warehouse(tmp_path):
     wh.close()
 
 
-@pytest.fixture
-def loaded_warehouse(warehouse):
-    """Warehouse with all four bulk datasets loaded from fixtures."""
+@pytest.fixture(scope="session")
+def loaded_file(tmp_path_factory):
+    """All four bulk datasets, loaded from fixtures once and copied after that.
+
+    Loading them took longer than most of the tests that need them.
+    """
     from ratecenter.bulk import (
         Payload,
         fcc_499,
@@ -122,17 +132,32 @@ def loaded_warehouse(warehouse):
         nanpa_blocks,
         nanpa_cocodes,
     )
+    from ratecenter.warehouse import Warehouse
 
-    nanpa_blocks.load(warehouse, Payload(url="test://blocks", content=BLOCKS_FIXTURE.read_bytes()))
-    nanpa_cocodes.load(
-        warehouse, Payload(url="test://cocodes", content=COCODES_FIXTURE.read_bytes())
-    )
-    fcc_rmd.load(warehouse, Payload(url="test://rmd", content=RMD_FIXTURE.read_bytes()))
-    fcc_499.load(warehouse, Payload(url="test://499", content=xlsx_bytes()))
-    fcc_complaints.load(
-        warehouse, Payload(url="test://complaints", content=COMPLAINTS_FIXTURE.read_bytes())
-    )
-    return warehouse
+    path = tmp_path_factory.mktemp("loaded") / "telecom.duckdb"
+    with Warehouse(path) as wh:
+        for module, content in (
+            (nanpa_blocks, BLOCKS_FIXTURE.read_bytes()),
+            (nanpa_cocodes, COCODES_FIXTURE.read_bytes()),
+            (fcc_rmd, RMD_FIXTURE.read_bytes()),
+            (fcc_499, xlsx_bytes()),
+            (fcc_complaints, COMPLAINTS_FIXTURE.read_bytes()),
+        ):
+            module.load(wh, Payload(url=f"test://{module.TABLE}", content=content))
+        wh.con.execute("CHECKPOINT")
+    return path
+
+
+@pytest.fixture
+def loaded_warehouse(loaded_file, tmp_path):
+    """A warehouse of this test's own, with the bulk datasets in it."""
+    from ratecenter.warehouse import Warehouse
+
+    path = tmp_path / "loaded.duckdb"
+    shutil.copyfile(loaded_file, path)
+    wh = Warehouse(path)
+    yield wh
+    wh.close()
 
 
 LCG_XML_225_224 = """<?xml version="1.0"?>

@@ -10,9 +10,10 @@ discloses nothing to a third party.
 
 from __future__ import annotations
 
+import copy
 import logging
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -23,14 +24,27 @@ from typing import Any
 import duckdb
 
 from ratecenter import paths
+from ratecenter.exceptions import WarehouseUnavailable
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB_PATH = paths.config_dir() / "telecom.duckdb"
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 # warehouse_meta key: the day an FTC sync stopped inside, and how far it got.
 _FTC_UNFINISHED = "ftc_complaints_unfinished"
+
+# What makes two FTC records the same complaint. The API publishes each one
+# twice, a moment apart in its own sequence, under two ids: on every day
+# sampled from February to December 2026 a page of 50 held 26 complaints. The
+# id therefore cannot be the key, and counting rows counts everything double.
+_FTC_SAME_COMPLAINT = (
+    "company_number", "created_at", "violation_at", "consumer_city",
+    "consumer_state", "consumer_area_code", "subject", "robocall",
+)
+# The FCC's consumer complaint data starts in October 2014.
+_FCC_CORPUS_BEGAN = date(2014, 10, 1)
+_FTC_DISTINCT = f"(SELECT DISTINCT {', '.join(_FTC_SAME_COMPLAINT)} FROM ftc_complaints)"
 
 # Thousands-block status codes, per the NANPA report legend.
 BLOCK_STATUS = {
@@ -367,6 +381,15 @@ def _add_declared_names_and_contacts(con: duckdb.DuckDBPyConnection) -> None:
     _fill_declared_names(con)
 
 
+def _drop_repeated_ftc_complaints(con: duckdb.DuckDBPyConnection) -> None:
+    """Schema 12: keep one row for each complaint the FTC published twice."""
+    con.execute(
+        "DELETE FROM ftc_complaints WHERE complaint_id IN ("
+        "  SELECT complaint_id FROM ftc_complaints QUALIFY row_number() OVER ("
+        f"    PARTITION BY {', '.join(_FTC_SAME_COMPLAINT)} ORDER BY complaint_id) > 1)"
+    )
+
+
 def _fill_declared_names(con: duckdb.DuckDBPyConnection) -> int:
     """One row per other or previous name on each RMD filing.
 
@@ -401,6 +424,7 @@ class Warehouse:
         self.path = self.path.expanduser()
         self._read_only = read_only
         self._con: duckdb.DuckDBPyConnection | None = None
+        self._answers: dict[Any, Any] = {}
 
     # --- lifecycle ---
 
@@ -409,7 +433,10 @@ class Warehouse:
         if self._con is None:
             if not self._read_only:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._con = duckdb.connect(str(self.path), read_only=self._read_only)
+            try:
+                self._con = duckdb.connect(str(self.path), read_only=self._read_only)
+            except duckdb.Error as exc:
+                raise _unavailable(self.path, exc) from exc
             # Everything is stored as naive UTC: a TIMESTAMPTZ round-trip needs
             # pytz, which is not a dependency of this tool.
             self._con.execute("SET TimeZone='UTC'")
@@ -421,6 +448,46 @@ class Warehouse:
         if self._con is not None:
             self._con.close()
             self._con = None
+        self._answers.clear()
+
+    def prepare(self, numbers: Iterable[str]) -> None:
+        """Look up a list of ten-digit numbers and their prefixes all at once.
+
+        Changes nothing about the answers. One query for five thousand numbers
+        takes about as long as one for a single number, so a caller with a list
+        says so first and each lookup then finds its answer waiting.
+        """
+        if not self._read_only:
+            return
+        numbers = list(dict.fromkeys(numbers))
+        self._each("prefix", list(dict.fromkeys(n[:6] for n in numbers)), self._lookup_prefixes)
+        self._each("fcc", numbers, self._fcc_profiles)
+        self._each("ftc", numbers, self._ftc_profiles)
+        self._each("disposable", numbers, self._disposable_last_seen)
+
+    def _each(
+        self, kind: str, keys: list[str], look_up: Callable[[list[str]], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """One answer for each key, from a single query for those not yet known."""
+        missing = [k for k in keys if (kind, k) not in self._answers]
+        found = look_up(missing) if missing else {}
+        if self._read_only:
+            self._answers.update({(kind, k): v for k, v in found.items()})
+            return {k: self._answers[(kind, k)] for k in keys}
+        return found
+
+    def _remember(self, key: Any, answer: Callable[[], Any]) -> Any:
+        """An answer that repeats down a list, worked out once.
+
+        Only while the file is open read-only, when nothing can change it: a
+        list of 5,000 numbers asks about a few hundred carriers, and asks
+        whether each table has rows tens of thousands of times.
+        """
+        if not self._read_only:
+            return answer()
+        if key not in self._answers:
+            self._answers[key] = answer()
+        return self._answers[key]
 
     def __enter__(self) -> Warehouse:
         return self
@@ -445,6 +512,8 @@ class Warehouse:
             _rebuild_name_keys(con)
         if built and int(built[0]) < 10:
             _add_declared_names_and_contacts(con)
+        if built and int(built[0]) < 12:
+            _drop_repeated_ftc_complaints(con)
         for statements in _INDEXES.values():
             for stmt in statements:
                 con.execute(stmt)
@@ -736,16 +805,32 @@ class Warehouse:
         return [self.last_sync(s) or SyncStatus(source=s) for s in sources]
 
     def table_count(self, table: str) -> int:
-        try:
-            return int(self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
-        except duckdb.Error:
-            return 0
+        """Rows in a table, or 0 where an older warehouse does not have it.
+
+        Only a missing table counts as empty. A file that cannot be read is
+        not an empty one, and saying so sent people to re-download data they
+        already had while hiding that the file was damaged.
+        """
+        def count() -> int:
+            try:
+                return int(self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+            except duckdb.CatalogException:
+                return 0
+            except duckdb.Error as exc:
+                raise _unavailable(self.path, exc) from exc
+
+        return self._remember(("count", table), count)
 
     def has_data(self, table: str = "blocks") -> bool:
         return self.table_count(table) > 0
 
     def query(self, sql: str, params: list | None = None) -> list[dict[str, Any]]:
-        cur = self.con.execute(sql, params or [])
+        try:
+            cur = self.con.execute(sql, params or [])
+        except duckdb.Error as exc:
+            if _is_damage(exc):
+                raise _unavailable(self.path, exc) from exc
+            raise
         cols = [d[0] for d in cur.description]
         return [dict(zip(cols, row)) for row in cur.fetchall()]
 
@@ -781,37 +866,52 @@ class Warehouse:
 
     def lookup_prefix(self, npa: str, nxx: str) -> dict[str, Any] | None:
         """NXX-level record plus every thousands block under it."""
-        rows = self.query(
+        key = npa + nxx
+        return copy.deepcopy(self._each("prefix", [key], self._lookup_prefixes)[key])
+
+    def _lookup_prefixes(self, prefixes: list[str]) -> dict[str, dict[str, Any] | None]:
+        # The area codes narrow it to a small part of the table for a single one.
+        areas = list({p[:3] for p in prefixes})
+        codes: dict[str, dict[str, Any]] = {}
+        for row in self.query(
             """
             SELECT npa, nxx, npa_nxx, ocn, company, company_norm, rate_center, state,
                    use_code, assign_date, initial_growth, pooled_code, in_service
-            FROM co_codes WHERE npa = ? AND nxx = ? LIMIT 1
+            FROM co_codes
+            WHERE npa IN (SELECT unnest($1)) AND npa || nxx IN (SELECT unnest($2))
+            ORDER BY npa, nxx, in_service DESC NULLS LAST, ocn
             """,
-            [npa, nxx],
-        )
-        blocks = self.query(
+            [areas, prefixes],
+        ):
+            codes.setdefault(row["npa"] + row["nxx"], row)
+        blocks: dict[str, list[dict[str, Any]]] = {}
+        for row in self.query(
             """
-            SELECT block, ocn, company, company_norm, status, status_desc,
+            SELECT npa || nxx AS prefix, block, ocn, company, company_norm, status, status_desc,
                    rate_center, state, region, date_assigned, block_effective_date
-            FROM blocks WHERE npa = ? AND nxx = ? ORDER BY block
+            FROM blocks
+            WHERE npa IN (SELECT unnest($1)) AND npa || nxx IN (SELECT unnest($2))
+            ORDER BY prefix, block
             """,
-            [npa, nxx],
-        )
-        if not rows and not blocks:
-            return self._lookup_canadian_prefix(npa, nxx) or self._lookup_5xx_prefix(npa, nxx)
-        prefix = rows[0] if rows else {"npa": npa, "nxx": nxx, "npa_nxx": f"{npa}-{nxx}"}
-        if not rows and blocks:
-            # No CO code record, but the blocks file covers the prefix.
-            first = blocks[0]
-            prefix |= {
-                "ocn": first["ocn"],
-                "company": first["company"],
-                "company_norm": first["company_norm"],
-                "rate_center": first["rate_center"],
-                "state": first["state"],
-            }
-        prefix["blocks"] = blocks
-        return prefix
+            [areas, prefixes],
+        ):
+            blocks.setdefault(row.pop("prefix"), []).append(row)
+
+        def record(key: str) -> dict[str, Any] | None:
+            npa, nxx, held = key[:3], key[3:], blocks.get(key, [])
+            if key not in codes and not held:
+                return self._lookup_canadian_prefix(npa, nxx) or self._lookup_5xx_prefix(npa, nxx)
+            prefix = codes.get(key) or {"npa": npa, "nxx": nxx, "npa_nxx": f"{npa}-{nxx}"}
+            if key not in codes:
+                # No CO code record, but the blocks file covers the prefix.
+                prefix |= {
+                    k: held[0][k]
+                    for k in ("ocn", "company", "company_norm", "rate_center", "state")
+                }
+            prefix["blocks"] = held
+            return prefix
+
+        return {key: record(key) for key in prefixes}
 
     def _lookup_canadian_prefix(self, npa: str, nxx: str) -> dict[str, Any] | None:
         """A Canadian code from the CNA export, shaped like a NANPA one.
@@ -872,6 +972,9 @@ class Warehouse:
 
     def lookup_npa(self, npa: str) -> dict[str, Any] | None:
         """What an area code is: country, location, service, and whether it is live."""
+        return self._remember(("npa", npa), lambda: self._lookup_npa(npa))
+
+    def _lookup_npa(self, npa: str) -> dict[str, Any] | None:
         if not self.has_data("npas"):
             return None
         rows = self.query(
@@ -914,6 +1017,15 @@ class Warehouse:
         `provider_resolution` says which path was taken so a case file can
         show the difference.
         """
+        found = self._remember(
+            ("provider", ocn, frn, company_norm),
+            lambda: self._resolve_provider(ocn=ocn, frn=frn, company_norm=company_norm),
+        )
+        return None if found is None else copy.deepcopy(found)
+
+    def _resolve_provider(
+        self, *, ocn: str | None, frn: str | None, company_norm: str | None
+    ) -> dict[str, Any] | None:
         if frn:
             resolved = self._resolve_by_frn(frn)
             if resolved:
@@ -1092,10 +1204,13 @@ class Warehouse:
     def _company_norm_for_ocn(self, ocn: str) -> str | None:
         rows = self.query(
             """
-            SELECT company_norm FROM co_codes WHERE ocn = ? AND company_norm IS NOT NULL
-            UNION ALL
-            SELECT company_norm FROM blocks WHERE ocn = ? AND company_norm IS NOT NULL
-            LIMIT 1
+            SELECT company_norm FROM (
+                SELECT company_norm, 0 AS place, count(*) AS uses FROM co_codes
+                WHERE ocn = ? AND company_norm IS NOT NULL GROUP BY company_norm
+                UNION ALL
+                SELECT company_norm, 1, count(*) FROM blocks
+                WHERE ocn = ? AND company_norm IS NOT NULL GROUP BY company_norm
+            ) ORDER BY place, uses DESC, company_norm LIMIT 1
             """,
             [ocn, ocn],
         )
@@ -1111,7 +1226,7 @@ class Warehouse:
             JOIN rmd_filings r ON r.filing_id = l.filing_id
             LEFT JOIN form499 f ON f.coresid = ?
             WHERE l.frn = ?
-            ORDER BY l.is_primary DESC, r.last_updated DESC NULLS LAST
+            ORDER BY l.is_primary DESC, r.last_updated DESC NULLS LAST, r.filing_id
             LIMIT 1
             """,
             [frn, frn],
@@ -1142,7 +1257,7 @@ class Warehouse:
             FROM rmd_filings r
             LEFT JOIN form499 f ON f.coresid = r.frn
             WHERE r.business_name_norm = ?
-            ORDER BY r.last_updated DESC NULLS LAST
+            ORDER BY r.last_updated DESC NULLS LAST, r.filing_id
             LIMIT 1
             """,
             [company_norm],
@@ -1169,9 +1284,11 @@ class Warehouse:
                    hq_state, hq_zip, principal_comm_type, filer_499_id, dc_agent
             FROM form499
             WHERE legal_name_norm = ? OR holding_company_norm = ?
+            ORDER BY legal_name_norm IS DISTINCT FROM ?, last_filing DESC NULLS LAST,
+                     filer_499_id
             LIMIT 1
             """,
-            [company_norm, company_norm],
+            [company_norm, company_norm, company_norm],
         )
         return _provider_record(rows[0]) if rows else None
 
@@ -1226,8 +1343,7 @@ class Warehouse:
         naming the wrong company in an enforcement finding is worse than
         naming none.
         """
-        if not self.has_data("fcc_enforcement"):
-            return []
+        by_key = self._remember("enforcement", self._enforcement_by_key)
         matches: list[dict[str, Any]] = []
         seen: set[str] = set()
 
@@ -1238,16 +1354,25 @@ class Warehouse:
         ):
             if not value:
                 continue
-            for row in self.query(
-                f"SELECT * FROM fcc_enforcement WHERE {column} = ? "
-                f"ORDER BY action_date DESC NULLS LAST",
-                [value],
-            ):
+            for row in by_key.get((column, value), ()):
                 if row["document_id"] in seen:
                     continue
                 seen.add(row["document_id"])
                 matches.append({**row, "match": label})
         return matches
+
+    def _enforcement_by_key(self) -> dict[tuple[str, str], list[dict[str, Any]]]:
+        """Every published action, under each thing it can be looked up by."""
+        found: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        if not self.has_data("fcc_enforcement"):
+            return found
+        for row in self.query(
+            "SELECT * FROM fcc_enforcement ORDER BY action_date DESC NULLS LAST, document_id DESC"
+        ):
+            for column in ("rmd_id", "frn", "company_norm"):
+                if row[column]:
+                    found.setdefault((column, row[column]), []).append(row)
+        return found
 
     def filing_id_for_frn(self, frn: str) -> str | None:
         """The provider's RMD filing ID, so an order keyed by it can be found."""
@@ -1623,17 +1748,25 @@ class Warehouse:
         if not self.has_data("rate_center_coords"):
             return None
 
-        rows = self.query(
-            "SELECT latitude, longitude FROM rate_center_coords "
-            "WHERE npa = ? AND nxx = ? LIMIT 1",
-            [npa, nxx],
-        )
-        if rows:
-            return rows[0]["latitude"], rows[0]["longitude"]
+        by_prefix = self._remember("coords_by_prefix", lambda: self.query(
+            "SELECT 1 FROM rate_center_coords WHERE npa IS NOT NULL LIMIT 1"
+        ))
+        if by_prefix:
+            rows = self.query(
+                "SELECT latitude, longitude FROM rate_center_coords "
+                "WHERE npa = ? AND nxx = ? ORDER BY source, place, latitude LIMIT 1",
+                [npa, nxx],
+            )
+            if rows:
+                return rows[0]["latitude"], rows[0]["longitude"]
 
         if not rate_center:
             return None
+        return self._remember(
+            ("coords", rate_center, state), lambda: self._place_coords(rate_center, state)
+        )
 
+    def _place_coords(self, rate_center: str, state: str | None) -> tuple[float, float] | None:
         from ratecenter.bulk.rate_center_coords import lookup_keys
 
         clause = "AND state = ?" if state else ""
@@ -1664,7 +1797,8 @@ class Warehouse:
         """Add complaints not already held; return how many were new.
 
         Additive, because the corpus is built a day at a time and a day is
-        re-read on the next sync. The API's complaint id is the key.
+        re-read on the next sync. A complaint is known by what it says and not
+        by its id, because the API gives each one two (see _FTC_SAME_COMPLAINT).
 
         `unfinished` is the day a sync stopped part way through and how far it
         got, or None when it left no such day. It is written with the rows or
@@ -1678,10 +1812,11 @@ class Warehouse:
             self.con.execute(
                 f"INSERT INTO ftc_complaints ({', '.join(columns)}, loaded_at) "
                 f"SELECT {', '.join('s.' + c for c in columns)}, ? FROM ("
-                f"  SELECT * FROM {staging} "
-                f"  QUALIFY row_number() OVER (PARTITION BY complaint_id) = 1"
-                f") s WHERE NOT EXISTS ("
-                f"  SELECT 1 FROM ftc_complaints f WHERE f.complaint_id = s.complaint_id)",
+                f"  SELECT * FROM {staging} QUALIFY row_number() OVER ("
+                f"    PARTITION BY {', '.join(_FTC_SAME_COMPLAINT)} ORDER BY complaint_id) = 1"
+                f") s WHERE NOT EXISTS (SELECT 1 FROM ftc_complaints f WHERE "
+                + " AND ".join(f"f.{c} IS NOT DISTINCT FROM s.{c}" for c in _FTC_SAME_COMPLAINT)
+                + ")",
                 [_utcnow()],
             )
             if unfinished is not ...:
@@ -1717,12 +1852,15 @@ class Warehouse:
         the window is what makes a zero mean anything. So a day only half read
         does not extend it, unless it is the only day there is.
         """
+        return self._remember("ftc_window", self._ftc_window)
+
+    def _ftc_window(self) -> dict[str, Any] | None:
         if not self.has_data("ftc_complaints"):
             return None
         unfinished = self.ftc_unfinished_day()
         sql = (
             "SELECT min(created_at)::DATE AS first_day, max(created_at)::DATE AS last_day, "
-            "count(*) AS complaints FROM ftc_complaints"
+            f"count(*) AS complaints FROM {_FTC_DISTINCT}"
         )
         row = None
         if unfinished:
@@ -1738,43 +1876,52 @@ class Warehouse:
         None when the corpus has not been synced, so the caller reports the
         signal as uncollected rather than as zero.
         """
+        number = f"{npa}{nxx}{xxxx}"
+        return self._each("ftc", [number], self._ftc_profiles)[number]
+
+    def _ftc_profiles(self, numbers: list[str]) -> dict[str, dict[str, Any] | None]:
         window = self.ftc_window()
         if window is None:
-            return None
-        number = f"{npa}{nxx}{xxxx}"
-        within = "created_at::DATE BETWEEN ? AND ?"
+            return dict.fromkeys(numbers)
         span = [window["first_day"], window["last_day"]]
-        own = self.query(
-            "SELECT count(*) AS complaints, min(created_at)::DATE AS first_seen, "
-            "max(created_at)::DATE AS last_seen, "
-            "count(*) FILTER (WHERE robocall) AS robocalls "
-            f"FROM ftc_complaints WHERE company_number = ? AND {within}",
-            [number, *span],
-        )[0]
-        # One entry per complaint, not per distinct subject: concentration is
-        # a share of complaints, and a de-duplicated list cannot express one.
-        subjects = self.query(
-            "SELECT subject FROM ftc_complaints "
-            f"WHERE company_number = ? AND subject IS NOT NULL AND {within} "
-            "ORDER BY created_at, complaint_id",
-            [number, *span],
-        )
-        density = self.query(
-            "SELECT count(DISTINCT company_number) AS numbers FROM ftc_complaints "
-            f"WHERE npa = ? AND nxx = ? AND block = ? AND {within}",
-            [npa, nxx, xxxx[0], *span],
-        )[0]
-        return {
-            "complaints": own["complaints"],
-            "first_seen": own["first_seen"],
-            "last_seen": own["last_seen"],
-            "robocalls": own["robocalls"],
-            "subjects": [r["subject"] for r in subjects],
-            "block_numbers_complained": density["numbers"],
-            "window_start": window["first_day"],
-            "window_end": window["last_day"],
-            "window_days": window["days"],
+        # DISTINCT, because a warehouse opened read-only may date from before
+        # repeated complaints were removed from it.
+        own: dict[str, list[dict[str, Any]]] = {}
+        for row in self.query(
+            f"SELECT DISTINCT {', '.join(_FTC_SAME_COMPLAINT)} FROM ftc_complaints "
+            "WHERE company_number IN (SELECT unnest(?)) AND created_at::DATE BETWEEN ? AND ? "
+            "ORDER BY created_at, subject, consumer_city, violation_at",
+            [numbers, *span],
+        ):
+            own.setdefault(row["company_number"], []).append(row)
+        density = {
+            row["place"]: row["numbers"]
+            for row in self.query(
+                "SELECT left(company_number, 7) AS place, count(DISTINCT company_number) AS "
+                "numbers FROM ftc_complaints WHERE left(company_number, 7) IN (SELECT unnest(?)) "
+                "AND created_at::DATE BETWEEN ? AND ? GROUP BY place",
+                [[n[:7] for n in numbers], *span],
+            )
         }
+
+        def profile(number: str) -> dict[str, Any]:
+            rows = own.get(number, [])
+            return {
+                "complaints": len(rows),
+                "first_seen": rows[0]["created_at"].date() if rows else None,
+                "last_seen": rows[-1]["created_at"].date() if rows else None,
+                "robocalls": sum(1 for r in rows if r["robocall"]),
+                # One entry per complaint, not per distinct subject:
+                # concentration is a share of complaints, and a de-duplicated
+                # list cannot express one.
+                "subjects": [r["subject"] for r in rows if r["subject"] is not None],
+                "block_numbers_complained": density.get(number[:7], 0),
+                "window_start": window["first_day"],
+                "window_end": window["last_day"],
+                "window_days": window["days"],
+            }
+
+        return {number: profile(number) for number in numbers}
 
     # --- disposable numbers ---
 
@@ -1787,12 +1934,29 @@ class Warehouse:
         if not self.has_data("disposable_numbers"):
             return None
         wanted = {n.removeprefix("+1"): n for n in numbers}
+        seen = self._each("disposable", list(wanted), self._disposable_last_seen)
+        return {wanted[n]: day for n, (listed, day) in seen.items() if listed}
+
+    def _disposable_last_seen(self, numbers: list[str]) -> dict[str, tuple[bool, date | None]]:
         rows = self.query(
             "SELECT number, max(last_seen) AS last_seen FROM disposable_numbers "
             "WHERE number IN (SELECT unnest(?)) GROUP BY number",
-            [list(wanted)],
+            [numbers],
         )
-        return {wanted[r["number"]]: r["last_seen"] for r in rows}
+        listed = {r["number"]: (True, r["last_seen"]) for r in rows}
+        return {n: listed.get(n, (False, None)) for n in numbers}
+
+    def disposable_in_block(self, npa: str, nxx: str, block: str) -> int | None:
+        """How many numbers in one thousands block are on the list."""
+        if not self.has_data("disposable_numbers"):
+            return None
+        counts = self._remember("disposable_blocks", lambda: {
+            r["place"]: r["n"] for r in self.query(
+                "SELECT npa || nxx || block AS place, count(DISTINCT number) AS n "
+                "FROM disposable_numbers GROUP BY place"
+            )
+        })
+        return counts.get(f"{npa}{nxx}{block}", 0)
 
     # --- complaint corpus (FCC unwanted-call complaints) ---
 
@@ -1802,70 +1966,142 @@ class Warehouse:
         Returns None when the complaints dataset has not been synced, so the
         caller can report the signal as uncollected rather than as clean.
         """
-        if not self.has_data("fcc_complaints"):
-            return None
-
         number = f"{npa}{nxx}{xxxx}"
-        block = xxxx[0]
+        return self._each("fcc", [number], self._fcc_profiles)[number]
 
-        own = self.query(
-            """
-            SELECT count(*) AS complaints,
-                   min(issue_date) AS first_seen,
-                   max(issue_date) AS last_seen,
-                   count(DISTINCT call_type) AS distinct_types,
-                   mode(call_type) AS top_type
-            FROM fcc_complaints WHERE caller_id_number = ?
-            """,
-            [number],
-        )[0]
+    def _fcc_profiles(self, numbers: list[str]) -> dict[str, dict[str, Any] | None]:
+        if not self.has_data("fcc_complaints"):
+            return dict.fromkeys(numbers)
 
+        # The date is what the consumer typed. The corpus holds the years 1 and
+        # 9999, so a first or last date counts only if it can have happened.
+        as_of = self._remember("fcc_as_of", self._fcc_as_of)
+        own = {
+            row["number"]: row
+            for row in self.query(
+                """
+                SELECT caller_id_number AS number, count(*) AS complaints,
+                       count(*) FILTER (WHERE issue_date BETWEEN $2 - 365 AND $2) AS recent,
+                       min(issue_date) FILTER (WHERE issue_date BETWEEN $3 AND $2) AS first_seen,
+                       max(issue_date) FILTER (WHERE issue_date BETWEEN $3 AND $2) AS last_seen
+                FROM fcc_complaints WHERE caller_id_number IN (SELECT unnest($1)) GROUP BY number
+                """,
+                [numbers, as_of, _FCC_CORPUS_BEGAN],
+            )
+        }
         # Density is over distinct complained-about numbers, not raw complaint
         # rows: one furious consumer filing forty times is not forty numbers.
-        density = self.query(
-            """
-            SELECT count(DISTINCT caller_id_number) AS numbers_complained,
-                   count(*) AS complaints
-            FROM fcc_complaints
-            WHERE caller_npa = ? AND caller_nxx = ? AND caller_block = ?
-            """,
-            [npa, nxx, block],
-        )[0]
-
-        as_advertiser = self.query(
-            "SELECT count(*) AS n FROM fcc_complaints WHERE advertiser_number = ?",
-            [number],
-        )[0]["n"]
-
-        return {
-            "complaints": own["complaints"],
-            "first_seen": own["first_seen"],
-            "last_seen": own["last_seen"],
-            "top_type": own["top_type"],
-            "distinct_types": own["distinct_types"],
-            "block_numbers_complained": density["numbers_complained"],
-            "block_complaints": density["complaints"],
-            # A thousands block holds 1,000 numbers.
-            "block_density": density["numbers_complained"] / 1000,
-            "seen_as_advertiser": as_advertiser,
-            # Spoofing indicator: shows up on caller ID but never as the
-            # callback number the operation actually controls.
-            "caller_id_only": bool(own["complaints"]) and as_advertiser == 0,
+        density = {
+            row["place"]: row["numbers"]
+            for row in self.query(
+                "SELECT left(caller_id_number, 7) AS place, "
+                "count(DISTINCT caller_id_number) AS numbers FROM fcc_complaints "
+                "WHERE left(caller_id_number, 7) IN (SELECT unnest(?)) GROUP BY place",
+                [[n[:7] for n in numbers]],
+            )
+        }
+        advertised = {
+            row["number"]: row["n"]
+            for row in self.query(
+                "SELECT advertiser_number AS number, count(*) AS n FROM fcc_complaints "
+                "WHERE advertiser_number IN (SELECT unnest(?)) GROUP BY number",
+                [numbers],
+            )
         }
 
+        def profile(number: str) -> dict[str, Any]:
+            row = own.get(number, {})
+            complaints, as_advertiser = row.get("complaints", 0), advertised.get(number, 0)
+            return {
+                "complaints": complaints,
+                "recent_complaints": row.get("recent", 0),
+                "as_of": as_of,
+                "first_seen": row.get("first_seen"),
+                "last_seen": row.get("last_seen"),
+                "block_numbers_complained": density.get(number[:7], 0),
+                "seen_as_advertiser": as_advertiser,
+                # Spoofing indicator: shows up on caller ID but never as the
+                # callback number the operation actually controls.
+                "caller_id_only": bool(complaints) and as_advertiser == 0,
+            }
+
+        return {number: profile(number) for number in numbers}
+
+    def _fcc_as_of(self) -> date:
+        """The newest complaint date that is not in the future of its own load."""
+        found = self.query(
+            "SELECT max(issue_date) AS newest FROM fcc_complaints "
+            "WHERE issue_date <= loaded_at::DATE"
+        )[0]["newest"]
+        return found or _utcnow().date()
+
     def callback_partners(self, npa: str, nxx: str, xxxx: str) -> list[dict[str, Any]]:
-        """Callback numbers advertised in calls that spoofed this number."""
+        """Other numbers people were told to call back when this one was shown."""
         if not self.has_data("fcc_complaints"):
             return []
         return self.query(
             """
             SELECT advertiser_number, count(*) AS complaints
             FROM fcc_complaints
-            WHERE caller_id_number = ? AND advertiser_number IS NOT NULL
-            GROUP BY 1 ORDER BY complaints DESC LIMIT 25
+            WHERE caller_id_number = ? AND advertiser_number <> caller_id_number
+            GROUP BY 1 ORDER BY complaints DESC, 1 LIMIT 25
             """,
             [f"{npa}{nxx}{xxxx}"],
         )
+
+
+def open_for_reading(path: Path | str | None = None) -> Warehouse:
+    """The configured warehouse, read-only and holding numbering data.
+
+    Raises WarehouseUnavailable, saying which of the four things is wrong and
+    what to do about it. Every command that answers questions opens the
+    database here, so none of them can carry on without one unawares.
+    """
+    from ratecenter.config import get_config
+
+    path = Path(path or get_config().warehouse.db_path).expanduser()
+    if not path.exists():
+        raise WarehouseUnavailable(_no_database(path))
+    wh = Warehouse(path, read_only=True)
+    try:
+        if not wh.has_data("blocks"):
+            raise WarehouseUnavailable(
+                f"The database at {path} holds no numbering data. Run `ratecenter sync` to "
+                "fill it, or `ratecenter sync --prebuilt --force` to replace it."
+            )
+    except Exception:
+        wh.close()
+        raise
+    return wh
+
+
+def _no_database(path: Path) -> str:
+    return (
+        f"There is no database at {path}. Run `ratecenter sync --prebuilt` to download "
+        "one, or `ratecenter sync` to build it."
+    )
+
+
+def _is_damage(exc: duckdb.Error) -> bool:
+    return "corrupt" in str(exc).lower() or isinstance(
+        exc, (duckdb.IOException, duckdb.FatalException, duckdb.InternalException)
+    )
+
+
+def _unavailable(path: Path, exc: duckdb.Error) -> WarehouseUnavailable:
+    if not path.exists():
+        return WarehouseUnavailable(_no_database(path))
+    detail = str(exc).strip().splitlines()[0][:200]
+    # DuckDB's own words. A damaged file is reported by "block", so not just "lock".
+    if "conflicting lock" in detail.lower() or "could not set lock" in detail.lower():
+        return WarehouseUnavailable(
+            f"The database at {path} is in use by another program, probably a "
+            f"`ratecenter sync`. Try again when it finishes. ({detail})"
+        )
+    return WarehouseUnavailable(
+        f"The database at {path} is damaged, or is not a ratecenter database. Move it "
+        f"aside and run `ratecenter sync --prebuilt` for a fresh one. ({detail})"
+    )
 
 
 def _day(value: Any) -> str:

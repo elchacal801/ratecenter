@@ -13,7 +13,7 @@ ratecenter sync --prebuilt              # a finished warehouse, checksum-verifie
 ratecenter enrich -n "202-456-1414"     # answered locally; nothing is transmitted
 ```
 
-Built for OSINT investigators and fraud analysts. Four of its eleven sources run by default and disclose nothing about the subject; the other seven transmit an identifier and are opt-in, one flag at a time, with every disclosure logged per number.
+Built for OSINT investigators and fraud analysts. By default nothing is sent anywhere: four of its ten sources run, all answered from your own disk. The other six transmit the number and are opt-in, one flag at a time, with every disclosure logged per number.
 
 ## Why a local warehouse
 
@@ -53,7 +53,7 @@ flowchart LR
     PAID -.->|"verified fields<br/>+ disclosure logged"| REC
 ```
 
-Everything left of the dotted line runs offline. Crossing it transmits the subject's number, so it is gated behind `--allow-network` or naming the source explicitly, and every crossing is recorded per number in the output.
+Everything left of the dotted line runs offline. Crossing it transmits the subject's number, so it is gated behind `--allow-network` or naming the source explicitly, and every crossing is recorded per number in the output. With no database, or a damaged one, a command stops and says so; it never goes online instead.
 
 ### Working a list of numbers
 
@@ -86,7 +86,7 @@ pip install -e ".[dev]"
 
 ## Quick Start
 
-Nothing below needs an API key, and nothing below sends a number anywhere.
+Nothing below needs an API key, and nothing below sends a number, or any part of one, anywhere.
 
 ```bash
 # 0. The short way: download the warehouse the project publishes weekly.
@@ -133,7 +133,7 @@ Paid sources are **selective verification of what the local joins already flagge
 |---|---|---|---|
 | 1 | `TELNYX_API_KEY` | ~$0.0015/number | The switch **actually serving** the number today, plus ported flag and current SPID. Porting away from the original block assignee is the one discrepancy the warehouse structurally cannot see. |
 | 2 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` | ~$0.008/number | Line Type Intelligence. **`non_fixed_voip` is the highest-weighted synthetic-identity signal (3.0)** and no free source reports line type — this is the single biggest lift for DPRK detection. |
-| 3 | (same Twilio key) | ~$0.01/number | Caller Name (CNAM), feeding the `no_cnam` signal. The free `freecnam` dip runs first and a hit skips the paid call. |
+| 3 | (same Twilio key) | ~$0.01/number | Caller Name (CNAM), feeding the `no_cnam` signal. |
 | 4 | `IPQS_API_KEY`, `NUMVERIFY_API_KEY` | free tiers | Fraud score, VoIP/prepaid flags, basic validation. Largely redundant with tiers 1–3 and the warehouse, so lowest priority. |
 
 `FTC_DATA_GOV_API_KEY` is different in kind: it is not a per-number lookup. It lets `sync --source ftc_complaints` pull the FTC complaint corpus into the warehouse, after which complaint counts are local joins. See [the FTC corpus](#the-ftc-complaint-corpus).
@@ -160,7 +160,15 @@ Once keys are set, nothing changes until you ask for it: `enrich` is still offli
 
 Enrich one or more phone numbers with carrier, rate-centre, reputation, and entity data.
 
-**Offline by default.** No source receives the subject's number unless you ask for it. A bare `enrich` runs local joins, the `phonenumbers` library, and prefix-level lookups only — a prefix is shared with up to ten thousand subscribers, so it is not the subject's identifier. Everything that transmits the full number is opt-in, including the three that need no API key (RoboKiller, web search, freecnam).
+**Offline by default.** A bare `enrich` answers from your database and sends nothing, whatever it finds there. A prefix the database does not hold is reported as not found. Three things change that:
+
+| You add | What is sent | To |
+|---|---|---|
+| `--allow-prefix-lookups` | the first six digits, only for a prefix the database does not hold | LocalCallingGuide, Telcodata |
+| `--source NAME` | whatever that source needs: the full number, or six digits for those two | the ones you name |
+| `--allow-network` | both of the above | every online source; those that need credentials are skipped without them |
+
+Six digits are shared with up to ten thousand other people, but they still say something about who you are looking at, so they are not sent unasked either. Toll-free prefixes are never sent: those numbers are assigned one by one, and no site can say who holds the prefix.
 
 ```bash
 # Offline: local joins only, discloses nothing
@@ -183,13 +191,17 @@ Every run prints what it will disclose before it starts, and the per-number `dis
 
 **Only +1 numbers are looked up.** A number from another country is skipped with a warning.
 
-**Input formats** (one per line in file, or `--number` for single):
+**Input files** are a plain list, one number to a line, or a CSV with the numbers in a column headed `number` or `phone`. Files saved by Excel as "CSV", "CSV UTF-8" or "Unicode Text" all work; an `.xlsx` has to be saved as CSV first. Repeats are looked up once, extensions are ignored, and any line that is not a US or Canadian number is named on screen. `investigate`, `graph` and `deep-scan` read files the same way.
+
+**Numbers** can be written as:
 - `+12024561414` (E.164)
 - `202-456-1414` (dashed)
 - `(202) 456-1414` (parenthesized)
 - `2024561414` (bare digits)
 
-**Output formats**: `jsonl` (default, incremental/crash-safe), `json`, `csv`
+**Output formats**: `jsonl` (default, written as it goes, so an interrupted run keeps what it had), `json`, `csv`. An existing file is replaced.
+
+Five thousand numbers take about a minute.
 
 #### `--watchlist`: numbers you already know about
 
@@ -232,7 +244,7 @@ ratecenter sync --source fcc_rmd --from-file rmd.csv   # load a copy saved by ha
 | `cnac_cocodes` | CNAC CO code status — Canada | ~46k | NPA-NXX |
 | `nanpa_npas` | NANPA area code database — the whole numbering plan | 800 | NPA |
 | `nanpa_5xx` | NANPA non-geographic 5XX codes | ~30k | NPA-NXX |
-| `ftc_complaints` | FTC Do Not Call complaints (opt-in, needs a free key) | ~5k/day | number |
+| `ftc_complaints` | FTC Do Not Call complaints (opt-in, needs a free key) | ~4k/day | number |
 | `fcc_rmd` | FCC Robocall Mitigation Database | ~11k | FRN |
 | `fcc_499` | FCC Form 499 filer database | ~21k | FRN (CORESID) |
 | `fcc_complaints` | FCC consumer complaints — unwanted calls | ~1.8M | number |
@@ -281,11 +293,13 @@ ratecenter sync --source ftc_complaints     # each later run: what is new, then 
 
 The FTC's complaint API cannot be asked about a number. It filters by date, state, area code, and subject; a `phone_number` parameter is accepted and ignored. So complaints are pulled by date into the warehouse and counted there, which also means **no subject's number is ever sent to the FTC**. The key is sent in a header, never in a URL.
 
+**Each complaint is counted once.** The API returns nearly every complaint twice, under two different ids. Counting what it returns doubles every figure, so records that agree on everything but the id are one complaint here. If your counts from another tool are exactly double these, that is why.
+
 Three things follow from building the corpus a day at a time:
 
 - **The count is a count within a window**, and the window is on the record as `ftc_window_start` / `ftc_window_end`.
 - **A zero needs a long window to mean anything.** No complaints in nine days of data is not a clean history, and the synthetic-identity scorer scores on exactly that absence. Until the corpus spans `scoring.complaint_window_min_days` (90 by default), a zero is reported *unmeasured*. A complaint that exists is evidence whatever the window.
-- **It grows with every sync.** A weekday is 8,000 to 16,000 complaints at 50 a request. A standard key is meant to allow 1,000 requests an hour; in December 2026 runs were cut off after 220 to 500. A run stops at the limit, or at `sources.ftc.max_requests` (900) if that comes first, and the next one carries on from there, part way through a day if need be. It reads forward from the last day held, then backward until it holds `sources.ftc.backfill_days` (100), which takes dozens of runs an hour apart. A day still being read is left out of the window and the counts until it is complete. The FTC keeps about a year.
+- **It grows with every sync.** A weekday is 8,000 to 16,000 records at 50 a request. A standard key is meant to allow 1,000 requests an hour; in December 2026 runs were cut off after 220 to 500. A run stops at the limit, or at `sources.ftc.max_requests` (900) if that comes first, and the next one carries on from there, part way through a day if need be. It reads forward from the last day held, then backward until it holds `sources.ftc.backfill_days` (100), which takes dozens of runs an hour apart. A day still being read is left out of the window and the counts until it is complete. The FTC keeps about a year.
 
 About one complaint in twelve names no number, and a few name something that is not one. They are counted in the log and not stored.
 
@@ -506,7 +520,7 @@ Shared-block is the strongest signal in the set: a thousands block is 1,000 cons
 
 `shared_registration` ties together carriers that look unrelated and register with the FCC under one contact number. Usually that is a corporate family: 107 Verizon companies give the same number. It is also how somebody who files again under a new name shows up. The warehouse keeps the contact number of a company after it leaves the Robocall Mitigation Database, so `provider_related_on_record` can say that a live filer shares its number with one that was removed. That history starts with your first sync. A shared lawyer or compliance firm looks the same, so it is reported and never scored.
 
-With a warehouse present the command runs entirely offline. Without one it falls back to the original network path (LCG + Telcodata + RoboKiller sampling).
+The command runs entirely offline, and without a database it stops. `--allow-network` lets it ask online in that case only: it sends each number's first six digits to LocalCallingGuide and Telcodata, and twenty numbers from its thousands block to RoboKiller. What was sent is listed under `disclosures` in the report. Its scores are the ones `enrich` gives, complaints included.
 
 ### Dual scoring — fraud vs synthetic identity
 
@@ -551,7 +565,16 @@ A low score because a signal was clean is a different finding from a low score b
 
 **Read the band with its coverage.** A score normalizes over the signals that *could* be evaluated, so a number with two of eleven signals available can land in `medium` on the strength of one of them. That is deliberate — sparse enrichment must not flatten to low-risk — but it means `band` alone is not interpretable. `coverage.signals_evaluated` is in every record and in the summary table for exactly this reason.
 
-**One signal supports others and never decides.** About a quarter of all US numbers are held by a carrier that wholesales them to online services. So are 73% of the numbers people first complained about to the FCC after October 2025, and 3% of hospital and nursing-home numbers. That makes `voip_wholesaler` worth counting in `fraud_score` and worth nothing alone: when nothing else fired, the score stays below the medium band.
+**Enough complaints decide by themselves.** Dividing by every signal checked means a clean carrier can talk down a number that hundreds of people reported. So there is a rate of complaints about the number itself that puts it in a band whatever else is known, and `floor_reason` in the score says so:
+
+| Band | FTC complaints | FCC complaints |
+|---|---|---|
+| at least medium | 6 per 30 days | 10 in the past year |
+| high | 50 per 30 days | 25 in the past year |
+
+The rate is never worked out over less than two weeks, so one bad day is not a month of them. These bars were set in December 2026 against numbers known to be legitimate. None of 5,394 hospital numbers reached medium. Of 35 public lines that scammers like to imitate, one did: American Express, with 8 FTC complaints in nine days. That is the limit of this evidence: **caller ID can be faked**, and complaints about a famous number may be about somebody imitating it.
+
+**Two signals support others and never decide.** About a quarter of all US numbers are held by a carrier that wholesales them to online services. So are 73% of the numbers people first complained about to the FCC after October 2025, and 3% of hospital and nursing-home numbers. That makes `voip_wholesaler` worth counting in `fraud_score` and worth nothing alone: when nothing else fired, the score stays below the medium band. The same goes for `spoofing_indicator`. A number that callers display and never ask to be called back on is usually somebody else's, being imitated.
 
 **The default weights are starting points, not validated thresholds.** Nothing here has been calibrated against a labelled corpus, because that corpus is yours and not the project's. `calibrate` measures them against it.
 
@@ -613,7 +636,7 @@ In Claude Code: `claude mcp add ratecenter -- ratecenter mcp`.
 | `database_status` | What is loaded and how old it is | No |
 | `paid_lookup` | The carrier serving a number now, line type, caller name | **Yes**, to Telnyx or Twilio, for money |
 
-The free tools are stricter than `enrich`: a prefix the warehouse does not hold is reported missing rather than asked about.
+The free tools have no way to go online: a prefix the warehouse does not hold is reported missing.
 
 **Paid lookups are the operator's decision, not the agent's.** `paid_lookup` does not exist unless the server is started with it:
 
@@ -686,11 +709,12 @@ ratecenter verify-sample --scan deep_scan.json --per-block 25
 
 ### `deep-scan` — Exhaustive block scanning
 
-Scan every number in target thousands blocks (1000 per block) + neighbors via RoboKiller, then optionally Twilio-verify all hits.
+Scan every number in target thousands blocks (1000 per block) + neighbors via RoboKiller, then optionally Twilio-verify all hits. This sends thousands of full numbers to a third party, so without `--allow-network` it prints the plan and stops.
 
 ```bash
-ratecenter deep-scan -i targets.txt -o scan.json
-ratecenter deep-scan -i targets.txt --no-neighbors --no-twilio
+ratecenter deep-scan -i targets.txt                      # what it would send, and how long it takes
+ratecenter deep-scan -i targets.txt -o scan.json --allow-network
+ratecenter deep-scan -i targets.txt --no-neighbors --no-twilio --allow-network
 ```
 
 ### `verify-sample` — Cost-controlled Twilio verification
@@ -722,11 +746,10 @@ Per-number sources, in the order they run. The first four are answered from the 
 | 4 | **FTC DNC** | Complaint count, date range, subjects — from the local corpus | None per lookup (key for the sync) | Unlimited | N/A |
 | 5 | **NumVerify** | Carrier validation, line type, location | API key | 100/month | 30 days |
 | 6 | **IPQS** | Fraud score, VoIP, prepaid, active, leaked, abuse | API key | 5,000/month | 1 day |
-| 7 | **freecnam** | CNAM (community mirror, best-effort) | None | Rate-limited | 30 days |
-| 8 | **Telnyx Number Lookup** | LRN, ported flag, current SPID | API key | ~$0.0015/lookup | None |
-| 9 | **Twilio Lookup v2** | Carrier, line type, CNAM, line status, SIM swap, SMS pumping risk | SID + token | Per package — see below | None |
-| 10 | **RoboKiller** | Spam reputation, call count, user reports | None (scrape) | Rate-limited | None |
-| 11 | **DuckDuckGo** | Business listings, addresses | None | Rate-limited | None |
+| 7 | **Telnyx Number Lookup** | LRN, ported flag, current SPID | API key | ~$0.0015/lookup | None |
+| 8 | **Twilio Lookup v2** | Carrier, line type, CNAM, line status, SIM swap, SMS pumping risk | SID + token | Per package — see below | None |
+| 9 | **RoboKiller** | Spam reputation, call count, user reports | None (scrape) | Rate-limited | None |
+| 10 | **DuckDuckGo** | Business listings, addresses | None | Rate-limited | None |
 
 ### What a paid lookup actually costs
 
@@ -737,7 +760,7 @@ Twilio Lookup v2 is priced **per package per request**, so the package list is t
 | Basic validation / formatting | free | |
 | SMS Pumping Risk (North America) | free | always requested |
 | Line Type Intelligence | ~$0.008 | US only without NPAC approval |
-| Caller Name (CNAM) | ~$0.01 | US only; skipped when freecnam already answered |
+| Caller Name (CNAM) | ~$0.01 | US only |
 | Line Status | no published rate | entitlement-gated |
 | SIM Swap | no published rate | entitlement-gated |
 | Identity Match | ~$0.10 | not requested by default |
@@ -748,7 +771,7 @@ The default Twilio package set costs **~$0.018** per number, not the $0.04 this 
 Tiering, cheapest first:
 
 ```
-Tier 0  free, always     local warehouse joins, phonenumbers, freecnam
+Tier 0  free, always     local warehouse joins, phonenumbers
 Tier 1  ~$0.0015/number  Telnyx LRN — porting and serving switch
 Tier 2  ~$0.008/number   Twilio Line Type Intelligence, on the flagged subset
 Tier 3  case-by-case     CNAM, sim_swap, identity_match
@@ -767,7 +790,9 @@ Every enrichment records which third party saw which identifier and when, in a `
 
 Warehouse joins never appear — they disclose nothing, so a fully offline run (the default) produces an empty list. `identifier_type` distinguishes a prefix lookup (`npa_nxx`, which transmits `212-867` and not the subject's number) from a full-number dip (`e164`). That distinction is what makes the output defensible in a case file.
 
-Sources 2 and 3 are served from the local warehouse when `sync` has been run; the network is only consulted for prefixes the bulk files do not yet cover. Two fields exist only upstream — `lata` comes from LocalCallingGuide and `frn` from Telcodata — so a warehouse-served prefix reports them as `None`. `rate_center_coords` used to be a third; it is now served locally once `import-coords` has run. Every enrichment records a `data_provenance` map showing whether each value came from a local join or a live fetch.
+A request that failed or found nothing is on the list too, since it still went out. One answered from the cache of an earlier request says so.
+
+Sources 2 and 3 are answered from the local warehouse, and online only for a prefix it does not hold and only with `--allow-prefix-lookups`, `--allow-network`, or by name. Two fields exist only upstream — `lata` comes from LocalCallingGuide and `frn` from Telcodata — so a warehouse-served prefix reports them as `None`. `rate_center_coords` used to be a third; it is now served locally once `import-coords` has run. Every enrichment records a `data_provenance` map showing whether each value came from a local join or a live fetch.
 
 ## Configuration
 
@@ -782,6 +807,11 @@ recent_assignment_months = 12   # a block assigned within N months counts as rec
 geo_distance_miles = 100.0      # rate centre further than this is inconsistent
 fraud_band_medium = 35
 fraud_band_high = 65
+# Complaints about the number itself that are enough for a band on their own.
+complaint_rate_medium = 6.0     # FTC complaints per 30 days
+complaint_rate_high = 50.0
+fcc_recent_medium = 10          # FCC complaints in the past year
+fcc_recent_high = 25
 # gazetteer_path = "~/data/2025_Gaz_place_national.txt"
 
 [scoring.fraud_weights]
@@ -821,10 +851,6 @@ identity_match = 0.10
 
 [sources.telnyx]
 cost_per_lookup = 0.0015   # TELNYX_API_KEY for the key
-
-[sources.freecnam]
-enabled = true
-min_interval = 3.0   # free community service — do not hammer it
 
 [cache]
 ttl_days = 30

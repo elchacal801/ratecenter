@@ -1,7 +1,7 @@
 """Data source modules for phone number enrichment."""
 
 from ratecenter.sources import (
-    freecnam,
+    fcc_complaints,
     ftc_dnc,
     ipqs,
     localcallingguide,
@@ -15,7 +15,7 @@ from ratecenter.sources import (
 )
 
 __all__ = [
-    "freecnam",
+    "fcc_complaints",
     "telnyx",
     "localcallingguide",
     "telcodata",
