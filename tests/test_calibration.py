@@ -37,6 +37,7 @@ def corpus(n: int = 20) -> tuple[list[dict], dict[str, bool]]:
             record(
                 i,
                 ftc_complaint_count=30,
+                ftc_complaint_recent=30,
                 ftc_first_complaint="2026-01-01",
                 ftc_last_complaint="2026-01-20",
                 provider_foreign=True,
@@ -209,4 +210,4 @@ def test_changing_the_weights_cannot_talk_down_heavy_complaints():
         "coverage": {"weight_evaluated": 10.0}, "missing_inputs": [], "floor": 65,
     }
     weights = {"complaint_count": 2.0, "provider_enforcement": 3.0}
-    assert _rescore(result, weights, weights, supporting=frozenset(), low=35.0) >= 65
+    assert _rescore(result, weights, weights, common=(), bands=(35.0, 65.0)) >= 65

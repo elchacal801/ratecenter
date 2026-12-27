@@ -1,10 +1,10 @@
 """Two independent scorers over one enrichment record.
 
-Fraud and DPRK IT worker detection want opposite signals from the same data.
-Fraud looks for evidence of abuse: complaints, enforcement exposure, foreign
-origination. DPRK detection looks for evidence of *deliberate cleanliness* — a
-recently provisioned non-fixed VoIP number with no history, no CNAM, and a rate
-center inconsistent with the claimed residence. A number can score high on both,
+Abuse and a made-up identity want opposite signals from the same data. Abuse
+shows as complaints, enforcement exposure, foreign origination. A number set up
+for an identity that is not real, as in the fake remote-worker schemes, shows as
+*deliberate cleanliness*: recently provisioned non-fixed VoIP with no history,
+no CNAM, and a rate center far from the claimed residence. A number can score high on both,
 low on both, or high on one and low on the other, so the two never share a scale
 and neither is the inverse of the other.
 
@@ -75,7 +75,7 @@ class Contribution:
 
 # The band a record carries when nothing could be evaluated. Not a fourth
 # severity: it says the model never ran, which is a different statement from
-# "ran and found nothing". A DPRK number is scored on absence, so the two must
+# "ran and found nothing". The identity score counts absence, so the two must
 # never collapse -- and they used to, in the serialised record: verify-sample
 # and the summary table both derived this correctly from coverage, while the
 # JSONL and CSV said "low" to anything reading them.
@@ -153,10 +153,10 @@ class _Scorer:
         self,
         bands: tuple[float, float],
         *,
-        supporting: frozenset[str] = frozenset(),
+        common: CommonFacts = (),
         floor: tuple[int, str] | None = None,
     ) -> ScoreResult:
-        """Normalize to 0-100. See `cap_supporting` for what `supporting` does.
+        """Normalize to 0-100. See `cap_common` for what `common` does.
 
         `floor` is the opposite of that cap: a score the evidence about this
         number alone supports, and the reason. Normalizing divides by every
@@ -190,7 +190,7 @@ class _Scorer:
         # sparsely-enriched number is not automatically low-risk.
         score = min(100, round(100 * self._earned / available))
         low, high = bands
-        score = cap_supporting(score, (c.signal for c in self.contributions), supporting, low)
+        score = cap_common(score, (c.signal for c in self.contributions), common, bands)
         if floor:
             score = max(score, floor[0])
         band = "high" if score >= high else "medium" if score >= low else "low"
@@ -206,25 +206,43 @@ class _Scorer:
         )
 
 
-# Signals true of too many ordinary numbers to mean something by themselves. A
-# quarter of all US numbers are held by a wholesaler. And a number that callers
+# Facts true of too many ordinary numbers to mean something by themselves. Each
+# set is one fact, however many signals express it.
+CommonFacts = tuple[frozenset[str], ...]
+
+# A quarter of all US numbers are held by a wholesaler. And a number that callers
 # display and never ask to be called back on is, more often than not, somebody
 # else's being imitated: alone, that signal accuses the person it happened to.
-FRAUD_SUPPORTING = frozenset({"voip_wholesaler", "spoofing_indicator"})
+FRAUD_COMMON: CommonFacts = (frozenset({"voip_wholesaler", "spoofing_indicator"}),)
+
+# People move and keep their number, rent one from an app, or get one from a
+# block their carrier opened last month. None of that is a tell alone. Distance
+# and state are the same fact twice: with coordinates to measure from, that fact
+# put four in five of the people who had moved in the medium band.
+SYNTHETIC_COMMON: CommonFacts = (
+    frozenset({"geographic_inconsistency", "state_mismatch"}),
+    frozenset({"voip_wholesaler"}),
+    frozenset({"recent_assignment"}),
+    frozenset({"no_cnam", "no_business_listing", "no_complaint_history"}),
+)
 
 
-def cap_supporting(
-    score: float, fired: Iterable[str], supporting: frozenset[str], low: float
+def cap_common(
+    score: float, fired: Iterable[str], common: CommonFacts, bands: tuple[float, float]
 ) -> float:
-    """Keep a score below the medium band when only supporting signals fired.
+    """Hold back a score that rests on common facts and nothing else.
 
-    Normalizing makes this necessary: with few signals to divide by, one that
-    fires alone could otherwise score 100.
+    One stays below medium and two stay below high. Normalizing makes this
+    necessary: with few signals to divide by, one that fires alone could
+    otherwise score 100. Anything rarer among them lifts the limit.
     """
     fired = set(fired)
-    if fired and fired <= supporting:
-        return min(score, max(0, math.ceil(low) - 1))
-    return score
+    if not fired or not fired <= frozenset().union(*common):
+        return score
+    facts = sum(1 for fact in common if fired & fact)
+    if facts > len(bands):
+        return score
+    return min(score, max(0, math.ceil(bands[facts - 1]) - 1))
 
 
 @lru_cache(maxsize=1)
@@ -369,36 +387,19 @@ def _thin_complaint_window(record: PhoneEnrichment, cfg) -> str | None:
     )
 
 
-def _complaint_rate(record: PhoneEnrichment, cfg: ScoringConfig) -> float | None:
-    """FTC complaints per 30 days, over the days they arrived in.
-
-    Never read over less than `complaint_rate_min_days`. One complaint is one
-    day of complaints, and dividing by that day made it thirty a month: the
-    same as a number that thirty people had reported.
-    """
-    count = record.ftc_complaint_count
-    if not count:
-        return None
-    first, last = record.ftc_first_complaint, record.ftc_last_complaint
-    if not first or not last:
-        return None
-    try:
-        start = datetime.fromisoformat(str(first)[:10]).date()
-        end = datetime.fromisoformat(str(last)[:10]).date()
-    except ValueError:
-        return None
-    return 30 * count / max((end - start).days + 1, cfg.complaint_rate_min_days)
-
-
 def _complaint_floor(record: PhoneEnrichment, cfg: ScoringConfig) -> tuple[int, str] | None:
     """The band complaints about this very number support on their own.
 
     Set against numbers known to be legitimate, in December 2026: none of
-    19,825 hospital and nursing-home numbers came near either bar, and of 35
+    19,818 hospital and nursing-home numbers came near either bar, and of 35
     public lines scammers imitate (banks, the IRS, Amazon) the most complained
-    about drew 17 a month from the FTC and 6 a year from the FCC.
+    about drew 10 from the FTC in two weeks and 6 from the FCC in a year.
+
+    Both are counts of what was filed, never a rate worked out from less: three
+    complaints in a week are three, not twelve a month. Both are of the newest
+    data held, so a number that was bad years ago stops being so.
     """
-    rate = _complaint_rate(record, cfg) or 0.0
+    rate = record.ftc_complaint_recent or 0
     recent = record.fcc_complaint_recent or 0
     found = []
     for band, ftc_bar, fcc_bar in (
@@ -406,10 +407,7 @@ def _complaint_floor(record: PhoneEnrichment, cfg: ScoringConfig) -> tuple[int, 
         (cfg.fraud_band_medium, cfg.complaint_rate_medium, cfg.fcc_recent_medium),
     ):
         if rate >= ftc_bar:
-            found.append(
-                f"{record.ftc_complaint_count} FTC complaints between "
-                f"{record.ftc_first_complaint} and {record.ftc_last_complaint}"
-            )
+            found.append(f"{rate} FTC complaints in 30 days")
         if recent >= fcc_bar:
             found.append(f"{recent} FCC complaints in a year")
         if found:
@@ -458,15 +456,15 @@ def score_fraud(
             f"{count} FTC Do-Not-Call complaints",
             scale=min(1.0, count / cfg.complaint_count_saturation),
         )
-        velocity = _complaint_rate(record, cfg)
+        velocity = record.ftc_complaint_recent
         if velocity is None:
-            scorer.miss("complaint_velocity", "complaint date range not reported")
+            scorer.miss("complaint_velocity", "complaints in the last 30 days not reported")
         else:
             scorer.add(
                 "complaint_velocity",
                 velocity > 0,
-                round(velocity, 2),
-                f"{velocity:.1f} complaints per 30 days",
+                velocity,
+                f"{velocity} complaint(s) in the last 30 days of FTC data",
                 scale=min(1.0, velocity / cfg.complaint_velocity_saturation),
             )
         subjects = [
@@ -505,7 +503,8 @@ def score_fraud(
             "block_complaint_density",
             block_complaint_density > 0,
             round(block_complaint_density, 3),
-            f"{block_complaint_density:.1%} of the thousands block has complaints",
+            f"{block_complaint_density:.1%} of the thousands block has been complained "
+            "about to the FCC since 2014",
             scale=min(1.0, block_complaint_density / cfg.block_density_saturation),
         )
 
@@ -558,7 +557,7 @@ def score_fraud(
 
     return scorer.result(
         (cfg.fraud_band_medium, cfg.fraud_band_high),
-        supporting=FRAUD_SUPPORTING,
+        common=FRAUD_COMMON,
         floor=_complaint_floor(record, cfg),
     )
 
@@ -721,7 +720,9 @@ def score_synthetic_identity(
     _score_disposable(scorer, record, cfg)
     _score_absence(scorer, record, cfg)
 
-    return scorer.result((cfg.synthetic_band_medium, cfg.synthetic_band_high))
+    return scorer.result(
+        (cfg.synthetic_band_medium, cfg.synthetic_band_high), common=SYNTHETIC_COMMON
+    )
 
 
 def _score_disposable(scorer: _Scorer, record: PhoneEnrichment, cfg: ScoringConfig) -> None:
@@ -762,7 +763,7 @@ def _score_geography(
     claimed: ClaimedLocation | None,
     cfg: ScoringConfig,
 ) -> None:
-    """Rate center vs claimed residence — the cheapest DPRK tell available."""
+    """Rate centre against claimed residence. Ordinary by itself: people move."""
     if claimed is None:
         scorer.miss("geographic_inconsistency", "no --claimed-location supplied")
         scorer.miss("state_mismatch", "no --claimed-location supplied")

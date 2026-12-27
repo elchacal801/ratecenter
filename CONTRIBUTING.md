@@ -34,7 +34,7 @@ ruff format src/ tests/
 3. Add fields to `PhoneEnrichment` model in `models.py`
 4. Wire it into the pipeline in `enricher.py`
 5. Add mock-based tests in `tests/test_your_source.py`
-6. Document the source in README.md
+6. Document the source in docs/data.md
 
 ## Adding a Bulk Dataset
 

@@ -82,7 +82,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           # Everything under this version's heading, up to the next one.
-          awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          awk -v v="$version" '/^## / {on = ($2 == v); next} on' CHANGELOG.md > notes.md
           # A tag made on GitHub's Releases page comes with a release already.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md

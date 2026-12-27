@@ -147,6 +147,7 @@ class TestFraudScorer:
     def test_complaint_count_and_velocity(self):
         record = make_record(
             ftc_complaint_count=50,
+            ftc_complaint_recent=50,
             ftc_first_complaint="2026-01-01",
             ftc_last_complaint="2026-01-31",
         )
@@ -210,45 +211,49 @@ class TestComplaintsAreEnoughByThemselves:
         "ftc_window_start": "2026-12-14", "ftc_window_end": "2026-12-25",
     }
 
-    def score(self, count, first="2026-12-14", last="2026-12-25", **kw):
+    def score(self, count, recent=None, **kw):
         return score_fraud(
             make_record(
-                **self.CLEAN, ftc_complaint_count=count, ftc_first_complaint=first,
-                ftc_last_complaint=last, **kw,
+                **self.CLEAN, ftc_complaint_count=count,
+                ftc_complaint_recent=count if recent is None else recent, **kw,
             ),
             block_complaint_density=0.001,
         )
 
     @pytest.mark.parametrize("count, band", [
-        (1, "low"), (2, "low"), (3, "medium"), (12, "medium"), (24, "high"), (487, "high"),
+        (1, "low"), (3, "low"), (5, "low"), (6, "medium"), (49, "medium"), (50, "high"),
+        (487, "high"),
     ])
-    def test_the_band_follows_the_rate(self, count, band):
+    def test_the_band_follows_the_count(self, count, band):
         result = self.score(count)
         assert result.band == band
-        assert (result.floor is None) == (count < 3)
+        assert (result.floor is None) == (count < 6)
 
     def test_it_says_why_and_that_a_caller_id_can_be_faked(self):
         said = self.score(487).as_dict()["floor_reason"]
-        assert "487 FTC complaints between 2026-12-14 and 2026-12-25" in said
+        assert "487 FTC complaints in 30 days" in said
         assert "faked" in said
 
     def test_one_complaint_is_not_thirty_a_month(self):
-        result = self.score(1, last="2026-12-14")
-        assert result.score < 10
+        assert self.score(1).score < 10
 
-    def test_the_same_number_over_a_year_is_not_a_campaign(self):
-        assert self.score(12, first="2026-01-01").floor is None
+    def test_a_setting_that_is_gone_does_not_stop_a_config_file_loading(self):
+        assert ScoringConfig(complaint_rate_min_days=14).complaint_rate_medium == 6.0
+
+    def test_an_old_burst_does_not_count_against_a_number_for_ever(self):
+        old = self.score(200, recent=0)
+        assert old.floor is None
+        assert "complaint_velocity" not in signals(old)
+        assert "complaint_count" in signals(old)
 
     @pytest.mark.parametrize("recent, band", [(9, "low"), (10, "medium"), (25, "high")])
     def test_a_year_of_fcc_complaints_counts_too(self, recent, band):
-        result = self.score(0, first=None, last=None, fcc_complaint_recent=recent)
+        result = self.score(0, fcc_complaint_recent=recent)
         assert result.band == band
 
     def test_old_fcc_complaints_do_not(self):
         # Somebody else may well have had the number in 2016.
-        result = self.score(
-            0, first=None, last=None, fcc_complaint_count=400, fcc_complaint_recent=0
-        )
+        result = self.score(0, fcc_complaint_count=400, fcc_complaint_recent=0)
         assert result.floor is None
 
     def test_a_subject_nobody_chose_is_not_agreement(self):
@@ -313,6 +318,59 @@ def test_no_signal_is_counted_twice():
     assert len(fired) == len(set(fired))
     named = [m.split(":", 1)[0] for m in result.missing_inputs]
     assert len(named) == len(set(named))
+
+
+class TestPeopleWhoMoved:
+    """Keeping a number after moving is what most people do."""
+
+    DENVER = (39.7392, -104.9903)
+
+    def score(self, claimed, **kw):
+        base = {
+            "block_ocn": "9999", "block_assign_date": date(2003, 5, 1), "npa": "212",
+            "rate_center_state": "NY", "rate_center_coords": (40.71, -74.0),
+        }
+        return score_synthetic_identity(
+            make_record(**{**base, **kw}), claimed_location=parse_claimed_location(claimed)
+        )
+
+    @pytest.mark.parametrize("claimed", ["Denver, CO", "39.7392,-104.9903"])
+    def test_a_number_from_elsewhere_is_reported_and_is_not_enough(self, claimed):
+        result = self.score(claimed)
+        assert signals(result) & {"geographic_inconsistency", "state_mismatch"}
+        assert result.band == "low"
+
+    def test_distance_and_state_are_one_fact(self):
+        moved = ClaimedLocation(raw="Denver, CO", state="CO", coords=self.DENVER)
+        record = make_record(
+            block_ocn="9999", rate_center_state="NY", rate_center_coords=(40.71, -74.0),
+        )
+        result = score_synthetic_identity(record, claimed_location=moved)
+        assert {"geographic_inconsistency", "state_mismatch"} <= signals(result)
+        assert result.band == "low"
+
+    def test_a_rented_number_from_elsewhere_is_worth_a_look(self):
+        rented = next(iter(load_wholesalers()))
+        assert self.score("39.7392,-104.9903", block_ocn=rented).band == "medium"
+
+    def test_two_common_facts_never_make_high(self):
+        new = date.today() - timedelta(days=5)
+        assert self.score("39.7392,-104.9903", block_assign_date=new).band == "medium"
+
+    def test_three_can_and_so_can_a_rarer_one(self):
+        rented, new = next(iter(load_wholesalers())), date.today() - timedelta(days=5)
+        assert self.score("39.7392,-104.9903", block_ocn=rented, block_assign_date=new).band == "high"
+        listed = self.score(
+            "39.7392,-104.9903", block_ocn=rented, disposable_listed=True,
+            disposable_last_seen=date.today().isoformat(),
+        )
+        assert listed.band == "high"
+
+    def test_a_wholesaler_alone_is_a_quarter_of_all_numbers(self):
+        rented = next(iter(load_wholesalers()))
+        result = score_synthetic_identity(make_record(block_ocn=rented))
+        assert signals(result) == {"voip_wholesaler"}
+        assert result.band == "low"
 
 
 class TestSyntheticIdentityScorer:

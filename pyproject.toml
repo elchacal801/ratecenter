@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ratecenter"
-version = "0.5.0"
+version = "0.5.1"
 description = "Offline telecom intelligence for US and Canadian phone numbers: carrier of record, corporate identity, and FCC enforcement from a local warehouse of public numbering data"
 dynamic = ["readme"]
 license = {text = "MIT"}
@@ -76,10 +76,6 @@ content-type = "text/markdown"
 
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
 path = "README.md"
-
-[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
-pattern = '(?s)```mermaid.*?```'
-replacement = '*There is a diagram here in the [README on GitHub](https://github.com/elchacal801/ratecenter#readme).*'
 
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 pattern = '\]\((?!https?://|#)([^)]+)\)'

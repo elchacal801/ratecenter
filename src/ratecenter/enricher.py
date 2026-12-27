@@ -317,8 +317,8 @@ async def enrich_number(
             else:
                 sources_consulted.append("ftc_dnc")
                 for key in (
-                    "ftc_complaint_count", "ftc_first_complaint", "ftc_last_complaint",
-                    "ftc_subjects", "ftc_window_start", "ftc_window_end",
+                    "ftc_complaint_count", "ftc_complaint_recent", "ftc_first_complaint",
+                    "ftc_last_complaint", "ftc_subjects", "ftc_window_start", "ftc_window_end",
                 ):
                     if key in ftc:
                         result_kwargs[key] = ftc[key]

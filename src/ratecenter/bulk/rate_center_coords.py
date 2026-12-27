@@ -1,10 +1,9 @@
-"""Rate-centre coordinates — the input the geographic DPRK signal needs.
+"""Rate-centre coordinates — what a distance check needs.
 
 Neither NANPA bulk file carries coordinates, so `rate_center_coords` was only
 ever available from a live LocalCallingGuide call, and a warehouse-served
-prefix had none. That left the cheapest DPRK tell — a candidate claiming Denver
-whose number sits in a New York rate centre — permanently reporting itself as
-an uncollected input.
+prefix had none. That left the distance between a claimed address and a number's
+rate centre permanently reporting itself as an uncollected input.
 
 This loads coordinates from a file the analyst supplies, so the signal works
 offline and nothing is geocoded over the network. Two shapes are accepted, and

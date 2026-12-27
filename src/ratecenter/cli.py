@@ -7,6 +7,7 @@ import csv
 import json
 import logging
 import re
+import textwrap
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TextIO
@@ -217,16 +218,31 @@ def _band_cell(score: dict | None) -> str:
     )
 
 
+def _carrier_now(record: dict) -> str | None:
+    """Who serves the number today, which only a paid lookup can say."""
+    return record.get("current_carrier") or record.get("current_spid_carrier")
+
+
 def _print_summary(results: list[dict]) -> None:
     """Print a rich summary table."""
     table = Table(title="Enrichment Summary")
     table.add_column("Number", style="cyan")
     table.add_column("Rate Center", style="green")
     table.add_column("State")
-    table.add_column("Carrier")
+    # Who a number was assigned to and who serves it now are different facts, and
+    # only a paid lookup knows the second.
+    live = any(_carrier_now(r) for r in results)
+    table.add_column("Assigned to")
+    if live:
+        table.add_column("Carrier now")
     table.add_column("Type")
-    table.add_column("Spam", style="red")
-    table.add_column("IPQS Risk")
+    # Nothing fills these unless RoboKiller or IPQS was asked.
+    spam_asked = any(r.get("spam_reputation", "unknown") not in (None, "unknown") for r in results)
+    ipqs_asked = any(r.get("ipqs_risk_level") for r in results)
+    if spam_asked:
+        table.add_column("Spam", style="red")
+    if ipqs_asked:
+        table.add_column("IPQS Risk")
     table.add_column("FTC", style="yellow")
     table.add_column("Fraud", justify="right")
     table.add_column("Synth", justify="right")
@@ -252,10 +268,11 @@ def _print_summary(results: list[dict]) -> None:
             r.get("e164", ""),
             r.get("rate_center", "-"),
             r.get("rate_center_state", "-"),
-            r.get("block_carrier", "-") or r.get("current_carrier", "-"),
+            r.get("block_carrier") or "-",
+            *([_carrier_now(r) or "not looked up"] if live else []),
             r.get("block_type", "-") or r.get("pn_number_type", "-") or "-",
-            spam_style,
-            ipqs_style,
+            *([spam_style] if spam_asked else []),
+            *([ipqs_style] if ipqs_asked else []),
             ftc_str,
             _band_cell(r.get("fraud_score")),
             _band_cell(r.get("synthetic_identity_score")),
@@ -263,6 +280,11 @@ def _print_summary(results: list[dict]) -> None:
         )
 
     console.print(table)
+    if not live and any(r.get("block_carrier") for r in results):
+        console.print(
+            "  [dim]\"Assigned to\" is the first carrier to hold the number. About one US "
+            "number in four has moved to another since; only a paid lookup shows that.[/]"
+        )
     lifted = [r for r in results if (r.get("fraud_score") or {}).get("floor_reason")]
     for r in lifted[:20]:
         console.print(f"  [yellow]{r['e164']}:[/] {r['fraud_score']['floor_reason']}.")
@@ -379,6 +401,11 @@ def config(
         "IPQS", "API", "API key",
         "[green]configured[/]" if cfg.sources.ipqs.is_available() else "[yellow]no key[/]",
         "5,000/month",
+    )
+    table.add_row(
+        "Telnyx", "API", "API key",
+        "[green]configured[/]" if cfg.sources.telnyx.is_available() else "[yellow]no key[/]",
+        f"none, ~${cfg.sources.telnyx.cost_per_lookup:.4f}/lookup",
     )
     est_cost = cfg.sources.twilio.cost_for()
     unpriced = cfg.sources.twilio.unpriced()
@@ -1326,14 +1353,15 @@ def _print_investigation_signals(report: dict) -> None:
             table.add_row(
                 str(s["weight"]),
                 f"{style}{s['signal']}{close}",
-                str(s["key"])[:46],
+                textwrap.shorten(str(s["key"]), 46, placeholder="…"),
                 str(s["number_count"]),
                 members,
             )
         console.print(table)
         console.print(
             "[dim]A thousands block is 1,000 numbers under one carrier at one rate "
-            "center — shared-block co-occurrence is the strongest signal here.[/]"
+            "center. Sharing one is the strongest link here, and a list drawn from one "
+            "town or one company will share them for ordinary reasons.[/]"
         )
         console.print()
 
@@ -1544,10 +1572,10 @@ def investigate(
     table.add_column("State")
     table.add_column("LATA")
     table.add_column("Prefix Carrier")
-    table.add_column("Telcodata Blocks")
+    table.add_column("Thousands blocks")
     for cm in report.get("carrier_maps", []):
         telco_summary = "; ".join(
-            f"{b.get('block_id','?')}: {b.get('company','?')}"
+            f"{b.get('block_id') or '?'}: {b.get('company') or 'not known'}"
             for b in cm.get("telcodata_blocks", [])[:5]
         )
         table.add_row(

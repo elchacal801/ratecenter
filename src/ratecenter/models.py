@@ -11,10 +11,9 @@ from pydantic import BaseModel
 class Disclosure(BaseModel):
     """One identifier transmitted to one third party, and when.
 
-    Required by the operational-security rules: running a lookup on a number
-    tied to a live case discloses a case-associated identifier to a third-party
-    processor, and the output has to show exactly who saw what. Warehouse joins
-    never appear here — they disclose nothing.
+    Looking a number up online tells somebody else that you are interested in
+    it, so the output has to show exactly who saw what. Warehouse joins never
+    appear here — they disclose nothing.
 
     `identifier_type` matters as much as the value: a prefix lookup transmits
     only NPA-NXX, which is not the subject's number.
@@ -133,6 +132,8 @@ class PhoneEnrichment(BaseModel):
 
     # FTC Do Not Call complaints
     ftc_complaint_count: int | None = None
+    # In the last 30 days of the window below, which may itself be shorter.
+    ftc_complaint_recent: int | None = None
     ftc_first_complaint: str | None = None
     ftc_last_complaint: str | None = None
     ftc_subjects: list[str] | None = None

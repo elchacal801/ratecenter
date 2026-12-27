@@ -16,7 +16,7 @@ import tempfile
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import EllipsisType
 from typing import Any
@@ -1906,8 +1906,10 @@ class Warehouse:
 
         def profile(number: str) -> dict[str, Any]:
             rows = own.get(number, [])
+            month = window["last_day"] - timedelta(days=30)
             return {
                 "complaints": len(rows),
+                "recent_complaints": sum(1 for r in rows if r["created_at"].date() > month),
                 "first_seen": rows[0]["created_at"].date() if rows else None,
                 "last_seen": rows[-1]["created_at"].date() if rows else None,
                 "robocalls": sum(1 for r in rows if r["robocall"]),

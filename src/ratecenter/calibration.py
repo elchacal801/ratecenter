@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ratecenter.config import ScoringConfig, get_config
-from ratecenter.scoring import FRAUD_SUPPORTING, cap_supporting
+from ratecenter.scoring import FRAUD_COMMON, SYNTHETIC_COMMON, CommonFacts, cap_common
 
 # model -> (field on the record, weights in ScoringConfig, band thresholds)
 MODELS = {
@@ -292,7 +292,8 @@ def calibrate(
         [
             _rescore(
                 result, weights, report.suggested_weights,
-                supporting=FRAUD_SUPPORTING if model == "fraud" else frozenset(), low=low,
+                common=FRAUD_COMMON if model == "fraud" else SYNTHETIC_COMMON,
+                bands=(low, high),
             )
             for _, result in cases
         ],
@@ -334,8 +335,8 @@ def _rescore(
     current: dict[str, float],
     suggested: dict[str, float],
     *,
-    supporting: frozenset[str],
-    low: float,
+    common: CommonFacts,
+    bands: tuple[float, float],
 ) -> float:
     """A record's score under other weights, reusing each signal's scale."""
     missing = {m.split(":", 1)[0] for m in result.get("missing_inputs", [])}
@@ -350,7 +351,7 @@ def _rescore(
         if was > 0:
             earned += suggested.get(c["signal"], 0.0) * min(1.0, c["weight"] / was)
     fired = (c["signal"] for c in result.get("contributions", []))
-    score = cap_supporting(min(100.0, 100.0 * earned / available), fired, supporting, low)
+    score = cap_common(min(100.0, 100.0 * earned / available), fired, common, bands)
     return max(score, floor)
 
 

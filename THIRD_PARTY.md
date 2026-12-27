@@ -2,7 +2,7 @@
 
 The code here is MIT licensed ([LICENSE](LICENSE)). Most of the data it loads is
 published by a government or a numbering administrator; the
-[README](README.md#data-and-its-terms) lists each source and its terms.
+[data guide](docs/data.md#data-and-its-terms) lists each source and its terms.
 
 One dataset comes with a licence notice that has to travel with it. The warehouse
 this project publishes contains it.

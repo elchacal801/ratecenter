@@ -414,8 +414,18 @@ class TestPerNumber:
     def test_a_number_is_counted_from_its_own_rows_only(self, corpus):
         result = ftc_dnc.lookup_local(corpus, "835", "252", "8421")
         assert result["ftc_complaint_count"] == 1
+        assert result["ftc_complaint_recent"] == 1
         assert result["ftc_first_complaint"] == "2026-11-17"
         assert len(result["ftc_subjects"]) == 1
+
+    @pytest.mark.parametrize("days_back, recent", [(0, 1), (29, 1), (30, 0), (300, 0)])
+    def test_recent_means_the_last_30_days_held(self, corpus, days_back, recent):
+        corpus.con.execute(
+            "UPDATE ftc_complaints SET created_at = ? WHERE company_number = ?",
+            [datetime(2026, 11, 17, 9) - timedelta(days=days_back), REPEAT],
+        )
+        profile = corpus.ftc_profile(REPEAT[:3], REPEAT[3:6], REPEAT[6:])
+        assert (profile["complaints"], profile["recent_complaints"]) == (1, recent)
 
     def test_a_number_nobody_complained_about_is_zero_with_its_window(self, corpus):
         result = ftc_dnc.lookup_local(corpus, "212", "555", "0100")

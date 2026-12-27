@@ -7,7 +7,7 @@ import respx
 from typer.testing import CliRunner
 
 from ratecenter.analysis import run_block_investigation
-from ratecenter.cli import _cell, app
+from ratecenter.cli import _cell, _print_summary, app
 from ratecenter.config import get_config
 from ratecenter.exceptions import WarehouseUnavailable
 from ratecenter.inputs import target
@@ -134,6 +134,40 @@ class TestEnrich:
         assert record["fcc_complaint_recent"] >= 30
         assert record["fraud_score"]["band"] == "high"
         assert "FCC complaints in a year" in said(result)
+
+
+class TestSummaryTable:
+    """Who a number was given to and who serves it now are different facts."""
+
+    ROW = {
+        "e164": "+12125550100", "block_carrier": "Old Carrier",
+        "sources_consulted": ["phonenumbers"], "sources_failed": [],
+    }
+
+    @pytest.fixture(autouse=True)
+    def wide(self, monkeypatch):
+        monkeypatch.setattr("ratecenter.cli.console._width", 200)
+
+    @pytest.mark.parametrize("found", [
+        {"current_carrier": "New Carrier"}, {"current_spid_carrier": "New Carrier"},
+    ])
+    def test_a_paid_lookup_adds_the_current_carrier_beside_the_original(self, capsys, found):
+        _print_summary([self.ROW | found, self.ROW])
+        shown = capsys.readouterr().err
+        for words in ("Assigned to", "Carrier now", "Old Carrier", "New Carrier", "not looked up"):
+            assert words in shown
+        assert "one US number in four" not in " ".join(shown.split())
+
+    def test_without_one_the_table_says_what_it_does_not_know(self, capsys):
+        _print_summary([self.ROW])
+        shown = " ".join(capsys.readouterr().err.split())
+        assert "Carrier now" not in shown
+        assert "About one US number in four has moved" in shown
+
+    def test_a_source_nobody_asked_gets_no_column(self, capsys):
+        _print_summary([self.ROW])
+        shown = capsys.readouterr().err
+        assert "Spam" not in shown and "IPQS" not in shown
 
 
 class TestWithoutADatabase:

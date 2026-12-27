@@ -47,8 +47,10 @@ Answers who a US or Canadian phone number was assigned to, the company behind \
 that carrier, and what the FCC has on record about it, from a local database.
 
 Reading the answers:
-- The carrier is who the number was ASSIGNED to. It may have been ported since; \
-only a paid lookup shows the carrier serving it now.
+- The carrier is who the number was ASSIGNED to. About one US number in four has \
+been ported since; only a paid lookup shows the carrier serving it now.
+- People move and keep their number. A number from another state is ordinary, and is \
+not by itself a reason to doubt anybody.
 - An FCC order is against a carrier, not against its customers. A complaint is a \
 consumer's allegation, and caller ID can be spoofed.
 - "unmeasured" and "unknown" mean nobody looked, not that nothing was found. Say \
@@ -402,6 +404,7 @@ def _summary(record, scores: dict[str, dict]) -> dict[str, Any]:
         "fcc_complaints_last": record.fcc_last_complaint,
         "fcc_complaints_nearby": record.fcc_complaint_block_numbers,
         "ftc_complaints": record.ftc_complaint_count,
+        "ftc_complaints_last_30_days": record.ftc_complaint_recent,
         "ftc_complaints_counted_from": record.ftc_window_start,
         "disposable_number_last_seen": record.disposable_last_seen,
         "watchlist": record.watchlist_matches or None,

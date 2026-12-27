@@ -189,7 +189,7 @@ class ScoringConfig(BaseModel):
 
     Fraud signals — evidence of abuse:
       complaint_count          FTC Do-Not-Call complaints exist for the number
-      complaint_velocity       complaints per 30 days, over at least two weeks
+      complaint_velocity       complaints in the last 30 days of FTC data
       subject_concentration    complaints cluster on one scam subject
       block_complaint_density  neighbours in the same thousands block also reported
       provider_enforcement     provider declared a robocall government action
@@ -266,14 +266,11 @@ class ScoringConfig(BaseModel):
     # is all there is on record.
     reinstated_scale: float = 0.5
     complaint_velocity_saturation: float = 10.0
-    # A rate of complaints is never worked out over fewer days than this, so
-    # that one complaint is not read as thirty a month.
-    complaint_rate_min_days: int = 14
     # Complaints about the number itself that put it in a band on their own,
-    # whatever is known about its carrier: FTC complaints per 30 days, and FCC
-    # complaints in a year. Checked against 19,825 hospital and nursing-home
-    # numbers (at most 2 a month) and 35 public lines that scammers imitate (at
-    # most 17 a month from the FTC, 6 a year from the FCC).
+    # whatever is known about its carrier: FTC complaints in the last 30 days of
+    # data, and FCC complaints in the last year. Checked against 19,818 hospital
+    # and nursing-home numbers and 35 public lines that scammers imitate (at most
+    # 10 from the FTC in two weeks, 6 from the FCC in a year).
     complaint_rate_medium: float = 6.0
     complaint_rate_high: float = 50.0
     fcc_recent_medium: int = 10

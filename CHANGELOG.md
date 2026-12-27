@@ -4,7 +4,53 @@ Notable changes, newest first. Versions follow [semantic versioning](https://sem
 until 1.0 a minor version may change the output record or the warehouse schema, and
 this file says when it does.
 
-## 0.5.0
+0.5.0 was the first version published. The ones before it were developed in an
+earlier repository, now archived, and their history was not carried over.
+
+## 0.5.1 (2026-12-27)
+
+Scores change in this version. Compare results only within one version.
+
+### Fixed
+
+- **Somebody who moved and kept their number could look like a false identity.**
+  With `--claimed-location` given as coordinates, distance alone put a number in
+  the medium band: 957 of 1,181 numbers from outside Colorado, held against an
+  address in Denver. It is 42 now, all in newly opened blocks as well. A fact
+  true of many ordinary numbers (from somewhere else, rented online, newly
+  opened, no trace elsewhere) no longer reaches medium by itself, and two of them
+  no longer reach high. Distance and state count as one fact.
+- **Three FTC complaints were enough for the medium band** when they fell within
+  two weeks, because the rate was worked out from less than a month. The bars, 6
+  and 50, now count complaints in the last 30 days of data.
+- **An old burst of FTC complaints never stopped counting.** The rate ran from
+  the first complaint to the last, however long ago that was.
+- **The Carrier column showed the original holder after a paid lookup had found
+  the current one.** The column is now "Assigned to", and "Carrier now" appears
+  beside it when a lookup answered. Without one, the table says that about one US
+  number in four has moved.
+- `config` did not list Telnyx.
+- `investigate` headed its own data "Telcodata Blocks", and cut long text without
+  saying so. The Spam and IPQS columns appear only when those sources were asked.
+
+### Added
+
+- `ftc_complaint_recent` on the record, and `ftc_complaints_last_30_days` in the
+  MCP server's answers.
+- What the tool cannot tell you, and how to use it lawfully, near the top of the
+  README. The MCP server tells agents that a number from another state is
+  ordinary.
+
+### Changed
+
+- The README is one page. The rest is in `docs/`, where contradictions between
+  sections were resolved. The sample configuration did not load: it had one table
+  twice. Settings, commands, options, and links in the documentation are now
+  tested against the code.
+- The setting `scoring.complaint_rate_min_days` is gone. A config file that has
+  it still loads.
+
+## 0.5.0 (2026-12-27)
 
 ### Renamed
 
@@ -254,7 +300,7 @@ command or a library call does:
   needs nothing outside the standard library, and each build continues from
   the previous one so RMD snapshot history accumulates.
 
-## 0.4.0
+## 0.4.0 (November 2026, not published)
 
 ### Added
 
@@ -290,8 +336,7 @@ command or a library call does:
   on Python 3.13 whenever it did not run first.
 - The test suite waited a real second between mocked requests.
 
-## 0.3.0
+## 0.3.0 (2026-08-22, not published)
 
 The local warehouse, the LocalCallingGuide crawl, FCC enforcement import and
-discovery, graph export, dual scoring, and selective paid verification. See
-the commit history for detail.
+discovery, graph export, dual scoring, and selective paid verification.

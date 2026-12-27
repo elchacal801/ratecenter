@@ -43,6 +43,7 @@ def lookup_local(warehouse, npa: str, nxx: str, xxxx: str) -> dict:
 
     result: dict = {
         "ftc_complaint_count": profile["complaints"],
+        "ftc_complaint_recent": profile["recent_complaints"],
         "ftc_window_start": profile["window_start"].isoformat(),
         "ftc_window_end": profile["window_end"].isoformat(),
         "_provenance": "warehouse:ftc_complaints",
